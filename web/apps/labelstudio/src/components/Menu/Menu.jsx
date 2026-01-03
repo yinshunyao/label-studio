@@ -4,6 +4,7 @@ import { useDropdown } from "@humansignal/ui";
 import "./Menu.scss";
 import { MenuContext } from "./MenuContext";
 import { MenuItem } from "./MenuItem";
+import { MenuGroupItem } from "./MenuGroupItem";
 
 export const Menu = forwardRef(
   ({ children, className, style, size, selectedKeys, closeDropdownOnItemClick, contextual }, ref) => {
@@ -44,6 +45,7 @@ export const Menu = forwardRef(
 );
 
 Menu.Item = MenuItem;
+Menu.GroupItem = MenuGroupItem;
 Menu.Spacer = () => <li className={cn("main-menu").elem("spacer").toClassName()} />;
 Menu.Divider = () => <li className={cn("main-menu").elem("divider").toClassName()} />;
 Menu.Builder = (url, menuItems) => {

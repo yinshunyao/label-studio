@@ -38,10 +38,11 @@ def main(request):
             return redirect(reverse('user-login'))
 
         # business mode access
-        if flag_set('fflag_all_feat_dia_1777_ls_homepage_short', user):
-            return render(request, 'home/home.html')
-        else:
-            return redirect(reverse('projects:project-index'))
+        # if flag_set('fflag_all_feat_dia_1777_ls_homepage_short', user):
+        #     return render(request, 'home/home.html')
+        # else:
+        # 重定向到任务中心作为首页
+        return redirect('/tasks-center')
 
     # not authenticated
     return redirect(reverse('user-login'))

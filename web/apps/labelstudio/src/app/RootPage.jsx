@@ -4,8 +4,9 @@ import { useOrgValidation } from "../hooks/useOrgValidation";
 
 export const RootPage = ({ content }) => {
   useOrgValidation();
-  const pinned = localStorage.getItem("sidebar-pinned") === "true";
-  const opened = pinned && localStorage.getItem("sidebar-opened") === "true";
+  // 菜单默认固定并打开
+  const pinned = localStorage.getItem("sidebar-pinned") !== "false"; // 默认true
+  const opened = localStorage.getItem("sidebar-opened") !== "false"; // 默认true
 
   return (
     <Menubar

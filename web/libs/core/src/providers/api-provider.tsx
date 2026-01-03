@@ -27,8 +27,8 @@ export const errorFormatter = (result: ApiResponse): FormattedError => {
 
   return {
     isShutdown,
-    title: result.error ? "Runtime error" : "Server error",
-    message: response?.detail ?? result?.error ?? "An unknown error occurred",
+    title: result.error ? "运行错误" : "服务器错误",
+    message: response?.detail ?? result?.error ?? "发生未知错误",
     stacktrace: response?.exc_info ?? undefined,
     version: response?.version,
     validation: Object.entries<string[]>(response?.validation_errors ?? {}),

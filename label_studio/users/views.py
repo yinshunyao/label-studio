@@ -48,7 +48,8 @@ def user_signup(request):
         if flag_set('fflag_all_feat_dia_1777_ls_homepage_short', user):
             next_page = reverse('main')
         else:
-            next_page = reverse('projects:project-index')
+            # 默认重定向到任务中心
+            next_page = '/tasks-center'
 
     user_form = forms.UserSignupForm()
     organization_form = OrganizationSignupForm()
@@ -111,7 +112,8 @@ def user_login(request):
         if flag_set('fflag_all_feat_dia_1777_ls_homepage_short', user):
             next_page = reverse('main')
         else:
-            next_page = reverse('projects:project-index')
+            # 默认重定向到任务中心
+            next_page = '/tasks-center'
 
     login_form = load_func(settings.USER_LOGIN_FORM)
     form = login_form()

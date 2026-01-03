@@ -2,7 +2,7 @@
 """
 from django.urls import include, path
 
-from . import api, views
+from . import api, tasks_center_api, views
 
 app_name = 'projects'
 
@@ -49,6 +49,11 @@ _api_urlpatterns = [
     path('<int:pk>/annotators/', api.ProjectAnnotatorsAPI.as_view(), name='project-annotators'),
 ]
 
+# 任务中心API路由
+_api_urlpatterns_tasks_center = [
+    path('', tasks_center_api.TasksCenterListAPI.as_view(), name='tasks-center-list'),
+]
+
 _api_urlpatterns_templates = [
     path('', api.TemplateListAPI.as_view(), name='template-list'),
 ]
@@ -58,4 +63,5 @@ urlpatterns = [
     path('projects/', include(_urlpatterns)),
     path('api/projects/', include((_api_urlpatterns, app_name), namespace='api')),
     path('api/templates/', include((_api_urlpatterns_templates, app_name), namespace='api-templates')),
+    path('api/tasks-center/', include((_api_urlpatterns_tasks_center, app_name), namespace='api-tasks-center')),
 ]

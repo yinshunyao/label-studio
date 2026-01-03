@@ -6,7 +6,8 @@
   top: var(--header-height);
   height: calc(100vh - var(--header-height));
   width: var(--menu-sidebar-width);
-  background: none;
+  background: var(--color-neutral-background);
+  border-right: 1px solid var(--color-neutral-border);
   transition: all 150ms ease-out;
   border-radius: 0;
 
@@ -30,33 +31,13 @@
       display: none;
     }
 
-    &.before-appear {
-      opacity: 1;
-      transform: translate3d(-100%, 0, 0);
-    }
-
-    &.appear {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
-
-    &.before-disappear {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
-
-    &.disappear {
-      opacity: 1;
-      transform: translate3d(-100%, 0, 0);
-    }
-
-    &.appear ~ .content-wrapper__content,
-    &.visible ~ .content-wrapper__content {
-      margin-left: 240px;
-    }
-
-    &.disappear ~ .content-wrapper__content {
-      margin-left: 0;
+    // 菜单固定显示，不需要动画
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    
+    // 确保内容区域有正确的左边距
+    & ~ .content-wrapper__content {
+      margin-left: var(--menu-sidebar-width);
     }
   }
 

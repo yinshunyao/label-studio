@@ -12,6 +12,7 @@ from users.product_tours import api as product_tours_api
 
 router = routers.DefaultRouter()
 router.register(r'users', api.UserAPI, basename='user')
+router.register(r'roles', api.RoleAPI, basename='role')
 
 urlpatterns = [
     re_path(r'^api/', include(router.urls)),
@@ -28,6 +29,8 @@ urlpatterns = [
     # Product tours
     path('api/current-user/product-tour', product_tours_api.ProductTourAPI.as_view(), name='product-tour'),
     path('api/current-user/hotkeys/', api.UserHotkeysAPI.as_view(), name='current-user-hotkeys'),
+    # Roles and Permissions
+    path('api/permissions/', api.PermissionAPI.as_view(), name='permission-list'),
 ]
 
 # When CLOUD_FILE_STORAGE_ENABLED is set, avatars are uploaded to cloud storage with a different URL pattern.

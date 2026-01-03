@@ -20,7 +20,9 @@ from core.utils.static_serve import serve
 from django.conf import settings
 from django.conf.urls import include
 from django.contrib import admin
+from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseRedirect
+from django.shortcuts import render
 from django.urls import path, re_path
 from django.views.generic.base import RedirectView
 from drf_spectacular.views import (
@@ -31,8 +33,32 @@ from drf_spectacular.views import (
     SpectacularYAMLAPIView,
 )
 
+def tasks_center_view(request):
+    """任务中心页面视图"""
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
+def roles_view(request):
+    """角色管理页面视图"""
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
+def user_management_view(request):
+    """用户管理页面视图"""
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
 urlpatterns = [
     re_path(r'^$', views.main, name='main'),
+    re_path(r'^tasks-center/$', login_required(tasks_center_view), name='tasks-center'),
+    re_path(r'^roles/$', login_required(roles_view), name='roles'),
+    re_path(r'^user-management/$', login_required(user_management_view), name='user-management'),
     re_path(r'^sw\.js$', views.static_file_with_host_resolver('js/sw.js', content_type='text/javascript')),
     re_path(
         r'^sw-fallback\.js$',

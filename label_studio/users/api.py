@@ -15,8 +15,15 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from users.functions import check_avatar
-from users.models import User
-from users.serializers import HotkeysSerializer, UserSerializer, UserSerializerUpdate, WhoAmIUserSerializer
+from users.models import User, Role, Permission
+from users.serializers import (
+    HotkeysSerializer,
+    UserSerializer,
+    UserSerializerUpdate,
+    WhoAmIUserSerializer,
+    RoleSerializer,
+    PermissionSerializer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +222,44 @@ class UserAPI(viewsets.ModelViewSet):
         return super(UserAPI, self).create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
-        instance = serializer.save()
+        # 获取验证后的数据
+        validated_data = serializer.validated_data.copy()
+        username = validated_data.get('username', '').strip()
+        
+        if not username:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({'username': ['用户名不能为空']})
+        
+        # 检查用户名是否已存在
+        if User.objects.filter(username=username).exists():
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({'username': ['用户名已存在']})
+        
+        # 如果没有提供email，使用username@system.local作为默认email
+        email = validated_data.get('email', '').strip()
+        if not email:
+            email = f"{username}@system.local"
+        
+        # 创建用户实例（使用临时密码，然后立即更改）
+        temp_password = 'temp_password_for_creation'
+        instance = User.objects.create_user(
+            email=email,
+            password=temp_password,
+            username=username,
+            first_name=validated_data.get('first_name', ''),
+            last_name=validated_data.get('last_name', ''),
+        )
+        
+        # 设置角色（如果有）
+        if validated_data.get('role'):
+            instance.role = validated_data['role']
+        
+        # 设置默认密码为ls123456
+        default_password = 'ls123456'
+        instance.set_password(default_password)
+        instance.save()
+        
+        # 添加到当前用户的组织
         self.request.user.active_organization.add_user(instance)
 
     def retrieve(self, request, *args, **kwargs):
@@ -418,3 +462,149 @@ class UserHotkeysAPI(APIView):
         except Exception as e:
             logger.error(f'Error updating hotkeys for user {request.user.pk}: {str(e)}')
             return Response({'error': 'Failed to update hotkeys configuration'}, status=500)
+
+
+# =============================================================================
+# Role and Permission API
+# =============================================================================
+
+
+@method_decorator(
+    name='list',
+    decorator=extend_schema(
+        tags=['Roles'],
+        summary='List roles',
+        description='List all roles with their permissions.',
+        extensions={
+            'x-fern-sdk-group-name': 'roles',
+            'x-fern-sdk-method-name': 'list',
+            'x-fern-audiences': ['public'],
+        },
+    ),
+)
+@method_decorator(
+    name='create',
+    decorator=extend_schema(
+        tags=['Roles'],
+        summary='Create role',
+        description='Create a new role.',
+        request=RoleSerializer,
+        responses={201: RoleSerializer},
+        extensions={
+            'x-fern-sdk-group-name': 'roles',
+            'x-fern-sdk-method-name': 'create',
+            'x-fern-audiences': ['public'],
+        },
+    ),
+)
+@method_decorator(
+    name='retrieve',
+    decorator=extend_schema(
+        tags=['Roles'],
+        summary='Get role',
+        description='Get role details by ID.',
+        parameters=[
+            OpenApiParameter(name='id', type=OpenApiTypes.INT, location='path', description='Role ID'),
+        ],
+        responses={200: RoleSerializer},
+        extensions={
+            'x-fern-sdk-group-name': 'roles',
+            'x-fern-sdk-method-name': 'get',
+            'x-fern-audiences': ['public'],
+        },
+    ),
+)
+@method_decorator(
+    name='update',
+    decorator=extend_schema(
+        tags=['Roles'],
+        summary='Update role',
+        description='Update role details and permissions.',
+        parameters=[
+            OpenApiParameter(name='id', type=OpenApiTypes.INT, location='path', description='Role ID'),
+        ],
+        request=RoleSerializer,
+        responses={200: RoleSerializer},
+        extensions={
+            'x-fern-sdk-group-name': 'roles',
+            'x-fern-sdk-method-name': 'update',
+            'x-fern-audiences': ['public'],
+        },
+    ),
+)
+@method_decorator(
+    name='partial_update',
+    decorator=extend_schema(
+        tags=['Roles'],
+        summary='Partially update role',
+        description='Partially update role details and permissions.',
+        parameters=[
+            OpenApiParameter(name='id', type=OpenApiTypes.INT, location='path', description='Role ID'),
+        ],
+        request=RoleSerializer,
+        responses={200: RoleSerializer},
+        extensions={
+            'x-fern-sdk-group-name': 'roles',
+            'x-fern-sdk-method-name': 'update',
+            'x-fern-audiences': ['public'],
+        },
+    ),
+)
+@method_decorator(
+    name='destroy',
+    decorator=extend_schema(
+        tags=['Roles'],
+        summary='Delete role',
+        description='Delete a role. System roles cannot be deleted.',
+        parameters=[
+            OpenApiParameter(name='id', type=OpenApiTypes.INT, location='path', description='Role ID'),
+        ],
+        extensions={
+            'x-fern-sdk-group-name': 'roles',
+            'x-fern-sdk-method-name': 'delete',
+            'x-fern-audiences': ['public'],
+        },
+    ),
+)
+class RoleAPI(viewsets.ModelViewSet):
+    """角色管理API"""
+    serializer_class = RoleSerializer
+    permission_required = ViewClassPermission(
+        GET=all_permissions.organizations_view,
+        POST=all_permissions.organizations_change,
+        PUT=all_permissions.organizations_change,
+        PATCH=all_permissions.organizations_change,
+        DELETE=all_permissions.organizations_change,
+    )
+
+    def get_queryset(self):
+        return Role.objects.prefetch_related('permissions').all().order_by('name')
+
+    def destroy(self, request, *args, **kwargs):
+        """删除角色，系统预设角色不能删除"""
+        instance = self.get_object()
+        if instance.role_type == 'system':
+            return Response({'error': '系统预设角色不能删除'}, status=400)
+        return super().destroy(request, *args, **kwargs)
+
+
+@method_decorator(
+    name='list',
+    decorator=extend_schema(
+        tags=['Permissions'],
+        summary='List permissions',
+        description='List all available permissions.',
+        extensions={
+            'x-fern-sdk-group-name': 'permissions',
+            'x-fern-sdk-method-name': 'list',
+            'x-fern-audiences': ['public'],
+        },
+    ),
+)
+class PermissionAPI(generics.ListAPIView):
+    """权限列表API"""
+    serializer_class = PermissionSerializer
+    permission_required = ViewClassPermission(GET=all_permissions.organizations_view)
+
+    def get_queryset(self):
+        return Permission.objects.all().order_by('code')

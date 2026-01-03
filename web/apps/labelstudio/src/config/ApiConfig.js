@@ -4,6 +4,7 @@ export const API_CONFIG = {
     // Users
     users: "/users",
     updateUser: "PATCH:/users/:pk",
+    deleteUser: "DELETE:/users/:pk",
     updateUserAvatar: "POST:/users/:pk/avatar",
     deleteUserAvatar: "DELETE:/users/:pk/avatar",
     me: "/current-user/whoami",
@@ -23,6 +24,14 @@ export const API_CONFIG = {
     createProject: "POST:/projects",
     deleteProject: "DELETE:/projects/:pk",
     projectResetCache: "POST:/projects/:pk/summary/reset",
+
+    // Tasks Center
+    "tasks-center": "/tasks-center",
+
+    // Roles and Permissions
+    roles: "/roles",
+    updateRole: "PATCH:/roles/:pk",
+    permissions: "/permissions",
 
     // Presigning
     presignUrlForTask: "/../tasks/:taskID/presign",

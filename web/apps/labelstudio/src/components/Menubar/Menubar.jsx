@@ -22,7 +22,7 @@ import { cn } from "../../utils/bem";
 import { absoluteURL, isDefined } from "../../utils/helpers";
 import { Breadcrumbs } from "../Breadcrumbs/Breadcrumbs";
 import { Dropdown } from "@humansignal/ui";
-import { Hamburger } from "../Hamburger/Hamburger";
+// import { Hamburger } from "../Hamburger/Hamburger"; // 已隐藏菜单展开/收起按钮
 import { Menu } from "../Menu/Menu";
 import { VersionNotifier, VersionProvider } from "../VersionNotifier/VersionNotifier";
 import "./Menubar.scss";
@@ -61,8 +61,9 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   const location = useFixedLocation();
 
   const config = useConfig();
-  const [sidebarOpened, setSidebarOpened] = useState(defaultOpened ?? false);
-  const [sidebarPinned, setSidebarPinned] = useState(defaultPinned ?? false);
+  // 菜单始终固定并打开，不能被关闭
+  const [sidebarOpened, setSidebarOpened] = useState(true);
+  const [sidebarPinned, setSidebarPinned] = useState(true);
   const [PageContext, setPageContext] = useState({
     Component: null,
     props: {},
@@ -87,14 +88,14 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     [sidebarPinned],
   );
 
+  // 菜单始终打开，不允许关闭
   const sidebarToggle = useCallback(
     (visible) => {
-      const newState = visible;
-
-      setSidebarOpened(newState);
-      onSidebarToggle?.(newState);
+      // 强制保持打开状态
+      setSidebarOpened(true);
+      onSidebarToggle?.(true);
     },
-    [sidebarOpened],
+    [],
   );
 
   const providerValue = useMemo(
@@ -127,22 +128,22 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   );
 
   useEffect(() => {
-    if (!sidebarPinned) {
-      menuDropdownRef?.current?.close();
+    // 菜单始终打开，不自动关闭
+    // 确保菜单始终可见
+    if (menuDropdownRef?.current && !sidebarOpened) {
+      menuDropdownRef.current.open?.();
     }
     useMenuRef?.current?.close();
-  }, [location]);
+  }, [location, sidebarOpened]);
 
   return (
     <div className={contentClass}>
       {enabled && (
         <div className={menubarClass}>
-          <Dropdown.Trigger dropdown={menuDropdownRef} closeOnClickOutside={!sidebarPinned}>
-            <div className={`${menubarClass.elem("trigger")} main-menu-trigger`}>
-              <LSLogo className={`${menubarClass.elem("logo")}`} alt="Label Studio Logo" />
-              <Hamburger opened={sidebarOpened} />
-            </div>
-          </Dropdown.Trigger>
+          {/* 隐藏菜单展开/收起按钮，菜单始终展开 */}
+          <div className={`${menubarClass.elem("trigger")} main-menu-trigger`}>
+            <LSLogo className={`${menubarClass.elem("logo")}`} alt="Label Studio Logo" />
+          </div>
 
           <div className={menubarContext}>
             <LeftContextMenu className={contextItem.mod({ left: true })} />
@@ -215,53 +216,32 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
               ref={menuDropdownRef}
               onToggle={sidebarToggle}
               onVisibilityChanged={() => window.dispatchEvent(new Event("resize"))}
-              visible={sidebarOpened}
-              className={[sidebarClass, sidebarClass.mod({ floating: !sidebarPinned })].join(" ")}
+              visible={true}
+              className={[sidebarClass, sidebarClass.mod({ floating: false })].join(" ")}
               style={{ width: 240 }}
             >
               <Menu>
-                {isFF(FF_HOMEPAGE) && <Menu.Item label="Home" to="/" icon={<IconHome />} data-external exact />}
-                <Menu.Item label="Projects" to="/projects" icon={<IconFolder />} data-external exact />
-                <Menu.Item label="Organization" to="/organization" icon={<IconPeople />} data-external exact />
+                {/* 任务管理 */}
+                <Menu.GroupItem title="任务管理" icon={<IconFolder />} defaultExpanded={true}>
+                  <Menu.Item label="任务中心" to="/tasks-center" icon={<IconFolder />} data-external exact />
+                </Menu.GroupItem>
+
+                {/* 数据资产 */}
+                <Menu.GroupItem title="数据资产" icon={<IconFolder />}>
+                  <Menu.Item label="数据源管理" to="/data-sources" icon={<IconFolder />} data-external />
+                  <Menu.Item label="数据标准管理" to="/data-standards" icon={<IconFolder />} data-external />
+                  <Menu.Item label="数据集管理" to="/datasets" icon={<IconFolder />} data-external />
+                </Menu.GroupItem>
+
+                {/* 系统设置 */}
+                <Menu.GroupItem title="系统设置" icon={<IconPeople />}>
+                  <Menu.Item label="角色管理" to="/roles" icon={<IconPeople />} data-external />
+                  <Menu.Item label="用户管理" to="/user-management" icon={<IconPeople />} data-external exact />
+                </Menu.GroupItem>
 
                 <Menu.Spacer />
 
-                <VersionNotifier showNewVersion />
-
-                <Menu.Item
-                  label="API"
-                  href="https://api.labelstud.io/api-reference/introduction/getting-started"
-                  icon={<IconTerminal />}
-                  target="_blank"
-                />
-                <Menu.Item label="Docs" href="https://labelstud.io/guide" icon={<IconBook />} target="_blank" />
-                <Menu.Item
-                  label="GitHub"
-                  href="https://github.com/HumanSignal/label-studio"
-                  icon={<IconGithub />}
-                  target="_blank"
-                  rel="noreferrer"
-                />
-                <Menu.Item
-                  label="Slack Community"
-                  href="https://slack.labelstud.io/?source=product-menu"
-                  icon={<IconSlack />}
-                  target="_blank"
-                  rel="noreferrer"
-                />
-
                 <VersionNotifier showCurrentVersion />
-
-                <Menu.Divider />
-
-                <Menu.Item
-                  icon={<IconPin />}
-                  className={sidebarClass.elem("pin")}
-                  onClick={sidebarPin}
-                  active={sidebarPinned}
-                >
-                  {sidebarPinned ? "Unpin menu" : "Pin menu"}
-                </Menu.Item>
               </Menu>
             </Dropdown>
           )}

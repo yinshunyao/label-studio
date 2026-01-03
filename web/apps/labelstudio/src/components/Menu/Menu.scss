@@ -175,3 +175,66 @@
     list-style-type: none;
   }
 }
+
+.menu-group-item {
+  &__header {
+    height: 40px;
+    display: flex;
+    padding: 0 13px;
+    border-radius: var(--corner-radius-smaller);
+    align-items: center;
+    box-sizing: border-box;
+    color: var(--color-neutral-content-subtler);
+    font-size: 1rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 150ms ease-out;
+    user-select: none;
+
+    &:hover {
+      color: var(--color-neutral-content);
+      background: var(--color-primary-emphasis-subtle);
+    }
+
+    &_expanded {
+      color: var(--color-neutral-content);
+      font-weight: 500;
+    }
+  }
+
+  &__icon {
+    margin-right: 10px;
+    opacity: 0.5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+  }
+
+  &__title {
+    flex: 1;
+  }
+
+  &__arrow {
+    font-size: 12px;
+    transition: transform 150ms ease-out;
+    transform: rotate(-90deg);
+
+    &_expanded {
+      transform: rotate(0deg);
+    }
+  }
+
+  &__submenu {
+    list-style-type: none;
+    padding: 0;
+    margin: 0;
+    background: var(--color-neutral-surface);
+
+    .main-menu__item {
+      padding-left: 40px;
+      height: 36px;
+      font-size: 0.9rem;
+    }
+  }
+}

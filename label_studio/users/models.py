@@ -19,6 +19,7 @@ from organizations.models import Organization
 from rest_framework.authtoken.models import Token
 from users.functions import hash_upload
 from users.functions.last_activity import get_user_last_activity, schedule_activity_sync, set_user_last_activity
+from users.validators import UsernameValidator
 
 YEAR_START = 1980
 YEAR_CHOICES = []
@@ -113,7 +114,9 @@ class User(UserMixin, AbstractBaseUser, PermissionsMixin, UserLastActivityMixin)
     Username and password are required. Other fields are optional.
     """
 
-    username = models.CharField(_('username'), max_length=256)
+    username = models.CharField(
+        _('username'), max_length=256, validators=[UsernameValidator()], help_text='用户名只能包含英文、数字或下划线'
+    )
     email = models.EmailField(_('email address'), unique=True, blank=True)
 
     first_name = models.CharField(_('first name'), max_length=256, blank=True)
@@ -148,6 +151,10 @@ class User(UserMixin, AbstractBaseUser, PermissionsMixin, UserLastActivityMixin)
 
     allow_newsletters = models.BooleanField(
         _('allow newsletters'), null=True, default=None, help_text=_('Allow sending newsletters to user')
+    )
+
+    role = models.ForeignKey(
+        'users.Role', null=True, blank=True, on_delete=models.SET_NULL, related_name='users', help_text='用户角色'
     )
 
     objects = UserManager()
@@ -245,3 +252,53 @@ def init_user(sender, instance=None, created=False, **kwargs):
     if created:
         # create token for user
         Token.objects.create(user=instance)
+
+
+# =============================================================================
+# Role and Permission Models
+# =============================================================================
+
+
+class Permission(models.Model):
+    """权限模型"""
+    code = models.CharField(_('permission code'), max_length=100, unique=True, help_text='权限代码')
+    name = models.CharField(_('permission name'), max_length=200, help_text='权限名称')
+    description = models.TextField(_('description'), blank=True, null=True, help_text='权限描述')
+    created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+    updated_at = models.DateTimeField(_('updated at'), auto_now=True)
+
+    class Meta:
+        db_table = 'htx_permission'
+        verbose_name = _('permission')
+        verbose_name_plural = _('permissions')
+        ordering = ['code']
+
+    def __str__(self):
+        return self.name
+
+
+class Role(models.Model):
+    """角色模型"""
+    ROLE_TYPE_CHOICES = [
+        ('system', _('系统预设')),
+        ('custom', _('自定义')),
+    ]
+
+    name = models.CharField(_('role name'), max_length=100, help_text='角色名称')
+    code = models.CharField(_('role code'), max_length=50, unique=True, help_text='角色代码')
+    role_type = models.CharField(
+        _('role type'), max_length=20, choices=ROLE_TYPE_CHOICES, default='custom', help_text='角色类型'
+    )
+    description = models.TextField(_('description'), blank=True, null=True, help_text='角色描述')
+    permissions = models.ManyToManyField(Permission, related_name='roles', blank=True, help_text='权限列表')
+    created_at = models.DateTimeField(_('created at'), auto_now_add=True)
+    updated_at = models.DateTimeField(_('updated at'), auto_now=True)
+
+    class Meta:
+        db_table = 'htx_role'
+        verbose_name = _('role')
+        verbose_name_plural = _('roles')
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name

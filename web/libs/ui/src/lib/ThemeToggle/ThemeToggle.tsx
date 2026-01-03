@@ -11,6 +11,11 @@ interface ThemeToggleProps {
 }
 
 const THEME_OPTIONS = ["Auto", "Light", "Dark"];
+const THEME_LABELS = {
+  Auto: "自动",
+  Light: "浅色",
+  Dark: "深色",
+};
 const PREFERRED_COLOR_SCHEME_KEY = "preferred-color-scheme";
 
 export const getCurrentTheme = () => {
@@ -50,7 +55,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className }) => {
   }, [theme]);
 
   const themeLabel = useMemo(
-    () => THEME_OPTIONS.find((option) => option.toLowerCase() === theme.toLowerCase()),
+    () => THEME_LABELS[THEME_OPTIONS.find((option) => option.toLowerCase() === theme.toLowerCase())] || theme,
     [theme],
   );
 
@@ -70,9 +75,6 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className }) => {
         </div>
       </div>
       <span className={clsx(styles.themeToggle__label)}>{themeLabel}</span>
-      <Badge variant="beta" className={styles.betaBadge}>
-        Beta
-      </Badge>
     </button>
   );
 };

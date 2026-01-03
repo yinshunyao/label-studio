@@ -1,13 +1,13 @@
 import { Fragment, useCallback, useMemo, useState } from "react";
 import sanitizeHtml from "sanitize-html";
-import { IconSlack } from "@humansignal/icons";
+// import { IconSlack } from "@humansignal/icons"; // 已隐藏 Ask on Slack 按钮，不再需要
 import { cn } from "../../utils/bem";
 import { absoluteURL, copyText } from "../../utils/helpers";
 import { Button } from "@humansignal/ui";
 import { Space } from "../Space/Space";
 import "./Error.scss";
 
-const SLACK_INVITE_URL = "https://slack.labelstud.io/?source=product-error-msg";
+// const SLACK_INVITE_URL = "https://slack.labelstud.io/?source=product-error-msg"; // 已隐藏 Ask on Slack 按钮，不再需要
 
 export const ErrorWrapper = ({
   title,
@@ -92,14 +92,15 @@ export const ErrorWrapper = ({
       {!minimal && (
         <div className={cn("error-message").elem("actions").toClassName()}>
           <Space spread>
-            <Button
+            {/* 隐藏 Ask on Slack 按钮和图标 */}
+            {/* <Button
               className={cn("error-message").elem("action-slack").toClassName()}
               target="_blank"
               icon={<IconSlack />}
               href={SLACK_INVITE_URL}
             >
               Ask on Slack
-            </Button>
+            </Button> */}
 
             <Space size="small">
               {preparedStackTrace && (

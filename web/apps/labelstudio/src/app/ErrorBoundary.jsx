@@ -58,7 +58,7 @@ export default class ErrorBoundary extends Component {
         <Modal onHide={() => location.reload()} style={{ width: "60vw" }} visible bare>
           <div style={{ padding: 40 }}>
             <ErrorWrapper
-              title="Runtime error"
+              title="运行错误"
               message={error}
               stacktrace={stacktrace}
               onGoBack={goBack}

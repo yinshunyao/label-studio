@@ -5,7 +5,7 @@ from core.utils.common import load_func
 from django.conf import settings
 from rest_flex_fields import FlexFieldsModelSerializer
 from rest_framework import serializers
-from users.models import User
+from users.models import User, Role, Permission
 
 
 class BaseUserSerializer(FlexFieldsModelSerializer):
@@ -76,6 +76,12 @@ class BaseUserSerializer(FlexFieldsModelSerializer):
 
         return self.context[key][uid]
 
+    role_name = serializers.SerializerMethodField(read_only=True)
+    role_id = serializers.IntegerField(source='role.id', read_only=True)
+
+    def get_role_name(self, instance):
+        return instance.role.name if instance.role else None
+
     class Meta:
         model = User
         fields = (
@@ -93,12 +99,19 @@ class BaseUserSerializer(FlexFieldsModelSerializer):
             'active_organization_meta',
             'allow_newsletters',
             'date_joined',
+            'role',
+            'role_id',
+            'role_name',
         )
 
 
 class BaseUserSerializerUpdate(BaseUserSerializer):
     class Meta(BaseUserSerializer.Meta):
         read_only_fields = ('email',)
+        extra_kwargs = {
+            'role': {'required': False, 'allow_null': True},
+            'username': {'required': False},
+        }
 
 
 class BaseWhoAmIUserSerializer(BaseUserSerializer):
@@ -237,3 +250,48 @@ class HotkeysSerializer(serializers.Serializer):
 UserSerializer = load_func(settings.USER_SERIALIZER)
 WhoAmIUserSerializer = load_func(settings.WHOAMI_USER_SERIALIZER)
 UserSerializerUpdate = load_func(settings.USER_SERIALIZER_UPDATE)
+
+
+# =============================================================================
+# Role and Permission Serializers
+# =============================================================================
+
+
+class PermissionSerializer(serializers.ModelSerializer):
+    """权限序列化器"""
+    class Meta:
+        model = Permission
+        fields = ['id', 'code', 'name', 'description', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class RoleSerializer(serializers.ModelSerializer):
+    """角色序列化器"""
+    permissions = PermissionSerializer(many=True, read_only=True)
+    permission_ids = serializers.PrimaryKeyRelatedField(
+        many=True, queryset=Permission.objects.all(), source='permissions', write_only=True, required=False
+    )
+    role_type_display = serializers.CharField(source='get_role_type_display', read_only=True)
+
+    class Meta:
+        model = Role
+        fields = [
+            'id',
+            'name',
+            'code',
+            'role_type',
+            'role_type_display',
+            'description',
+            'permissions',
+            'permission_ids',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def to_representation(self, instance):
+        """自定义序列化输出，将权限列表转换为权限名称列表"""
+        data = super().to_representation(instance)
+        # 将权限对象列表转换为权限名称列表，用于前端显示
+        data['permission_names'] = [p['name'] for p in data['permissions']]
+        return data
