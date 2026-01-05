@@ -108,19 +108,19 @@ export const ErrorWrapper = ({
                   disabled={copied}
                   onClick={copyStacktrace}
                   className="w-[100px]"
-                  aria-label="Copy error stacktrace"
+                  aria-label="复制错误堆栈"
                 >
-                  {copied ? "Copied" : "Copy Stacktrace"}
+                  {copied ? "已复制" : "复制堆栈"}
                 </Button>
               )}
               {onGoBack && (
-                <Button onClick={onGoBack} aria-label="Go back">
-                  Go Back
+                <Button onClick={onGoBack} aria-label="返回">
+                  返回
                 </Button>
               )}
               {onReload && (
-                <Button onClick={onReload} aria-label="Reload page">
-                  Reload
+                <Button onClick={onReload} aria-label="重新加载">
+                  重新加载
                 </Button>
               )}
             </Space>

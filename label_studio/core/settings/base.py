@@ -234,6 +234,7 @@ INSTALLED_APPS = [
     'organizations',
     'data_import',
     'data_export',
+    'data_sources',
     'projects',
     'tasks',
     'data_manager',
@@ -313,7 +314,7 @@ AUTHENTICATION_BACKENDS = [
     'rules.permissions.ObjectPermissionBackend',
     'django.contrib.auth.backends.ModelBackend',
 ]
-USE_USERNAME_FOR_LOGIN = False
+USE_USERNAME_FOR_LOGIN = True
 
 DISABLE_SIGNUP_WITHOUT_LINK = get_bool_env('DISABLE_SIGNUP_WITHOUT_LINK', False)
 
@@ -453,6 +454,7 @@ STATIC_URL = '/static/'
 logger.info(f'=> Static URL is set to: {STATIC_URL}')
 
 STATIC_ROOT = os.path.join(BASE_DIR, 'static_build')
+# STATIC_ROOT = os.path.join(BASE_DIR, 'static')
 STATICFILES_DIRS = [os.path.join(BASE_DIR, 'static')]
 STATICFILES_FINDERS = (
     'django.contrib.staticfiles.finders.FileSystemFinder',
@@ -803,6 +805,20 @@ if get_env('STORAGE_TYPE') == 'gcs':
 CSRF_TRUSTED_ORIGINS = get_env('CSRF_TRUSTED_ORIGINS', [])
 if CSRF_TRUSTED_ORIGINS:
     CSRF_TRUSTED_ORIGINS = CSRF_TRUSTED_ORIGINS.split(',')
+else:
+    CSRF_TRUSTED_ORIGINS = []
+
+# In development, automatically add common localhost origins
+if DEBUG:
+    default_local_origins = [
+        'http://127.0.0.1:8010',
+        'http://localhost:8010',
+        'http://127.0.0.1:8080',
+        'http://localhost:8080',
+    ]
+    for origin in default_local_origins:
+        if origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(origin)
 
 # Custom S3 endpoints on these domains will get detailed error reporting
 S3_TRUSTED_STORAGE_DOMAINS = get_env_list(

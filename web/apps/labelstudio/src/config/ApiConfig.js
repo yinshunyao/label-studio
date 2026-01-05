@@ -3,6 +3,7 @@ export const API_CONFIG = {
   endpoints: {
     // Users
     users: "/users",
+    createUser: "POST:/users",
     updateUser: "PATCH:/users/:pk",
     deleteUser: "DELETE:/users/:pk",
     updateUserAvatar: "POST:/users/:pk/avatar",
@@ -27,6 +28,11 @@ export const API_CONFIG = {
 
     // Tasks Center
     "tasks-center": "/tasks-center",
+    "tasks-center-annotators": "/tasks-center/annotators",
+    "tasks-center-reviewers": "/tasks-center/reviewers",
+    "tasks-center-config-create": "POST:/tasks-center/config",
+    "tasks-center-config-update": "PATCH:/tasks-center/config/:pk",
+    "tasks-center-config-retrieve": "/tasks-center/config/:pk/retrieve",
 
     // Roles and Permissions
     roles: "/roles",
@@ -39,6 +45,8 @@ export const API_CONFIG = {
 
     // Config and Import
     configTemplates: "/templates",
+    templates: "/templates",
+    datasets: "/datasets",
     validateConfig: "POST:/projects/:pk/validate",
     createSampleTask: "POST:/projects/:pk/sample-task",
     fileUploads: "/projects/:pk/file-uploads",
@@ -104,6 +112,17 @@ export const API_CONFIG = {
 
     // FSM
     fsmStateHistory: "GET:/fsm/entities/:entityType/:entityId/history",
+
+    // Data Sources
+    dataSourcesList: "/data-sources/sources",
+    dataSource: "/data-sources/sources/:id",
+    dataSourceCreate: "POST:/data-sources/sources",
+    dataSourceUpdate: "PATCH:/data-sources/sources/:id",
+    dataSourceDelete: "DELETE:/data-sources/sources/:id",
+    dataSourceTestConnection: "POST:/data-sources/sources/:id/test_connection",
+    dataSourcePreviewFiles: "GET:/data-sources/sources/:id/preview_files",
+    dataSourceBatchTest: "POST:/data-sources/sources/batch_test_connection",
+    dataSourceBatchDelete: "DELETE:/data-sources/sources/batch_delete",
   },
   alwaysExpectJSON: false,
 };

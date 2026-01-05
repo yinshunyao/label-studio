@@ -38,67 +38,9 @@ def logout(request):
 
 @enforce_csrf_checks
 def user_signup(request):
-    """Sign up page"""
-    user = request.user
-    next_page = request.GET.get('next')
-    token = request.GET.get('token')
-
-    # checks if the URL is a safe redirection.
-    if not next_page or not url_has_allowed_host_and_scheme(url=next_page, allowed_hosts=request.get_host()):
-        if flag_set('fflag_all_feat_dia_1777_ls_homepage_short', user):
-            next_page = reverse('main')
-        else:
-            # 默认重定向到任务中心
-            next_page = '/tasks-center'
-
-    user_form = forms.UserSignupForm()
-    organization_form = OrganizationSignupForm()
-
-    if user.is_authenticated:
-        return redirect(next_page)
-
-    # make a new user
-    if request.method == 'POST':
-        organization = Organization.objects.first()
-        if settings.DISABLE_SIGNUP_WITHOUT_LINK is True:
-            if not (token and organization and token == organization.token):
-                raise PermissionDenied()
-        else:
-            if token and organization and token != organization.token:
-                raise PermissionDenied()
-
-        user_form = forms.UserSignupForm(request.POST)
-        organization_form = OrganizationSignupForm(request.POST)
-
-        if user_form.is_valid():
-            redirect_response = proceed_registration(request, user_form, organization_form, next_page)
-            if redirect_response:
-                return redirect_response
-
-    if flag_set('fflag_feat_front_lsdv_e_297_increase_oss_to_enterprise_adoption_short'):
-        return render(
-            request,
-            'users/new-ui/user_signup.html',
-            {
-                'user_form': user_form,
-                'organization_form': organization_form,
-                'next': quote(next_page),
-                'token': token,
-                'found_us_options': forms.FOUND_US_OPTIONS,
-                'elaborate': forms.FOUND_US_ELABORATE,
-            },
-        )
-
-    return render(
-        request,
-        'users/user_signup.html',
-        {
-            'user_form': user_form,
-            'organization_form': organization_form,
-            'next': quote(next_page),
-            'token': token,
-        },
-    )
+    """Sign up page - 已禁用用户注册"""
+    from django.http import Http404
+    raise Http404("用户注册功能已禁用")
 
 
 @enforce_csrf_checks

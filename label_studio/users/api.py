@@ -185,6 +185,63 @@ class UserAPI(viewsets.ModelViewSet):
     )
     http_method_names = ['get', 'post', 'head', 'patch', 'delete']
 
+    def check_admin_permission(self, user):
+        """检查用户是否有管理员或超级管理员权限"""
+        if not user or not user.is_authenticated:
+            return False
+        
+        # 超级管理员有所有权限
+        if hasattr(user, 'role') and user.role and user.role.code == 'super_admin':
+            return True
+        
+        # 管理员有角色管理和用户管理权限
+        if hasattr(user, 'role') and user.role and user.role.code == 'admin':
+            return True
+        
+        return False
+
+    def list(self, request, *args, **kwargs):
+        """列表用户"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限访问用户管理')
+        return super().list(request, *args, **kwargs)
+
+    def create(self, request, *args, **kwargs):
+        """创建用户"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限创建用户')
+        return super().create(request, *args, **kwargs)
+
+    def retrieve(self, request, *args, **kwargs):
+        """获取用户详情"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限查看用户详情')
+        return super().retrieve(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        """更新用户"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限更新用户')
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        """部分更新用户"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限更新用户')
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        """删除用户"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限删除用户')
+        return super().destroy(request, *args, **kwargs)
+
     def get_queryset(self):
         return User.objects.filter(organizations=self.request.user.active_organization)
 
@@ -261,6 +318,9 @@ class UserAPI(viewsets.ModelViewSet):
         
         # 添加到当前用户的组织
         self.request.user.active_organization.add_user(instance)
+        
+        # 将创建的实例设置到 serializer，这样 to_representation 才能正确工作
+        serializer.instance = instance
 
     def retrieve(self, request, *args, **kwargs):
         return super(UserAPI, self).retrieve(request, *args, **kwargs)
@@ -576,6 +636,56 @@ class RoleAPI(viewsets.ModelViewSet):
         PATCH=all_permissions.organizations_change,
         DELETE=all_permissions.organizations_change,
     )
+
+    def check_admin_permission(self, user):
+        """检查用户是否有管理员或超级管理员权限"""
+        if not user or not user.is_authenticated:
+            return False
+        
+        # 超级管理员有所有权限
+        if hasattr(user, 'role') and user.role and user.role.code == 'super_admin':
+            return True
+        
+        # 管理员有角色管理和用户管理权限
+        if hasattr(user, 'role') and user.role and user.role.code == 'admin':
+            return True
+        
+        return False
+
+    def list(self, request, *args, **kwargs):
+        """列表角色"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限访问角色管理')
+        return super().list(request, *args, **kwargs)
+
+    def create(self, request, *args, **kwargs):
+        """创建角色"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限创建角色')
+        return super().create(request, *args, **kwargs)
+
+    def retrieve(self, request, *args, **kwargs):
+        """获取角色详情"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限查看角色详情')
+        return super().retrieve(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        """更新角色"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限更新角色')
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        """部分更新角色"""
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限更新角色')
+        return super().partial_update(request, *args, **kwargs)
 
     def get_queryset(self):
         return Role.objects.prefetch_related('permissions').all().order_by('name')

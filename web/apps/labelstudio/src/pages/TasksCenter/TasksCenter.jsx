@@ -8,6 +8,7 @@ import { cn } from "../../utils/bem";
 import { Input } from "../../components/Form";
 import { TasksList, EmptyTasksList } from "./TasksList";
 import { PagePath } from "../../components/PagePath/PagePath";
+import { TaskConfigWizard } from "./TaskConfigWizard";
 import "./TasksCenter.scss";
 
 const getCurrentPage = () => {
@@ -19,13 +20,14 @@ export const TasksCenterPage = () => {
   const api = React.useContext(ApiContext);
   const abortController = useAbortController();
   const [tasksList, setTasksList] = React.useState([]);
-  const [networkState, setNetworkState] = React.useState(null);
+  const [networkState, setNetworkState] = React.useState("loading"); // 初始状态改为 "loading" 而不是 null
   const [currentPage, setCurrentPage] = useState(getCurrentPage());
   const [totalItems, setTotalItems] = useState(0);
   const [searchValue, setSearchValue] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [userRole, setUserRole] = useState("admin");
   const [statusFilters, setStatusFilters] = useState({});
+  const [wizardOpen, setWizardOpen] = useState(false);
   const defaultPageSize = Number.parseInt(localStorage.getItem("pages:tasks-center-list") ?? 30);
 
   useUpdatePageTitle("任务中心");
@@ -65,6 +67,10 @@ export const TasksCenterPage = () => {
         errorFilter: (e) => e.error && e.error.includes("aborted"),
       });
 
+      console.log("[TasksCenter] API Response:", data);
+      console.log("[TasksCenter] Results:", data?.results);
+      console.log("[TasksCenter] Count:", data?.count);
+
       setTotalItems(data?.count ?? 0);
       setTasksList(data.results ?? []);
       
@@ -76,6 +82,8 @@ export const TasksCenterPage = () => {
         setStatusFilters(data.status_filters);
       }
       
+      console.log("[TasksCenter] Setting networkState to 'loaded'");
+      console.log("[TasksCenter] tasksList after setState:", data.results ?? []);
       setNetworkState("loaded");
     } catch (error) {
       console.error("Failed to fetch tasks:", error);
@@ -119,6 +127,14 @@ export const TasksCenterPage = () => {
     fetchTasks();
   }, []);
 
+  // 调试信息
+  if (process.env.NODE_ENV === "development") {
+    console.log("[TasksCenter] Render - networkState:", networkState);
+    console.log("[TasksCenter] Render - tasksList:", tasksList);
+    console.log("[TasksCenter] Render - tasksList.length:", tasksList?.length);
+    console.log("[TasksCenter] Render - totalItems:", totalItems);
+  }
+
   return (
     <div className={cn("tasks-center-page").toClassName()}>
       <Oneof value={networkState}>
@@ -126,12 +142,11 @@ export const TasksCenterPage = () => {
           <Spinner size={64} />
         </div>
         <div className={cn("tasks-center-page").elem("content").toClassName()} case="loaded">
-          <PagePath />
-          {/* 页面头部 */}
+          {/* 创建任务按钮 - 通过 CSS 定位到面包屑行 */}
           <div className={cn("tasks-center-page").elem("header").toClassName()}>
-            <Typography variant="body" size="medium" className={cn("tasks-center-page").elem("count").toClassName()}>
-              任务：{totalItems}个
-            </Typography>
+            <Button onClick={() => setWizardOpen(true)} size="small" className={cn("tasks-center-page").elem("create-btn").toClassName()}>
+              创建任务
+            </Button>
           </div>
 
           {/* 筛选和搜索区域 */}
@@ -159,6 +174,12 @@ export const TasksCenterPage = () => {
                 搜索
               </Button>
             </div>
+            {/* 任务数量显示 - 放在最右侧 */}
+            <div className={cn("tasks-center-page").elem("count").toClassName()}>
+              <Typography variant="body" size="medium">
+                任务：{totalItems}个
+              </Typography>
+            </div>
           </div>
 
           {/* 任务列表 */}
@@ -181,6 +202,15 @@ export const TasksCenterPage = () => {
           </Typography>
         </div>
       </Oneof>
+      
+      <TaskConfigWizard
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onSuccess={() => {
+          setWizardOpen(false);
+          fetchTasks();
+        }}
+      />
     </div>
   );
 };

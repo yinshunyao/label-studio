@@ -3,8 +3,9 @@ import { Button, DataTable, Typography, Select } from "@humansignal/ui";
 import { ApiContext } from "../../providers/ApiProvider";
 import { useAbortController, useUpdatePageTitle } from "@humansignal/core";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
+import { useHistory } from "react-router";
 import { cn } from "../../utils/bem";
-import { PagePath } from "../../components/PagePath/PagePath";
+// import { PagePath } from "../../components/PagePath/PagePath"; // 已移除，面包屑在顶部显示
 // import { Input } from "../../components/Form"; // 使用原生input代替
 import "./UserManagement.scss";
 
@@ -13,6 +14,7 @@ const rootClass = cn("user-management");
 export const UserManagementPage = () => {
   const api = React.useContext(ApiContext);
   const { user: currentUser } = useAuth();
+  const history = useHistory();
   const abortController = useAbortController();
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
@@ -28,6 +30,30 @@ export const UserManagementPage = () => {
   const [createError, setCreateError] = useState("");
 
   useUpdatePageTitle("用户管理");
+
+  // 权限检查
+  useEffect(() => {
+    if (currentUser) {
+      const userRoleCode = currentUser.role_code;
+      const hasAdminPermission = userRoleCode === 'admin' || userRoleCode === 'super_admin';
+      
+      if (!hasAdminPermission) {
+        // 没有权限，重定向到首页并显示提示
+        alert('您没有权限访问用户管理页面');
+        history.replace('/');
+      }
+    }
+  }, [currentUser, history]);
+
+  // 如果用户没有权限，不渲染页面内容
+  if (currentUser) {
+    const userRoleCode = currentUser.role_code;
+    const hasAdminPermission = userRoleCode === 'admin' || userRoleCode === 'super_admin';
+    
+    if (!hasAdminPermission) {
+      return null; // 等待重定向
+    }
+  }
 
   // 获取用户列表
   const fetchUsers = async () => {
@@ -128,6 +154,7 @@ export const UserManagementPage = () => {
 
   // 获取用户全名
   const getUserFullName = (user) => {
+    if (!user) return "未命名";
     const firstName = user.first_name || "";
     const lastName = user.last_name || "";
     return `${firstName} ${lastName}`.trim() || user.username || user.email || "未命名";
@@ -174,8 +201,7 @@ export const UserManagementPage = () => {
         body.role = newUser.role;
       }
 
-      const result = await api.callApi("users", {
-        method: "POST",
+      const result = await api.callApi("createUser", {
         body,
       });
 
@@ -217,6 +243,8 @@ export const UserManagementPage = () => {
       header: "用户名",
       cell: ({ row }) => {
         const user = row.original;
+        if (!user) return null;
+        
         return (
           <div className={rootClass.elem("username-cell")}>
             <Typography variant="body1">{user.username || user.email || "-"}</Typography>
@@ -229,9 +257,10 @@ export const UserManagementPage = () => {
       header: "姓名",
       cell: ({ row }) => {
         const user = row.original;
+        if (!user) return null;
+        
         const isEditing = editingUser === user.id && editingField === "name";
         const fullName = getUserFullName(user);
-        const [firstName, lastName] = fullName.split(" ", 2);
 
         if (isEditing) {
           return (
@@ -288,6 +317,8 @@ export const UserManagementPage = () => {
       header: "角色",
       cell: ({ row }) => {
         const user = row.original;
+        if (!user) return null;
+        
         const isEditing = editingUser === user.id && editingField === "role";
 
         if (isEditing) {
@@ -332,6 +363,8 @@ export const UserManagementPage = () => {
       header: "操作",
       cell: ({ row }) => {
         const user = row.original;
+        if (!user) return null;
+        
         const isCurrentUser = currentUser && user.id === currentUser.id;
 
         if (isCurrentUser) {
@@ -380,10 +413,11 @@ export const UserManagementPage = () => {
 
   return (
     <div className={rootClass.toClassName()}>
-      <PagePath />
       <div className={rootClass.elem("header")}>
+        {/* 移除 PagePath，面包屑已在顶部显示 */}
         <Button
           variant="primary"
+          size="small"
           onClick={() => setShowCreateModal(true)}
           className={rootClass.elem("create-btn")}
         >

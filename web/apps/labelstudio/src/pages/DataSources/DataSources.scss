@@ -1,0 +1,21 @@
+.data-sources {
+  padding: 24px;
+  
+  &__content {
+    margin-top: 24px;
+  }
+  
+  &__header {
+    h1 {
+      font-size: 24px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    
+    p {
+      color: var(--color-neutral-content-subtler);
+      font-size: 14px;
+    }
+  }
+}
+

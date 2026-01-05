@@ -14,21 +14,20 @@ import {
   IconSlack,
 } from "@humansignal/icons";
 import { LSLogo } from "../../assets/images";
-import { Button, Userpic, ThemeToggle } from "@humansignal/ui";
+import { Button, Userpic, ThemeToggle, DropdownTrigger } from "@humansignal/ui";
 import { useConfig } from "../../providers/ConfigProvider";
 import { useContextComponent, useFixedLocation } from "../../providers/RoutesProvider";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { cn } from "../../utils/bem";
 import { absoluteURL, isDefined } from "../../utils/helpers";
 import { Breadcrumbs } from "../Breadcrumbs/Breadcrumbs";
-import { Dropdown } from "@humansignal/ui";
-// import { Hamburger } from "../Hamburger/Hamburger"; // 已隐藏菜单展开/收起按钮
 import { Menu } from "../Menu/Menu";
 import { VersionNotifier, VersionProvider } from "../VersionNotifier/VersionNotifier";
 import "./Menubar.scss";
 import "./MenuContent.scss";
 import "./MenuSidebar.scss";
 import { FF_HOMEPAGE } from "../../utils/feature-flags";
+import { Pages } from "../../pages";
 import { pages } from "@humansignal/app-common";
 import { isFF } from "../../utils/feature-flags";
 import { ff } from "@humansignal/core";
@@ -38,7 +37,7 @@ export const MenubarContext = createContext();
 
 const LeftContextMenu = ({ className }) => (
   <StaticContent id="context-menu-left" className={className}>
-    {(template) => <Breadcrumbs fromTemplate={template} />}
+    {(template) => <Breadcrumbs />}
   </StaticContent>
 );
 
@@ -54,6 +53,43 @@ const RightContextMenu = ({ className, ...props }) => {
   );
 };
 
+// 菜单配置 - 两级菜单结构（图标在组件内部创建）
+const getMenuConfig = () => [
+  {
+    title: "任务管理",
+    icon: IconTerminal,
+    children: [
+      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" },
+    ],
+  },
+  {
+    title: "数据资产",
+    icon: IconFolder,
+    children: [
+      { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage" },
+      { title: "数据标准管理", path: "/data-standards", page: "DataStandardsPage" },
+      { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },
+    ],
+  },
+  {
+    title: "高质量数据集",
+    icon: IconFolder,
+    children: [
+      { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
+      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
+    ],
+  },
+  {
+    title: "系统设置",
+    icon: IconPeople,
+    children: [
+      { title: "角色管理", path: "/roles", page: "RoleManagementPage" },
+      { title: "用户管理", path: "/user-management", page: "UserManagementPage" },
+      { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage" },
+    ],
+  },
+];
+
 export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSidebarToggle, onSidebarPin }) => {
   const menuDropdownRef = useRef();
   const useMenuRef = useRef();
@@ -61,13 +97,21 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   const location = useFixedLocation();
 
   const config = useConfig();
-  // 菜单始终固定并打开，不能被关闭
-  const [sidebarOpened, setSidebarOpened] = useState(true);
-  const [sidebarPinned, setSidebarPinned] = useState(true);
+  // 菜单始终展开，不能被隐藏
+  const [sidebarOpened] = useState(true);
+  const [sidebarPinned] = useState(true);
   const [PageContext, setPageContext] = useState({
     Component: null,
     props: {},
   });
+
+  // 获取菜单配置，并在组件内部创建图标
+  const MENU_CONFIG = useMemo(() => {
+    return getMenuConfig().map((group) => ({
+      ...group,
+      icon: group.icon ? <group.icon /> : null,
+    }));
+  }, []);
 
   const menubarClass = cn("menu-header");
   const menubarContext = menubarClass.elem("context");
@@ -76,27 +120,9 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   const contextItem = menubarClass.elem("context-item");
   const showNewsletterDot = !isDefined(user?.allow_newsletters);
 
-  const sidebarPin = useCallback(
-    (e) => {
-      e.preventDefault();
-
-      const newState = !sidebarPinned;
-
-      setSidebarPinned(newState);
-      onSidebarPin?.(newState);
-    },
-    [sidebarPinned],
-  );
-
-  // 菜单始终打开，不允许关闭
-  const sidebarToggle = useCallback(
-    (visible) => {
-      // 强制保持打开状态
-      setSidebarOpened(true);
-      onSidebarToggle?.(true);
-    },
-    [],
-  );
+  // 菜单始终展开，不需要这些功能
+  // const sidebarPin = useCallback(...);
+  // const sidebarToggle = useCallback(...);
 
   const providerValue = useMemo(
     () => ({
@@ -128,130 +154,167 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   );
 
   useEffect(() => {
-    // 菜单始终打开，不自动关闭
-    // 确保菜单始终可见
-    if (menuDropdownRef?.current && !sidebarOpened) {
-      menuDropdownRef.current.open?.();
-    }
     useMenuRef?.current?.close();
-  }, [location, sidebarOpened]);
+  }, [location]);
+
+  // 根据当前路径确定展开的菜单组
+  const [expandedGroups, setExpandedGroups] = useState(() => {
+    const path = location.pathname;
+    const expanded = new Set();
+    MENU_CONFIG.forEach((group, index) => {
+      if (group.children.some((item) => path.startsWith(item.path))) {
+        expanded.add(index);
+      }
+    });
+    return expanded;
+  });
+
+  // 当路径变化时，自动展开对应的菜单组
+  useEffect(() => {
+    const path = location.pathname;
+    const newExpanded = new Set();
+    MENU_CONFIG.forEach((group, index) => {
+      if (group.children.some((item) => path.startsWith(item.path))) {
+        newExpanded.add(index);
+      }
+    });
+    setExpandedGroups(newExpanded);
+  }, [location.pathname, MENU_CONFIG]);
+
+  const toggleGroup = useCallback((index) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) {
+        next.delete(index);
+      } else {
+        next.add(index);
+      }
+      return next;
+    });
+  }, []);
+
+  if (!enabled) {
+    return <>{children}</>;
+  }
+
+  // 获取当前页面的面包屑路径
+  const getBreadcrumbPath = useCallback(() => {
+    const path = location.pathname;
+    for (const group of MENU_CONFIG) {
+      for (const item of group.children) {
+        if (path.startsWith(item.path)) {
+          return `${group.title} > ${item.title}`;
+        }
+      }
+    }
+    return "";
+  }, [location.pathname, MENU_CONFIG]);
 
   return (
     <div className={contentClass}>
-      {enabled && (
-        <div className={menubarClass}>
-          {/* 隐藏菜单展开/收起按钮，菜单始终展开 */}
-          <div className={`${menubarClass.elem("trigger")} main-menu-trigger`}>
-            <LSLogo className={`${menubarClass.elem("logo")}`} alt="Label Studio Logo" />
+      <div className={menubarClass}>
+        <div className={menubarClass.elem("trigger")}>
+          {/* 系统名称留空 */}
+        </div>
+
+        <div className={menubarContext}>
+          <div className={contextItem.mod({ left: true })}>
+            <LeftContextMenu className={contextItem} />
           </div>
 
-          <div className={menubarContext}>
-            <LeftContextMenu className={contextItem.mod({ left: true })} />
-            <RightContextMenu className={contextItem.mod({ right: true })} />
+          <div className={contextItem.mod({ right: true })}>
+            <RightContextMenu className={contextItem} />
           </div>
+        </div>
 
-          <div className={menubarClass.elem("hotkeys")}>
-            <div className={menubarClass.elem("hotkeys-button")}>
-              <Button
-                variant="neutral"
-                look="outlined"
-                tooltip="Keyboard Shortcuts"
-                data-testid="hotkeys-button"
-                size="small"
-                onClick={() => {
-                  openHotkeyHelp([
-                    "annotation",
-                    "data_manager",
-                    "regions",
-                    "tools",
-                    "audio",
-                    "video",
-                    "timeseries",
-                    "image_gallery",
-                  ]);
-                }}
-                icon={<IconHotkeys />}
-              />
-            </div>
-          </div>
+        <div className={menubarClass.elem("spacer")} />
 
-          {ff.isActive(ff.FF_THEME_TOGGLE) && <ThemeToggle />}
+        {/* 隐藏快捷键帮助按钮 */}
 
-          <Dropdown.Trigger
+        <ThemeToggle />
+
+        <div className={menubarClass.elem("user")}>
+          <DropdownTrigger
             ref={useMenuRef}
-            align="right"
             content={
               <Menu>
                 <Menu.Item
                   icon={<IconPersonInCircle />}
-                  label="Account &amp; Settings"
+                  label="账户设置"
                   href={pages.AccountSettingsPage.path}
                 />
-                {/* <Menu.Item label="Dark Mode"/> */}
-                <Menu.Item icon={<IconDoor />} label="Log Out" href={absoluteURL("/logout")} data-external />
-                {showNewsletterDot && (
-                  <>
-                    <Menu.Divider />
-                    <Menu.Item className={cn("newsletter-menu-item")} href={pages.AccountSettingsPage.path}>
-                      <span>Please check new notification settings in the Account & Settings page</span>
-                      <span className={cn("newsletter-menu-badge")} />
-                    </Menu.Item>
-                  </>
-                )}
+                {/* 隐藏 API、Docs、GitHub、Slack Community */}
+                <Menu.Divider />
+                <Menu.Item
+                  icon={<IconDoor />}
+                  label="退出登录"
+                  href={absoluteURL("/logout")}
+                  data-external
+                  isDangerous
+                />
               </Menu>
             }
           >
-            <div title={user?.email} className={menubarClass.elem("user")}>
-              <Userpic user={user} isInProgress={isLoading} />
-              {showNewsletterDot && <div className={menubarClass.elem("userpic-badge")} />}
-            </div>
-          </Dropdown.Trigger>
+            <Userpic
+              user={user}
+              size="medium"
+              showDropdown
+              style={{ cursor: "pointer" }}
+            >
+              {showNewsletterDot && <span className={menubarClass.elem("userpic-badge")} />}
+            </Userpic>
+          </DropdownTrigger>
         </div>
-      )}
+      </div>
+
+      {/* 菜单始终展开，不显示展开/收缩按钮 */}
+      <div className={sidebarClass.toClassName()}>
+        <Menu>
+          {MENU_CONFIG.map((group, groupIndex) => (
+            <Menu.GroupItem
+              key={groupIndex}
+              title={group.title}
+              icon={group.icon}
+              expanded={expandedGroups.has(groupIndex)}
+              onToggle={(newExpanded) => {
+                toggleGroup(groupIndex);
+              }}
+            >
+              {group.children.map((item, itemIndex) => (
+                <Menu.Item
+                  key={itemIndex}
+                  to={item.path}
+                  exact={item.path === "/tasks-center"}
+                >
+                  {item.title}
+                </Menu.Item>
+              ))}
+            </Menu.GroupItem>
+          ))}
+        </Menu>
+      </div>
 
       <VersionProvider>
-        <div className={contentClass.elem("body")}>
-          {enabled && (
-            <Dropdown
-              ref={menuDropdownRef}
-              onToggle={sidebarToggle}
-              onVisibilityChanged={() => window.dispatchEvent(new Event("resize"))}
-              visible={true}
-              className={[sidebarClass, sidebarClass.mod({ floating: false })].join(" ")}
-              style={{ width: 240 }}
-            >
-              <Menu>
-                {/* 任务管理 */}
-                <Menu.GroupItem title="任务管理" icon={<IconFolder />} defaultExpanded={true}>
-                  <Menu.Item label="任务中心" to="/tasks-center" icon={<IconFolder />} data-external exact />
-                </Menu.GroupItem>
-
-                {/* 数据资产 */}
-                <Menu.GroupItem title="数据资产" icon={<IconFolder />}>
-                  <Menu.Item label="数据源管理" to="/data-sources" icon={<IconFolder />} data-external />
-                  <Menu.Item label="数据标准管理" to="/data-standards" icon={<IconFolder />} data-external />
-                  <Menu.Item label="数据集管理" to="/datasets" icon={<IconFolder />} data-external />
-                </Menu.GroupItem>
-
-                {/* 系统设置 */}
-                <Menu.GroupItem title="系统设置" icon={<IconPeople />}>
-                  <Menu.Item label="角色管理" to="/roles" icon={<IconPeople />} data-external />
-                  <Menu.Item label="用户管理" to="/user-management" icon={<IconPeople />} data-external exact />
-                </Menu.GroupItem>
-
-                <Menu.Spacer />
-
-                <VersionNotifier showCurrentVersion />
-              </Menu>
-            </Dropdown>
-          )}
-
-          <MenubarContext.Provider value={providerValue}>
-            <div className={contentClass.elem("content").mod({ withSidebar: sidebarPinned && sidebarOpened })}>
-              {children}
+        <MenubarContext.Provider value={providerValue}>
+          <div className={contentClass.elem("content").mod({ withSidebar: true }).toClassName()}>
+            {/* 面包屑导航 */}
+            <div style={{ 
+              padding: "16px 24px", 
+              borderBottom: "1px solid var(--color-neutral-border)", 
+              background: "var(--color-neutral-background)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              position: "relative" /* 为绝对定位的按钮提供定位上下文 */
+            }}>
+              <span style={{ fontSize: "14px", color: "var(--color-neutral-content)", fontWeight: 500 }}>
+                {getBreadcrumbPath()}
+              </span>
             </div>
-          </MenubarContext.Provider>
-        </div>
+            {children}
+          </div>
+        </MenubarContext.Provider>
+        <VersionNotifier />
       </VersionProvider>
     </div>
   );

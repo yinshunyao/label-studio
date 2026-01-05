@@ -8,6 +8,10 @@ export const RootPage = ({ content }) => {
   const pinned = localStorage.getItem("sidebar-pinned") !== "false"; // 默认true
   const opened = localStorage.getItem("sidebar-opened") !== "false"; // 默认true
 
+  if (process.env.NODE_ENV === "development") {
+    console.log("[RootPage] Rendering with content:", content);
+  }
+
   return (
     <Menubar
       enabled={true}

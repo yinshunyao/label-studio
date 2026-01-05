@@ -435,3 +435,149 @@ class GetFieldsSerializer(serializers.Serializer):
     def validate_filter(self, value):
         if value in ['all', 'pinned_only', 'exclude_pinned']:
             return value
+
+
+class NullableIntegerField(serializers.IntegerField):
+    """可空的整数字段，将空字符串转换为None"""
+    def to_internal_value(self, data):
+        if data == '' or data is None:
+            return None
+        return super().to_internal_value(data)
+
+
+class TaskConfigSerializer(serializers.Serializer):
+    """任务配置序列化器"""
+    
+    # 步骤1: 基本信息
+    task_name = serializers.CharField(required=True, max_length=500, help_text='任务名称')
+    task_number_code = serializers.CharField(required=False, max_length=100, allow_blank=True, help_text='任务编号')
+    task_description = serializers.CharField(required=False, allow_blank=True, help_text='任务描述')
+    planned_start_time = serializers.DateTimeField(required=False, allow_null=True, help_text='计划启动时间')
+    planned_end_time = serializers.DateTimeField(required=False, allow_null=True, help_text='计划完成时间')
+    task_managers = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_empty=True,
+        help_text='任务负责人ID列表（标注员）'
+    )
+    
+    # 步骤2: 数据集选择
+    dataset_id = NullableIntegerField(required=False, allow_null=True, help_text='数据集ID')
+    
+    # 步骤3: 模板选择
+    template_category = serializers.CharField(required=False, allow_blank=True, allow_null=True, help_text='模板分类')
+    template_id = serializers.CharField(required=False, allow_blank=True, allow_null=True, help_text='模板ID')
+    
+    # 步骤4: 标注配置
+    preannotation_enabled = serializers.BooleanField(required=False, default=False, help_text='是否开启预标注')
+    preannotation_model_id = NullableIntegerField(required=False, allow_null=True, help_text='预标注模型ID')
+    confidence_threshold = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+        max_value=100,
+        help_text='置信度阈值（0-100）'
+    )
+    annotation_mode = serializers.ChoiceField(
+        choices=['single', 'multiple'],
+        required=False,
+        allow_blank=True,
+        help_text='标注操作模式：single=单标签标注，multiple=多标签标注'
+    )
+    annotation_precision = serializers.ChoiceField(
+        choices=['high', 'medium', 'low'],
+        required=False,
+        allow_blank=True,
+        help_text='标注精度要求：high=高精度（像素级），medium=中精度（字符级），low=低精度（字符级）'
+    )
+    label_system_id = NullableIntegerField(required=False, allow_null=True, help_text='标签体系ID')
+    
+    # 步骤5: 质检配置
+    quality_check_items = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        allow_empty=True,
+        help_text='质检项配置列表'
+    )
+    manual_check_percentage = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+        max_value=100,
+        help_text='人工抽检比例（0-100）'
+    )
+    quality_checkers = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_empty=True,
+        help_text='抽检人员ID列表'
+    )
+    
+    # 步骤6: 审核配置
+    review_mode = serializers.ChoiceField(
+        choices=['single', 'double'],
+        required=False,
+        allow_blank=True,
+        help_text='审核模式：single=一审模式，double=一审+二审模式'
+    )
+    first_reviewer_id = NullableIntegerField(required=False, allow_null=True, help_text='一审审核员ID')
+    second_reviewer_id = NullableIntegerField(required=False, allow_null=True, help_text='二审审核员ID')
+    annotators = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_empty=True,
+        allow_null=True,
+        help_text='标注人员ID列表'
+    )
+    dispute_judgment_standard = serializers.ChoiceField(
+        choices=['reviewer_only'],
+        required=False,
+        allow_blank=True,
+        help_text='异议判定标准'
+    )
+    correction_deadline = NullableIntegerField(required=False, allow_null=True, help_text='整改期限（工作日）')
+    correction_limit = NullableIntegerField(required=False, allow_null=True, help_text='整改次数限制')
+    
+    def validate(self, data):
+        """验证数据"""
+        # 如果不是草稿模式，进行完整验证
+        is_draft = self.context.get('save_as_draft', False)
+        
+        if not is_draft:
+            # 非草稿模式下的必填字段验证
+            required_fields = {
+                'dataset_id': '数据集',
+                'template_id': '模板',
+                'first_reviewer_id': '一审审核员',
+                'annotators': '标注人员',
+                'annotation_mode': '标注操作模式',
+                'annotation_precision': '标注精度要求',
+                'review_mode': '审核模式',
+                'dispute_judgment_standard': '异议判定标准',
+                'correction_deadline': '整改期限',
+                'correction_limit': '整改次数限制',
+            }
+            
+            for field, field_name in required_fields.items():
+                if field == 'annotators':
+                    if not data.get(field) or len(data.get(field, [])) == 0:
+                        raise serializers.ValidationError({field: f'请选择{field_name}'})
+                elif field in ['dataset_id', 'first_reviewer_id', 'correction_deadline', 'correction_limit']:
+                    if data.get(field) is None:
+                        raise serializers.ValidationError({field: f'请填写{field_name}'})
+                else:
+                    if not data.get(field):
+                        raise serializers.ValidationError({field: f'请选择{field_name}'})
+        
+        # 如果开启预标注，必须提供模型ID和置信度阈值
+        if data.get('preannotation_enabled'):
+            if not data.get('preannotation_model_id'):
+                raise serializers.ValidationError({'preannotation_model_id': '开启预标注时必须选择预标注模型'})
+            if data.get('confidence_threshold') is None:
+                raise serializers.ValidationError({'confidence_threshold': '开启预标注时必须设置置信度阈值'})
+        
+        # 如果是二审模式，必须提供二审审核员
+        if data.get('review_mode') == 'double' and not data.get('second_reviewer_id'):
+            raise serializers.ValidationError({'second_reviewer_id': '二审模式必须选择二审审核员'})
+        
+        return data

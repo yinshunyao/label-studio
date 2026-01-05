@@ -40,8 +40,32 @@ def tasks_center_view(request):
     return render(request, 'base.html', response)
 
 
+def check_admin_permission(user):
+    """检查用户是否有管理员或超级管理员权限"""
+    if not user or not user.is_authenticated:
+        return False
+    
+    # 超级管理员有所有权限
+    if hasattr(user, 'role') and user.role and user.role.code == 'super_admin':
+        return True
+    
+    # 管理员有角色管理和用户管理权限
+    if hasattr(user, 'role') and user.role and user.role.code == 'admin':
+        return True
+    
+    return False
+
+
 def roles_view(request):
     """角色管理页面视图"""
+    from django.shortcuts import redirect
+    from django.contrib import messages
+    
+    # 检查权限
+    if not check_admin_permission(request.user):
+        messages.error(request, '您没有权限访问角色管理页面')
+        return redirect('main')
+    
     from core.version import get_short_version
     response = {'version': get_short_version()}
     return render(request, 'base.html', response)
@@ -49,6 +73,21 @@ def roles_view(request):
 
 def user_management_view(request):
     """用户管理页面视图"""
+    from django.shortcuts import redirect
+    from django.contrib import messages
+    
+    # 检查权限
+    if not check_admin_permission(request.user):
+        messages.error(request, '您没有权限访问用户管理页面')
+        return redirect('main')
+    
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
+def data_sources_view(request):
+    """数据源管理页面视图"""
     from core.version import get_short_version
     response = {'version': get_short_version()}
     return render(request, 'base.html', response)
@@ -59,6 +98,7 @@ urlpatterns = [
     re_path(r'^tasks-center/$', login_required(tasks_center_view), name='tasks-center'),
     re_path(r'^roles/$', login_required(roles_view), name='roles'),
     re_path(r'^user-management/$', login_required(user_management_view), name='user-management'),
+    re_path(r'^data-sources/$', login_required(data_sources_view), name='data-sources'),
     re_path(r'^sw\.js$', views.static_file_with_host_resolver('js/sw.js', content_type='text/javascript')),
     re_path(
         r'^sw-fallback\.js$',
@@ -90,6 +130,7 @@ urlpatterns = [
     re_path(r'^', include('data_import.urls')),
     re_path(r'^', include('data_manager.urls')),
     re_path(r'^', include('data_export.urls')),
+    re_path(r'^', include('data_sources.urls')),
     re_path(r'^', include('users.urls')),
     re_path(r'^', include('tasks.urls')),
     re_path(r'^', include('io_storages.urls')),

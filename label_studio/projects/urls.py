@@ -52,6 +52,11 @@ _api_urlpatterns = [
 # 任务中心API路由
 _api_urlpatterns_tasks_center = [
     path('', tasks_center_api.TasksCenterListAPI.as_view(), name='tasks-center-list'),
+    path('config/', tasks_center_api.TaskConfigCreateAPI.as_view(), name='task-config-create'),
+    path('config/<int:pk>/', tasks_center_api.TaskConfigUpdateAPI.as_view(), name='task-config-update'),
+    path('config/<int:pk>/retrieve/', tasks_center_api.TaskConfigRetrieveAPI.as_view(), name='task-config-retrieve'),
+    path('annotators/', tasks_center_api.AnnotatorsListAPI.as_view(), name='annotators-list'),
+    path('reviewers/', tasks_center_api.ReviewersListAPI.as_view(), name='reviewers-list'),
 ]
 
 _api_urlpatterns_templates = [

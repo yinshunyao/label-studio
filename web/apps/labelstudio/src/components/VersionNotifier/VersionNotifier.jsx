@@ -61,8 +61,8 @@ export const VersionNotifier = ({ showNewVersion, showCurrentVersion }) => {
       </a>
     </li>
   ) : version && showCurrentVersion ? (
-    <Link className={cn("current-version").toClassName()} to="/version" target="_blank">
-      v{version}
-    </Link>
+    <span className={cn("current-version").toClassName()}>
+      v1.22.0
+    </span>
   ) : null;
 };

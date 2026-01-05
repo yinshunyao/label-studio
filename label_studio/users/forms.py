@@ -14,7 +14,7 @@ USERNAME_MAX_LENGTH = 30
 DISPLAY_NAME_LENGTH = 100
 USERNAME_LENGTH_ERR = f'Please enter a username {USERNAME_MAX_LENGTH} characters or fewer in length'
 DISPLAY_NAME_LENGTH_ERR = f'Please enter a display name {DISPLAY_NAME_LENGTH} characters or fewer in length'
-INVALID_USER_ERROR = "The email and password you entered don't match."
+INVALID_USER_ERROR = "用户名或密码错误。"
 
 FOUND_US_ELABORATE = 'Other'
 FOUND_US_OPTIONS = (
@@ -39,23 +39,49 @@ class LoginForm(forms.Form):
 
     def clean(self, *args, **kwargs):
         cleaned = super(LoginForm, self).clean()
-        email = cleaned.get('email', '').lower()
+        username_or_email = cleaned.get('email', '').strip()
         password = cleaned.get('password', '')
-        if len(email) >= EMAIL_MAX_LENGTH:
-            raise forms.ValidationError('Email is too long')
-
-        # advanced way for user auth
-        user = settings.USER_AUTH(User, email, password)
-
-        # regular access
-        if user is None:
-            user = auth.authenticate(email=email, password=password)
-
-        if user and user.is_active:
-            persist_session = cleaned.get('persist_session', False)
-            return {'user': user, 'persist_session': persist_session}
+        
+        if not username_or_email:
+            raise forms.ValidationError('请输入用户名')
+        
+        if not password:
+            raise forms.ValidationError('请输入密码')
+        
+        # 如果使用用户名登录
+        if settings.USE_USERNAME_FOR_LOGIN:
+            # 先尝试通过用户名查找用户
+            try:
+                user = User.objects.get(username=username_or_email)
+                # 验证密码
+                if user.check_password(password):
+                    if user.is_active:
+                        persist_session = cleaned.get('persist_session', False)
+                        return {'user': user, 'persist_session': persist_session}
+                    else:
+                        raise forms.ValidationError('用户账户已被禁用')
+                else:
+                    raise forms.ValidationError(INVALID_USER_ERROR)
+            except User.DoesNotExist:
+                raise forms.ValidationError(INVALID_USER_ERROR)
         else:
-            raise forms.ValidationError(INVALID_USER_ERROR)
+            # 使用邮箱登录（原有逻辑）
+            email = username_or_email.lower()
+            if len(email) >= EMAIL_MAX_LENGTH:
+                raise forms.ValidationError('邮箱地址过长')
+
+            # advanced way for user auth
+            user = settings.USER_AUTH(User, email, password)
+
+            # regular access
+            if user is None:
+                user = auth.authenticate(email=email, password=password)
+
+            if user and user.is_active:
+                persist_session = cleaned.get('persist_session', False)
+                return {'user': user, 'persist_session': persist_session}
+            else:
+                raise forms.ValidationError(INVALID_USER_ERROR)
 
 
 class UserSignupForm(forms.Form):

@@ -1,5 +1,9 @@
 .tasks-center-page {
-  min-height: calc(100vh - var(--header-height));
+  display: block !important;
+  width: 100% !important;
+  position: relative;
+  background-color: var(--color-neutral-background, #ffffff) !important;
+  color: var(--color-neutral-content, #000000) !important;
 
   &__loading {
     width: 100%;
@@ -12,10 +16,26 @@
 
   &__content {
     padding: 24px 40px;
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    width: 100%;
+    min-height: 400px;
+    position: relative; /* 为绝对定位的按钮提供定位上下文 */
   }
 
   &__header {
-    margin-bottom: 24px;
+    position: absolute;
+    top: -48px; /* 移动到面包屑行（面包屑高度约 48px） */
+    right: 24px;
+    z-index: 10;
+  }
+
+  &__create-btn {
+    /* 按钮样式调整 - 缩小一点 */
+    height: 28px;
+    padding: 4px 12px;
+    font-size: 13px;
   }
 
   &__title {
@@ -24,20 +44,23 @@
     gap: 8px;
   }
 
-  &__count {
-    color: var(--color-neutral-content-subtle);
-    font-weight: normal;
-  }
-
   &__filters {
     display: flex;
     gap: 24px;
     align-items: center;
+    justify-content: space-between;
     margin-bottom: 24px;
     padding: 16px;
     background: var(--color-neutral-background);
     border: 1px solid var(--color-neutral-border);
     border-radius: 8px;
+  }
+
+  &__count {
+    color: var(--color-neutral-content-subtle);
+    font-weight: normal;
+    margin-left: auto; /* 自动推到最右侧 */
+    white-space: nowrap;
   }
 
   &__filter-group {
@@ -53,10 +76,13 @@
   }
 
   &__list {
-    display: grid;
+    display: grid !important;
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
     gap: 24px;
     margin-bottom: 24px;
+    visibility: visible !important;
+    opacity: 1 !important;
+    min-height: 200px;
   }
 
   &__pages {
@@ -94,14 +120,19 @@
 }
 
 .task-card {
-  display: flex;
+  display: flex !important;
   flex-direction: column;
-  background: var(--color-neutral-background);
-  border: 1px solid var(--color-neutral-border);
+  background: var(--color-neutral-background, #ffffff) !important;
+  border: 1px solid var(--color-neutral-border, #e5e7eb) !important;
   border-radius: 8px;
   padding: 16px;
   transition: all 150ms ease-out;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+  min-height: 150px;
+  width: 100%;
+  visibility: visible !important;
+  opacity: 1 !important;
+  color: var(--color-neutral-content, #000000) !important;
 
   &:hover {
     background-color: var(--color-neutral-surface);

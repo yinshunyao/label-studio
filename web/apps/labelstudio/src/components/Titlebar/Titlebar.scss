@@ -1,0 +1,330 @@
+// Titlebar 样式 - 参考 app.css 的深色标题栏样式
+.titlebar {
+  --titleH: 52px;
+  --titlebarBg: #0B1220;
+  --titlebarBorder: rgba(148, 163, 184, 0.18);
+  --titlebarText: rgba(255, 255, 255, 0.92);
+  --titlebarMuted: rgba(255, 255, 255, 0.68);
+  
+  height: 52px !important;
+  min-height: 52px !important;
+  max-height: 52px !important;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 14px !important;
+  padding: 8px 14px !important;
+  background: #0B1220 !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 1000 !important;
+  flex: 0 0 52px !important; // flex-grow: 0, flex-shrink: 0, flex-basis: 52px
+  flex-shrink: 0 !important;
+  flex-grow: 0 !important;
+  overflow: hidden !important;
+  
+  // 确保所有直接子元素都是横向排列
+  > * {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-shrink: 0 !important;
+  }
+
+  .brand {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 10px !important;
+    min-width: 220px !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+
+    .brandMark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: rgba(24, 144, 255, 0.16);
+      border: 1px solid rgba(24, 144, 255, 0.30);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+
+      svg {
+        width: 20px;
+        height: 20px;
+        stroke: #8CC8FF;
+        fill: none;
+        stroke-width: 2;
+      }
+    }
+
+    .brandText {
+      min-width: 0;
+
+      .title {
+        font-size: 16px;
+        font-weight: 700;
+        line-height: 1.1;
+        color: var(--titlebarText);
+        margin: 0;
+      }
+
+      .sub {
+        font-size: 12px;
+        color: var(--titlebarMuted);
+        line-height: 1.2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 260px;
+        margin: 0;
+      }
+    }
+  }
+
+  .segmented {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    border-radius: 999px !important;
+    overflow: visible !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    height: 34px !important;
+    flex: 0 1 auto !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    flex-shrink: 0 !important;
+
+    button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      height: 34px;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.76);
+      cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease, transform 0.1s ease;
+      white-space: nowrap;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: rgba(255, 255, 255, 0.92);
+      }
+
+      &:active {
+        transform: scale(0.98);
+      }
+
+      &[aria-pressed="true"],
+      &.active {
+        background: rgba(24, 144, 255, 0.35);
+        color: #EAF4FF;
+        font-weight: 700;
+      }
+    }
+  }
+
+  .topSearch {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: row !important;
+    justify-content: center !important;
+    align-items: center !important;
+    min-width: 240px !important;
+    flex-shrink: 1 !important;
+
+    .searchBox {
+      width: min(520px, 100%);
+      height: 36px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.92);
+      box-sizing: border-box;
+      transition: all 0.2s ease;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.10);
+      }
+
+      &:focus-within {
+        background: rgba(255, 255, 255, 0.12);
+      }
+
+      .searchIcon {
+        width: 18px;
+        height: 18px;
+        display: block;
+        stroke: rgba(255, 255, 255, 0.72);
+        fill: none;
+        stroke-width: 2;
+        flex-shrink: 0;
+      }
+
+      input {
+        flex: 1;
+        height: 34px;
+        padding: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: rgba(255, 255, 255, 0.92);
+        font-size: 12px;
+
+        &::placeholder {
+          color: rgba(255, 255, 255, 0.55);
+        }
+      }
+
+      .searchButton {
+        width: 36px;
+        height: 36px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-left: 1px solid rgba(255, 255, 255, 0.12);
+        background: transparent;
+        color: rgba(255, 255, 255, 0.7);
+        cursor: pointer;
+        padding: 0;
+        transition: all 0.2s ease;
+        margin-left: 4px;
+        margin-right: -4px;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.08);
+          color: rgba(255, 255, 255, 0.9);
+        }
+
+        &:active {
+          background: rgba(255, 255, 255, 0.12);
+        }
+
+        svg {
+          width: 16px;
+          height: 16px;
+          stroke: currentColor;
+          fill: none;
+          stroke-width: 2.5;
+        }
+      }
+    }
+  }
+
+  .userArea {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 10px !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .titleIconBtn {
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: transform 0.1s ease, background 0.2s ease;
+    padding: 0;
+    color: inherit;
+    flex-shrink: 0;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.10);
+    }
+
+    &:active {
+      transform: scale(0.95);
+    }
+
+    svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+      stroke: rgba(255, 255, 255, 0.78);
+      fill: none;
+      stroke-width: 2;
+    }
+  }
+
+  .userChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.88);
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.2s ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.10);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    .avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: rgba(24, 144, 255, 0.35);
+      color: #EAF4FF;
+      font-weight: 900;
+      font-size: 12px;
+      border: 1px solid rgba(24, 144, 255, 0.35);
+      flex-shrink: 0;
+    }
+
+    .userName {
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.92);
+      max-width: 120px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .badge {
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.75);
+      font-size: 11px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+  }
+}
+

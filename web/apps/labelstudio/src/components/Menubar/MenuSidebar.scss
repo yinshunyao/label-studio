@@ -2,7 +2,7 @@
   left: 0;
   overflow: auto;
   position: fixed;
-  z-index: 100 !important;
+  z-index: 100;
   top: var(--header-height);
   height: calc(100vh - var(--header-height));
   width: var(--menu-sidebar-width);
@@ -31,18 +31,16 @@
       display: none;
     }
 
-    // 菜单固定显示，不需要动画
     opacity: 1;
     transform: translate3d(0, 0, 0);
-    
-    // 确保内容区域有正确的左边距
-    & ~ .content-wrapper__content {
-      margin-left: var(--menu-sidebar-width);
-    }
   }
 
   &:not(.sidebar_floating) &__pin .icon {
     opacity: 1;
     transform: rotate(-45deg);
+  }
+
+  &__pin {
+    display: none; /* 隐藏 Pin Menu 按钮 */
   }
 }

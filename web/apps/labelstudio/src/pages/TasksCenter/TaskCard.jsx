@@ -1,13 +1,22 @@
-import React from "react";
+import React, { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { Button, Typography } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
+import { TaskConfigWizard } from "./TaskConfigWizard";
 
 /**
  * 任务卡片组件
  * 根据不同用户角色显示不同的任务信息
  */
 export const TaskCard = ({ task, userRole }) => {
+  const [wizardOpen, setWizardOpen] = useState(false);
+  
+  // 调试信息
+  if (process.env.NODE_ENV === "development") {
+    console.log("[TaskCard] Rendering - task:", task);
+    console.log("[TaskCard] Rendering - userRole:", userRole);
+  }
+  
   const renderTaskContent = () => {
     if (userRole === "annotator") {
       // 标注员视图
@@ -217,6 +226,14 @@ export const TaskCard = ({ task, userRole }) => {
           </div>
           <div className={cn("task-card").elem("actions").toClassName()}>
             <Button
+              onClick={() => setWizardOpen(true)}
+              size="small"
+              look="outlined"
+              className={cn("task-card").elem("action-btn").toClassName()}
+            >
+              配置任务
+            </Button>
+            <Button
               as={NavLink}
               to={`/projects/${task.id}/data`}
               size="small"
@@ -230,6 +247,19 @@ export const TaskCard = ({ task, userRole }) => {
     }
   };
 
-  return renderTaskContent();
+  return (
+    <>
+      {renderTaskContent()}
+      <TaskConfigWizard
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        taskId={task.id}
+        onSuccess={() => {
+          setWizardOpen(false);
+          window.location.reload(); // 刷新页面以更新数据
+        }}
+      />
+    </>
+  );
 };
 

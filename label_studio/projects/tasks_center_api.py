@@ -5,15 +5,16 @@
 from django.db.models import Q
 from django_filters.rest_framework import CharFilter, DjangoFilterBackend, FilterSet
 from drf_spectacular.utils import extend_schema, OpenApiResponse
-from rest_framework import generics
+from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from core.permissions import all_permissions
+from core.permissions import all_permissions, ViewClassPermission
 from core.utils.common import get_attr_or_item
 from projects.api import ProjectListPagination
-from projects.models import Project
-from projects.serializers import ProjectSerializer
+from projects.models import Project, ProjectMember
+from projects.serializers import ProjectSerializer, TaskConfigSerializer
+from users.models import User
 
 
 class TasksCenterFilterSet(FilterSet):
@@ -227,4 +228,279 @@ class TasksCenterListAPI(generics.ListAPIView):
             'status_filters': status_filters,
         }
         return Response(response_data)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='创建任务配置',
+    description='创建新任务或保存任务配置草稿',
+    request=TaskConfigSerializer,
+    responses={
+        201: OpenApiResponse(description='任务创建成功'),
+        200: OpenApiResponse(description='草稿保存成功'),
+    },
+)
+class TaskConfigCreateAPI(generics.CreateAPIView):
+    """创建任务配置API"""
+    serializer_class = TaskConfigSerializer
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.projects_create)
+
+    def create(self, request, *args, **kwargs):
+        # 判断是保存草稿还是创建任务
+        is_draft = request.data.get('save_as_draft', False)
+        serializer = self.get_serializer(data=request.data, context={'save_as_draft': is_draft})
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        
+        # 构建任务配置对象
+        task_config = {
+            'dataset_id': data.get('dataset_id'),
+            'template_category': data.get('template_category'),
+            'template_id': data.get('template_id'),
+            'preannotation_enabled': data.get('preannotation_enabled', False),
+            'preannotation_model_id': data.get('preannotation_model_id'),
+            'confidence_threshold': data.get('confidence_threshold'),
+            'annotation_mode': data.get('annotation_mode'),
+            'annotation_precision': data.get('annotation_precision'),
+            'label_system_id': data.get('label_system_id'),
+            'quality_check_items': data.get('quality_check_items', []),
+            'manual_check_percentage': data.get('manual_check_percentage'),
+            'quality_checkers': data.get('quality_checkers', []),
+            'review_mode': data.get('review_mode'),
+            'first_reviewer_id': data.get('first_reviewer_id'),
+            'second_reviewer_id': data.get('second_reviewer_id'),
+            'annotators': data.get('annotators', []),
+            'dispute_judgment_standard': data.get('dispute_judgment_standard'),
+            'correction_deadline': data.get('correction_deadline'),
+            'correction_limit': data.get('correction_limit'),
+        }
+        
+        if is_draft:
+            # 保存草稿
+            project = Project.objects.create(
+                title=data.get('task_name', '未命名任务'),
+                description=data.get('task_description', ''),
+                task_number_code=data.get('task_number_code'),
+                planned_start_time=data.get('planned_start_time'),
+                planned_end_time=data.get('planned_end_time'),
+                task_config_draft=task_config,
+                is_draft=True,
+                organization=request.user.active_organization,
+                created_by=request.user,
+            )
+            # 保存草稿时也保存任务负责人（标注员）
+            if data.get('task_managers'):
+                managers = User.objects.filter(
+                    id__in=data.get('task_managers'),
+                    role__code='annotator',
+                    active_organization=request.user.active_organization
+                )
+                # 创建成员关系
+                if managers.exists():
+                    ProjectMember.objects.bulk_create([
+                        ProjectMember(project=project, user=manager, enabled=True)
+                        for manager in managers
+                    ])
+            return Response({'id': project.id, 'message': '草稿保存成功'}, status=status.HTTP_200_OK)
+        else:
+            # 创建正式任务
+            project = Project.objects.create(
+                title=data.get('task_name'),
+                description=data.get('task_description', ''),
+                task_number_code=data.get('task_number_code'),
+                planned_start_time=data.get('planned_start_time'),
+                planned_end_time=data.get('planned_end_time'),
+                task_config=task_config,
+                is_draft=False,
+                organization=request.user.active_organization,
+                created_by=request.user,
+            )
+            
+            # 添加任务负责人（标注员）
+            if data.get('task_managers'):
+                managers = User.objects.filter(
+                    id__in=data.get('task_managers'),
+                    role__code='annotator',
+                    active_organization=request.user.active_organization
+                )
+                # 创建成员关系
+                if managers.exists():
+                    ProjectMember.objects.bulk_create([
+                        ProjectMember(project=project, user=manager, enabled=True)
+                        for manager in managers
+                    ])
+            
+            return Response({'id': project.id, 'message': '任务创建成功'}, status=status.HTTP_201_CREATED)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='更新任务配置',
+    description='更新已有任务的配置或保存草稿',
+    request=TaskConfigSerializer,
+    responses={
+        200: OpenApiResponse(description='任务配置更新成功'),
+    },
+)
+class TaskConfigUpdateAPI(generics.UpdateAPIView):
+    """更新任务配置API"""
+    serializer_class = TaskConfigSerializer
+    queryset = Project.objects.all()
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(PATCH=all_permissions.projects_change, PUT=all_permissions.projects_change)
+
+    def get_queryset(self):
+        return Project.objects.filter(organization=self.request.user.active_organization)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        # 判断是保存草稿还是更新配置
+        is_draft = request.data.get('save_as_draft', False)
+        serializer = self.get_serializer(data=request.data, partial=partial, context={'save_as_draft': is_draft})
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        
+        # 更新基本信息
+        instance.title = data.get('task_name', instance.title)
+        instance.description = data.get('task_description', instance.description)
+        instance.task_number_code = data.get('task_number_code', instance.task_number_code)
+        instance.planned_start_time = data.get('planned_start_time', instance.planned_start_time)
+        instance.planned_end_time = data.get('planned_end_time', instance.planned_end_time)
+        
+        # 构建任务配置对象
+        task_config = {
+            'dataset_id': data.get('dataset_id'),
+            'template_category': data.get('template_category'),
+            'template_id': data.get('template_id'),
+            'preannotation_enabled': data.get('preannotation_enabled', False),
+            'preannotation_model_id': data.get('preannotation_model_id'),
+            'confidence_threshold': data.get('confidence_threshold'),
+            'annotation_mode': data.get('annotation_mode'),
+            'annotation_precision': data.get('annotation_precision'),
+            'label_system_id': data.get('label_system_id'),
+            'quality_check_items': data.get('quality_check_items', []),
+            'manual_check_percentage': data.get('manual_check_percentage'),
+            'quality_checkers': data.get('quality_checkers', []),
+            'review_mode': data.get('review_mode'),
+            'first_reviewer_id': data.get('first_reviewer_id'),
+            'second_reviewer_id': data.get('second_reviewer_id'),
+            'annotators': data.get('annotators', []),
+            'dispute_judgment_standard': data.get('dispute_judgment_standard'),
+            'correction_deadline': data.get('correction_deadline'),
+            'correction_limit': data.get('correction_limit'),
+        }
+        
+        if is_draft:
+            instance.task_config_draft = task_config
+        else:
+            instance.task_config = task_config
+            instance.is_draft = False
+        
+        instance.save()
+        
+        # 更新任务负责人
+        if data.get('task_managers') is not None:
+            managers = User.objects.filter(
+                id__in=data.get('task_managers'),
+                role__code='annotator',
+                active_organization=request.user.active_organization
+            )
+            # 删除现有的成员关系
+            ProjectMember.objects.filter(project=instance).delete()
+            # 创建新的成员关系
+            if managers.exists():
+                ProjectMember.objects.bulk_create([
+                    ProjectMember(project=instance, user=manager, enabled=True)
+                    for manager in managers
+                ])
+        
+        return Response({'id': instance.id, 'message': '任务配置更新成功'}, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='获取任务配置',
+    description='获取任务的配置信息',
+    responses={
+        200: OpenApiResponse(description='任务配置信息'),
+    },
+)
+class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
+    """获取任务配置API"""
+    queryset = Project.objects.all()
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def get_queryset(self):
+        return Project.objects.filter(organization=self.request.user.active_organization)
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        
+        # 从task_config或task_config_draft中获取配置
+        config = instance.task_config or instance.task_config_draft or {}
+        
+        # 获取任务负责人ID列表（从ProjectMember获取）
+        task_managers = list(instance.members.values_list('user__id', flat=True))
+        
+        response_data = {
+            'id': instance.id,
+            'task_name': instance.title,
+            'task_number_code': instance.task_number_code,
+            'task_description': instance.description,
+            'planned_start_time': instance.planned_start_time,
+            'planned_end_time': instance.planned_end_time,
+            'task_managers': task_managers,
+            **config,
+        }
+        
+        return Response(response_data)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='获取标注员列表',
+    description='获取可选的标注员列表',
+    responses={
+        200: OpenApiResponse(description='标注员列表'),
+    },
+)
+class AnnotatorsListAPI(generics.ListAPIView):
+    """获取标注员列表API"""
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def list(self, request, *args, **kwargs):
+        organization = request.user.active_organization
+        annotators = User.objects.filter(
+            role__code='annotator',
+            active_organization=organization
+        ).values('id', 'username', 'first_name', 'last_name')
+        
+        return Response(list(annotators))
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='获取审核员列表',
+    description='获取可选的审核员列表',
+    responses={
+        200: OpenApiResponse(description='审核员列表'),
+    },
+)
+class ReviewersListAPI(generics.ListAPIView):
+    """获取审核员列表API"""
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def list(self, request, *args, **kwargs):
+        organization = request.user.active_organization
+        reviewers = User.objects.filter(
+            role__code='reviewer',
+            active_organization=organization
+        ).values('id', 'username', 'first_name', 'last_name')
+        
+        return Response(list(reviewers))
 

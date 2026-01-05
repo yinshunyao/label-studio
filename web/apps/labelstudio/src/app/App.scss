@@ -1,13 +1,14 @@
 @import '../themes/default/variables';
 
 body {
-  --header-height: 48px;
+  --header-height: 52px; // 更新为 titlebar 的实际高度
   --menu-animation-duration: 0.15s;
   --menu-animation-curve: cubic-bezier(0.21, 1.04, 0.68, 1);
   --menu-animation-start: -10px;
   --menu-sidebar-width: 240px;
 
   margin: 0;
+  padding: 0;
   color: var(--color-neutral-content);
   background: var(--color-neutral-background);
   width: 100vw;
@@ -20,6 +21,10 @@ body {
   width: 100vw;
   max-width: 100%;
   min-height: 100vh;
+  display: block;
+  position: relative;
+  background-color: var(--color-neutral-background, #ffffff);
+  color: var(--color-neutral-content, #000000);
 }
 
 .global-error {

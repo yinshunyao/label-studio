@@ -78,9 +78,13 @@ class BaseUserSerializer(FlexFieldsModelSerializer):
 
     role_name = serializers.SerializerMethodField(read_only=True)
     role_id = serializers.IntegerField(source='role.id', read_only=True)
+    role_code = serializers.SerializerMethodField(read_only=True)
 
     def get_role_name(self, instance):
         return instance.role.name if instance.role else None
+
+    def get_role_code(self, instance):
+        return instance.role.code if instance.role else None
 
     class Meta:
         model = User
@@ -102,6 +106,7 @@ class BaseUserSerializer(FlexFieldsModelSerializer):
             'role',
             'role_id',
             'role_name',
+            'role_code',
         )
 
 

@@ -47,7 +47,14 @@ export const RoutesProvider = ({ children }) => {
   const [currentContextProps, setCurrentContextProps] = useState(null);
 
   const routesMap = useMemo(() => {
-    return pageSetToRoutes(Pages, { config, store });
+    const routes = pageSetToRoutes(Pages, { config, store });
+    if (process.env.NODE_ENV === "development") {
+      console.log("[RoutesProvider] Pages:", Pages);
+      console.log("[RoutesProvider] config:", config);
+      console.log("[RoutesProvider] routesMap:", routes);
+      console.log("[RoutesProvider] routesMap length:", routes?.length);
+    }
+    return routes;
   }, [location, config, store, history]);
 
   const routesChain = useMemo(() => {

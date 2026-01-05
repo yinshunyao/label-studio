@@ -270,6 +270,13 @@ module.exports = composePlugins(
       mode,
       plugins,
       optimization: optimizer(),
+      // 忽略 parse5 包的 source map 警告
+      ignoreWarnings: [
+        {
+          module: /node_modules[\\/]parse5/,
+          message: /Failed to parse source map/,
+        },
+      ],
       devServer: process.env.MODE?.startsWith("standalone")
         ? {}
         : {

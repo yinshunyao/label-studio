@@ -350,6 +350,41 @@ class Project(ProjectMixin, FsmHistoryStateModel):
     )
     purge_at = models.DateTimeField(_('purge at'), null=True, blank=True)
 
+    # 任务配置相关字段
+    task_number_code = models.CharField(
+        _('task number code'),
+        max_length=100,
+        null=True,
+        blank=True,
+        help_text='任务编号'
+    )
+    planned_start_time = models.DateTimeField(
+        _('planned start time'),
+        null=True,
+        blank=True,
+        help_text='计划启动时间'
+    )
+    planned_end_time = models.DateTimeField(
+        _('planned end time'),
+        null=True,
+        blank=True,
+        help_text='计划完成时间'
+    )
+    task_config = JSONField(
+        _('task config'),
+        null=True,
+        blank=True,
+        default=dict,
+        help_text='任务配置信息，包括数据集、模板、标注配置、质检配置、审核配置等'
+    )
+    task_config_draft = JSONField(
+        _('task config draft'),
+        null=True,
+        blank=True,
+        default=dict,
+        help_text='任务配置草稿'
+    )
+
     def __init__(self, *args, **kwargs):
         super(Project, self).__init__(*args, **kwargs)
         # This check is required because deferred fields cause issues with evaluating lazy (deferred) fields if read directly, which means that any attempt to optimize a queryset involving projects

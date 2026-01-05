@@ -2,9 +2,11 @@ import React, { useState, useEffect } from "react";
 import { Button, DataTable, Typography, Badge } from "@humansignal/ui";
 import { ApiContext } from "../../providers/ApiProvider";
 import { useAbortController, useUpdatePageTitle } from "@humansignal/core";
+import { useAuth } from "@humansignal/core/providers/AuthProvider";
+import { useHistory } from "react-router";
 import { cn } from "../../utils/bem";
 import { PermissionSelector } from "./PermissionSelector";
-import { PagePath } from "../../components/PagePath/PagePath";
+// import { PagePath } from "../../components/PagePath/PagePath"; // 已移除，面包屑在顶部显示
 import "./RoleManagement.scss";
 
 const rootClass = cn("role-management");
@@ -12,6 +14,8 @@ const rootClass = cn("role-management");
 export const RoleManagementPage = () => {
   const api = React.useContext(ApiContext);
   const abortController = useAbortController();
+  const { user } = useAuth();
+  const history = useHistory();
   const [roles, setRoles] = useState([]);
   const [permissions, setPermissions] = useState([]);
   const [networkState, setNetworkState] = useState(null);
@@ -20,6 +24,30 @@ export const RoleManagementPage = () => {
   const [selectedRole, setSelectedRole] = useState(null);
 
   useUpdatePageTitle("角色管理");
+
+  // 权限检查
+  useEffect(() => {
+    if (user) {
+      const userRoleCode = user.role_code;
+      const hasAdminPermission = userRoleCode === 'admin' || userRoleCode === 'super_admin';
+      
+      if (!hasAdminPermission) {
+        // 没有权限，重定向到首页并显示提示
+        alert('您没有权限访问角色管理页面');
+        history.replace('/');
+      }
+    }
+  }, [user, history]);
+
+  // 如果用户没有权限，不渲染页面内容
+  if (user) {
+    const userRoleCode = user.role_code;
+    const hasAdminPermission = userRoleCode === 'admin' || userRoleCode === 'super_admin';
+    
+    if (!hasAdminPermission) {
+      return null; // 等待重定向
+    }
+  }
 
   // 获取角色列表
   const fetchRoles = async () => {
@@ -226,7 +254,7 @@ export const RoleManagementPage = () => {
 
   return (
     <div className={rootClass.toClassName()}>
-      <PagePath />
+      {/* 移除 PagePath，面包屑已在顶部显示 */}
 
       <div className={rootClass.elem("content")}>
         <DataTable

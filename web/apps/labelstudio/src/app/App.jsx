@@ -1,7 +1,7 @@
 /* global Sentry */
 
 import { createBrowserHistory } from "history";
-import { render } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { Router } from "react-router-dom";
 import { LEAVE_BLOCKER_KEY, leaveBlockerCallback } from "../components/LeaveBlocker/LeaveBlocker";
 import { initSentry } from "../config/Sentry";
@@ -26,7 +26,15 @@ import "@humansignal/ui/src/tailwind.css";
 import "./App.scss";
 import { AuthProvider } from "@humansignal/core/providers/AuthProvider";
 
-const baseURL = new URL(APP_SETTINGS.hostname || location.origin);
+// 确保 APP_SETTINGS 存在
+if (typeof window !== "undefined" && !window.APP_SETTINGS) {
+  window.APP_SETTINGS = {
+    hostname: location.origin,
+    feature_flags: {},
+  };
+}
+
+const baseURL = new URL(window.APP_SETTINGS?.hostname || location.origin);
 export const UNBLOCK_HISTORY_MESSAGE = "UNBLOCK_HISTORY";
 
 const browserHistory = createBrowserHistory({
@@ -85,10 +93,33 @@ const App = ({ content }) => {
   );
 };
 
-const root = document.querySelector(".app-wrapper");
+const rootElement = document.querySelector(".app-wrapper");
 const content = document.querySelector("#main-content");
 
-render(<App content={content.innerHTML} />, root);
+// 调试信息
+if (process.env.NODE_ENV === "development") {
+  console.log("[App] rootElement:", rootElement);
+  console.log("[App] content:", content);
+  console.log("[App] content.innerHTML:", content?.innerHTML);
+  console.log("[App] APP_SETTINGS:", window.APP_SETTINGS);
+}
+
+if (!rootElement) {
+  console.error("[App] .app-wrapper element not found!");
+  // 创建一个备用容器
+  const fallback = document.createElement("div");
+  fallback.className = "app-wrapper";
+  document.body.appendChild(fallback);
+  const root = createRoot(fallback);
+  root.render(<App content={content?.innerHTML || ""} />);
+} else if (!content) {
+  console.error("[App] #main-content element not found!");
+  const root = createRoot(rootElement);
+  root.render(<App content="" />);
+} else {
+  const root = createRoot(rootElement);
+  root.render(<App content={content.innerHTML} />);
+}
 
 if (module?.hot) {
   module.hot.accept(); // Enable HMR for React components
