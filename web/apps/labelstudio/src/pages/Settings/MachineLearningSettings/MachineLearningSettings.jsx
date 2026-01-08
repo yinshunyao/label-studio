@@ -41,7 +41,7 @@ export const MachineLearningSettings = () => {
       const modalProps = {
         title: "Start Model Training",
         style: { width: 760 },
-        closeOnClickOutside: true,
+        closeOnClickOutside: false,
         body: <StartModelTraining backend={backend} />,
       };
 
@@ -55,7 +55,7 @@ export const MachineLearningSettings = () => {
       const modalProps = {
         title: "Test Request",
         style: { width: 760 },
-        closeOnClickOutside: true,
+        closeOnClickOutside: false,
         body: <TestRequest backend={backend} />,
       };
 

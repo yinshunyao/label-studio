@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Button, Select } from "@humansignal/ui";
 import { Input, TextArea } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
 import { cn } from "../../utils/bem";
+import "../../components/Form/Elements/Input/Input.scss";
 import "./TaskConfigWizard.scss";
 
 const STEPS = [
@@ -20,9 +21,10 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
   const [loading, setLoading] = useState(false);
   const [annotators, setAnnotators] = useState([]);
   const [reviewers, setReviewers] = useState([]);
+  const [qualityCheckers, setQualityCheckers] = useState([]);
   const [datasets, setDatasets] = useState([]);
   const [templates, setTemplates] = useState([]);
-  const [selectedTemplateCategory, setSelectedTemplateCategory] = useState("computer-vision");
+  const [selectedTemplateCategory, setSelectedTemplateCategory] = useState("Computer Vision");
   
   // 表单数据
   const [formData, setFormData] = useState({
@@ -38,7 +40,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
     dataset_id: null,
     
     // 步骤3: 模板选择
-    template_category: "computer-vision",
+    template_category: "Computer Vision",
     template_id: "",
     
     // 步骤4: 标注配置
@@ -50,9 +52,26 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
     label_system_id: null,
     
     // 步骤5: 质检配置
-    quality_check_items: [],
-    manual_check_percentage: null,
-    quality_checkers: [],
+    // 1. 基础质量规则
+    min_quality_score: 80,
+    sampling_check_percentage: 20,
+    // 2. 标注重叠配置
+    annotator_count_per_task: 2,
+    calculate_consistency: false,
+    consistency_threshold: 70,
+    // 3. 标注员基准评估
+    enable_benchmark_assessment: false,
+    benchmark_threshold: null,
+    benchmark_fail_action: null, // 'suspend' or 'reduce_task'
+    // 4. 质量权重配置
+    quality_weights: {}, // { series_id: weight }
+    // 5. 低质量任务处理
+    low_quality_action: null, // 'reassign' or 'return' or 'manual_review'
+    return_correction_count: 1, // 当low_quality_action为'return'时使用
+    // 6. 标注员任务量限制
+    limit_annotator_workload: false,
+    max_daily_tasks: null,
+    auto_suspend_on_limit: false,
     
     // 步骤6: 审核配置
     review_mode: "single",
@@ -69,6 +88,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
     if (open) {
       loadAnnotators();
       loadReviewers();
+      loadQualityCheckers();
       loadDatasets();
       loadTemplates();
       if (taskId) {
@@ -105,11 +125,55 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
     }
   };
 
+  const loadQualityCheckers = async () => {
+    try {
+      // 检查API方法是否存在
+      if (api.isValidMethod && !api.isValidMethod("tasks-center-quality-checkers")) {
+        console.warn("API method 'tasks-center-quality-checkers' not found, trying direct fetch");
+        // 如果API方法不存在，尝试直接fetch
+        const response = await fetch(`${window.APP_SETTINGS?.hostname || ''}/api/tasks-center/quality-checkers/`, {
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+        });
+        if (response.ok) {
+          const data = await response.json();
+          setQualityCheckers(Array.isArray(data) ? data : []);
+        } else {
+          setQualityCheckers([]);
+        }
+        return;
+      }
+      
+      const response = await api.callApi("tasks-center-quality-checkers", {
+        suppressError: true,
+      });
+      // callApi返回的是包装后的响应，数据可能在response.response或直接是response
+      const data = response?.response || response || [];
+      setQualityCheckers(Array.isArray(data) ? data : []);
+    } catch (error) {
+      console.error("Failed to load quality checkers:", error);
+      setQualityCheckers([]);
+    }
+  };
+
   const loadDatasets = async () => {
     try {
-      // TODO: 实现数据集API
-      const data = await api.callApi("datasets");
-      setDatasets(data?.results || []);
+      const data = await api.callApi("datasetsList");
+      // DRF返回的分页格式: {count, next, previous, results: [...]}
+      // 如果不是分页格式，可能是数组或对象
+      if (data && typeof data === 'object') {
+        if (Array.isArray(data)) {
+          setDatasets(data);
+        } else if (data.results && Array.isArray(data.results)) {
+          setDatasets(data.results);
+        } else {
+          setDatasets([]);
+        }
+      } else {
+        setDatasets([]);
+      }
     } catch (error) {
       console.error("Failed to load datasets:", error);
       setDatasets([]);
@@ -119,7 +183,8 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
   const loadTemplates = async () => {
     try {
       const data = await api.callApi("templates");
-      setTemplates(data?.results || []);
+      // templates API返回格式: {templates: [...], groups: [...]}
+      setTemplates(data?.templates || data?.results || []);
     } catch (error) {
       console.error("Failed to load templates:", error);
       setTemplates([]);
@@ -143,7 +208,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
         planned_end_time: data.planned_end_time || null,
         task_managers: data.task_managers || [],
         dataset_id: data.dataset_id || null,
-        template_category: data.template_category || "computer-vision",
+        template_category: data.template_category || "Computer Vision",
         template_id: data.template_id || "",
         preannotation_enabled: data.preannotation_enabled || false,
         preannotation_model_id: data.preannotation_model_id || null,
@@ -151,9 +216,21 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
         annotation_mode: data.annotation_mode || "single",
         annotation_precision: data.annotation_precision || "high",
         label_system_id: data.label_system_id || null,
-        quality_check_items: data.quality_check_items || [],
-        manual_check_percentage: data.manual_check_percentage || null,
-        quality_checkers: data.quality_checkers || [],
+        // 步骤5: 质检配置
+        min_quality_score: data.min_quality_score ?? 80,
+        sampling_check_percentage: data.sampling_check_percentage ?? 20,
+        annotator_count_per_task: data.annotator_count_per_task ?? 2,
+        calculate_consistency: data.calculate_consistency ?? false,
+        consistency_threshold: data.consistency_threshold ?? 70,
+        enable_benchmark_assessment: data.enable_benchmark_assessment ?? false,
+        benchmark_threshold: data.benchmark_threshold ?? null,
+        benchmark_fail_action: data.benchmark_fail_action ?? null,
+        quality_weights: data.quality_weights || {},
+        low_quality_action: data.low_quality_action ?? null,
+        return_correction_count: data.return_correction_count ?? 1,
+        limit_annotator_workload: data.limit_annotator_workload ?? false,
+        max_daily_tasks: data.max_daily_tasks ?? null,
+        auto_suspend_on_limit: data.auto_suspend_on_limit ?? false,
         review_mode: data.review_mode || "single",
         first_reviewer_id: data.first_reviewer_id || null,
         second_reviewer_id: data.second_reviewer_id || null,
@@ -163,6 +240,10 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
         correction_limit: data.correction_limit || 1,
       };
       setFormData(loadedData);
+      // 同步更新模板分类状态
+      if (loadedData.template_category) {
+        setSelectedTemplateCategory(loadedData.template_category);
+      }
     } catch (error) {
       console.error("Failed to load task config:", error);
     } finally {
@@ -291,13 +372,13 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
   };
 
   const updateFormData = (field, value) => {
-    setFormData({ ...formData, [field]: value });
+    setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
   const renderStepContent = () => {
     switch (currentStep) {
       case 1:
-        return <Step1BasicInfo formData={formData} updateFormData={updateFormData} annotators={annotators} />;
+        return <Step1BasicInfo formData={formData} updateFormData={updateFormData} setFormData={setFormData} annotators={annotators} />;
       case 2:
         return <Step2Dataset formData={formData} updateFormData={updateFormData} datasets={datasets} />;
       case 3:
@@ -306,6 +387,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
             formData={formData}
             updateFormData={updateFormData}
             templates={templates}
+            datasets={datasets}
             selectedCategory={selectedTemplateCategory}
             onCategoryChange={setSelectedTemplateCategory}
           />
@@ -313,7 +395,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
       case 4:
         return <Step4Annotation formData={formData} updateFormData={updateFormData} />;
       case 5:
-        return <Step5QualityCheck formData={formData} updateFormData={updateFormData} reviewers={reviewers} />;
+        return <Step5QualityCheck formData={formData} updateFormData={updateFormData} datasets={datasets} api={api} />;
       case 6:
         return (
           <Step6Review
@@ -334,7 +416,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
 
   return (
     <div className={cn("task-config-wizard").mod({ open }).toClassName()}>
-      <div className={cn("task-config-wizard").elem("overlay").toClassName()} onClick={onClose} />
+      <div className={cn("task-config-wizard").elem("overlay").toClassName()} />
       <div className={cn("task-config-wizard").elem("modal").toClassName()}>
         <div className={cn("task-config-wizard").elem("modal-header").toClassName()}>
           <div className={cn("task-config-wizard").elem("modal-title").toClassName()}>
@@ -355,8 +437,13 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
                 key={step.id}
                 className={cn("task-config-wizard")
                   .elem("step")
-                  .mod({ active: isActive, completed: isCompleted })
+                  .mod({ active: isActive, completed: isCompleted, clickable: true })
                   .toClassName()}
+                onClick={() => {
+                  // 允许点击任意步骤进行跳转
+                  setCurrentStep(step.id);
+                }}
+                style={{ cursor: 'pointer' }}
               >
                 <div className={cn("task-config-wizard").elem("step-content-wrapper").toClassName()}>
                   <div className={cn("task-config-wizard").elem("step-number").toClassName()}>
@@ -419,7 +506,9 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess }) =>
 };
 
 // 步骤1: 基本信息
-const Step1BasicInfo = ({ formData, updateFormData, annotators }) => {
+const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators }) => {
+  const taskNameInputRef = useRef(null);
+  
   // 根据任务名称自动生成任务编号
   const generateTaskNumber = (taskName) => {
     if (!taskName) return "";
@@ -430,13 +519,33 @@ const Step1BasicInfo = ({ formData, updateFormData, annotators }) => {
     return `${prefix}${randomNum}`;
   };
 
-  const handleTaskNameChange = (value) => {
-    updateFormData("task_name", value);
-    // 如果任务编号为空或者是自动生成的格式（以4位数字结尾），则自动生成新编号
-    if (!formData.task_number_code || formData.task_number_code.match(/\d{4}$/)) {
-      const newNumber = generateTaskNumber(value);
-      updateFormData("task_number_code", newNumber);
-    }
+  const handleTaskNameChange = (e) => {
+    const value = e.target.value;
+    // 保存光标位置
+    const cursorPosition = e.target.selectionStart;
+    
+    // 使用函数式更新来获取最新的formData状态，同时更新任务名称和任务编号
+    // 注意：这里需要直接使用 setFormData，因为 updateFormData 可能无法访问到最新的状态
+    setFormData((prev) => {
+      const updated = { ...prev, task_name: value };
+      // 如果任务编号为空或者是自动生成的格式（以4位数字结尾），则自动生成新编号
+      if (!prev.task_number_code || prev.task_number_code.match(/\d{4}$/)) {
+        updated.task_number_code = generateTaskNumber(value);
+      }
+      
+      // 使用 setTimeout 恢复光标位置，避免状态更新导致光标跳转
+      setTimeout(() => {
+        if (taskNameInputRef.current) {
+          const input = taskNameInputRef.current;
+          // 确保输入框仍然有焦点
+          if (document.activeElement === input) {
+            input.setSelectionRange(cursorPosition, cursorPosition);
+          }
+        }
+      }, 0);
+      
+      return updated;
+    });
   };
 
   return (
@@ -451,10 +560,14 @@ const Step1BasicInfo = ({ formData, updateFormData, annotators }) => {
             <label>
               任务名称 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
             </label>
-            <Input
-              value={formData.task_name}
-              onChange={(e) => handleTaskNameChange(e.target.value)}
+            <input
+              ref={taskNameInputRef}
+              type="text"
+              className={cn("input-ls").toClassName()}
+              value={formData.task_name || ""}
+              onChange={handleTaskNameChange}
               placeholder="请输入任务名称"
+              style={{ width: "100%" }}
             />
           </div>
           <div className={cn("task-config-wizard").elem("form-col").toClassName()}>
@@ -588,6 +701,9 @@ const Step1BasicInfo = ({ formData, updateFormData, annotators }) => {
 
 // 步骤2: 数据集选择
 const Step2Dataset = ({ formData, updateFormData, datasets }) => {
+  // 找到选中的数据集
+  const selectedDataset = datasets.find((d) => d.id === formData.dataset_id);
+
   return (
     <div className={cn("task-config-wizard").elem("step-form").toClassName()}>
       <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
@@ -601,52 +717,360 @@ const Step2Dataset = ({ formData, updateFormData, datasets }) => {
           placeholder="请选择数据集"
         />
       </div>
+
+      {/* 选中数据集的详细信息展示 */}
+      {selectedDataset && (
+        <div className={cn("task-config-wizard").elem("dataset-info").toClassName()}>
+          <div className={cn("task-config-wizard").elem("dataset-info-title").toClassName()}>
+            已选数据集信息
+          </div>
+          <div className={cn("task-config-wizard").elem("dataset-info-content").toClassName()}>
+            <div className={cn("task-config-wizard").elem("dataset-info-row").toClassName()}>
+              <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
+                <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>
+                  数据集名称：
+                </span>
+                <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
+                  {selectedDataset.name || "-"}
+                </span>
+              </div>
+              <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
+                <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>
+                  数据量：
+                </span>
+                <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
+                  {selectedDataset.data_count || 0}
+                </span>
+              </div>
+            </div>
+            <div className={cn("task-config-wizard").elem("dataset-info-row").toClassName()}>
+              <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
+                <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>
+                  数据源名称：
+                </span>
+                <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
+                  {selectedDataset.data_source_name || "-"}
+                </span>
+              </div>
+              <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
+                <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>
+                  数据源分类：
+                </span>
+                <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
+                  {selectedDataset.data_source_category || "-"}
+                </span>
+              </div>
+            </div>
+            <div className={cn("task-config-wizard").elem("dataset-info-row").toClassName()}>
+              <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
+                <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>
+                  存储类型：
+                </span>
+                <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
+                  {selectedDataset.data_source_storage_type || "-"}
+                </span>
+              </div>
+              <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
+                <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>
+                  存储地址：
+                </span>
+                <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
+                  {selectedDataset.data_source_connection_url || "-"}
+                </span>
+              </div>
+            </div>
+            <div className={cn("task-config-wizard").elem("dataset-info-row").toClassName()}>
+              <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
+                <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>
+                  关联分组：
+                </span>
+                <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
+                  {selectedDataset.group_display || selectedDataset.group || "-"}
+                </span>
+              </div>
+              <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
+                <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>
+                  关联数据标准：
+                </span>
+                <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
+                  {selectedDataset.data_standard_name || "-"}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 // 步骤3: 模板选择
-const Step3Template = ({ formData, updateFormData, templates, selectedCategory, onCategoryChange }) => {
+const Step3Template = ({ formData, updateFormData, templates, datasets, selectedCategory, onCategoryChange }) => {
+  // 数据源分类到模板类型的映射
+  const categoryToTemplateGroups = {
+    'image': ['Computer Vision'],
+    'text': ['Natural Language Processing', 'Conversational AI', 'Chat'],
+    'audio': ['Audio/Speech Processing'],
+    'video': [],
+    'table': [],
+    'point_cloud': [],
+  };
+
+  // 模板类型的中文名称映射
+  const templateGroupToChinese = {
+    'Computer Vision': '计算机视觉',
+    'Natural Language Processing': '自然语言',
+    'Conversational AI': '会话聊天',
+    'Chat': '会话聊天',
+    'Audio/Speech Processing': '语音对话',
+    'Structured Data Parsing': '结构化数据解析',
+    'Videos': '视频',
+    'Ranking & Scoring': '排序评分',
+    'Time Series Analysis': '时间序列分析',
+    'Generative AI': '生成式AI',
+  };
+
+  // 模板标题的中文映射（常用模板）
+  const templateTitleToChinese = {
+    'Image Classification': '图像分类',
+    'Object Detection with Bounding Boxes': '目标检测（边界框）',
+    'Semantic Segmentation with Polygons': '语义分割（多边形）',
+    'Semantic Segmentation with Masks': '语义分割（掩码）',
+    'Keypoints': '关键点标注',
+    'Visual Question Answering': '视觉问答',
+    'Optical Character Recognition': '光学字符识别',
+    'Text Classification': '文本分类',
+    'Named Entity Recognition': '命名实体识别',
+    'Question Answering': '问答',
+    'Relation Extraction': '关系抽取',
+    'Text Summarization': '文本摘要',
+    'Machine Translation': '机器翻译',
+    'Content Moderation': '内容审核',
+    'Taxonomy': '分类体系',
+    'Intent Classification and Slot Filling': '意图分类与槽填充',
+    'Response Generation': '回复生成',
+    'Response Selection': '回复选择',
+    'Coreference Resolution and Entity Linking': '共指消解与实体链接',
+    'Speech Recognition': '语音识别',
+    'Speaker Segmentation': '说话人分割',
+    'Audio Classification': '音频分类',
+    'Video Classification': '视频分类',
+    'Video Object Tracking': '视频目标跟踪',
+    'Video Timeline Segmentation': '视频时间线分割',
+    'Video Frame Classification': '视频帧分类',
+    'Tabular Data': '表格数据',
+    'PDF Classification': 'PDF分类',
+    'HTML Entity Recognition': 'HTML实体识别',
+    'Freeform Metadata': '自由格式元数据',
+  };
+
+  // 获取当前选中的数据集
+  const selectedDataset = datasets.find((d) => d.id === formData.dataset_id);
+  
+  // 根据数据源分类获取可用的模板类型
+  const getAvailableTemplateGroups = () => {
+    if (!selectedDataset || !selectedDataset.data_source_category) {
+      return []; // 没有选择数据集时，不显示任何可用类型
+    }
+    
+    // 将中文分类转换为英文key
+    const categoryMap = {
+      '图像': 'image',
+      '文本': 'text',
+      '音频': 'audio',
+      '视频': 'video',
+      '表格': 'table',
+      '点云': 'point_cloud',
+    };
+    
+    const categoryKey = categoryMap[selectedDataset.data_source_category] || 'image';
+    return categoryToTemplateGroups[categoryKey] || [];
+  };
+
+  // 获取可用的模板类型列表
+  const availableGroups = getAvailableTemplateGroups();
+  
+  // 模板类型配置（包含所有类型，但根据可用性启用/禁用）
   const templateCategories = [
-    { value: "computer-vision", label: "计算机视觉" },
-    { value: "natural-language", label: "自然语言" },
-    { value: "speech-dialog", label: "语音对话" },
-    { value: "conversational-ai", label: "会话聊天" },
-    { value: "structured-data", label: "结构化数据解析" },
+    { value: "Computer Vision", label: "计算机视觉", group: "Computer Vision" },
+    { value: "Natural Language Processing", label: "自然语言", group: "Natural Language Processing" },
+    { value: "Audio/Speech Processing", label: "语音对话", group: "Audio/Speech Processing" },
+    { value: "Conversational AI", label: "会话聊天", group: "Conversational AI" },
+    { value: "Chat", label: "会话聊天", group: "Chat" },
   ];
 
-  const filteredTemplates = templates.filter((t) => t.category === selectedCategory);
+  // 根据当前选中的模板类型过滤模板
+  const getFilteredTemplates = () => {
+    if (!selectedCategory) return [];
+    return templates.filter((t) => {
+      // 支持多种group名称匹配
+      if (selectedCategory === "Computer Vision") {
+        return t.group === "Computer Vision";
+      } else if (selectedCategory === "Natural Language Processing") {
+        return t.group === "Natural Language Processing";
+      } else if (selectedCategory === "Audio/Speech Processing") {
+        return t.group === "Audio/Speech Processing";
+      } else if (selectedCategory === "Conversational AI") {
+        return t.group === "Conversational AI" || t.group === "Chat";
+      } else if (selectedCategory === "Chat") {
+        return t.group === "Chat" || t.group === "Conversational AI";
+      }
+      return t.group === selectedCategory;
+    });
+  };
+
+  const filteredTemplates = getFilteredTemplates();
+
+  // 获取模板的中文名称
+  const getTemplateChineseName = (template) => {
+    const title = template.title || template.name || '';
+    return templateTitleToChinese[title] || title;
+  };
+
+  // 检查模板类型是否可用
+  const isCategoryAvailable = (category) => {
+    return availableGroups.includes(category.group);
+  };
+
+  // 同步formData中的template_category到selectedCategory
+  React.useEffect(() => {
+    if (formData.template_category && formData.template_category !== selectedCategory) {
+      onCategoryChange(formData.template_category);
+    }
+  }, [formData.template_category]);
+
+  // 初始化：如果当前选中的类型不可用，自动选择第一个可用的类型
+  React.useEffect(() => {
+    if (availableGroups.length > 0) {
+      // 优先使用formData中的template_category（如果可用）
+      const formDataCategory = formData.template_category;
+      const formDataCategoryAvailable = formDataCategory && templateCategories.find(cat => cat.value === formDataCategory && isCategoryAvailable(cat));
+      
+      if (formDataCategoryAvailable) {
+        // 如果formData中的分类可用，使用它
+        if (selectedCategory !== formDataCategory) {
+          onCategoryChange(formDataCategory);
+        }
+      } else {
+        // 如果formData中的分类不可用，检查当前选中的分类是否可用
+        const currentCategoryAvailable = templateCategories.find(cat => cat.value === selectedCategory && isCategoryAvailable(cat));
+        if (!currentCategoryAvailable) {
+          // 如果当前分类也不可用，选择第一个可用的分类
+          const firstAvailable = templateCategories.find(cat => isCategoryAvailable(cat));
+          if (firstAvailable) {
+            onCategoryChange(firstAvailable.value);
+            updateFormData("template_category", firstAvailable.value);
+            // 切换分类时清空已选模板
+            updateFormData("template_id", "");
+          }
+        }
+      }
+    } else if (!selectedDataset) {
+      // 如果没有选择数据集，清空模板选择
+      updateFormData("template_id", "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDataset?.id, selectedDataset?.data_source_category]);
+
+  // 当有选中的模板时，滚动到该模板位置
+  React.useEffect(() => {
+    if (formData.template_id && filteredTemplates.length > 0) {
+      // 延迟执行，确保DOM已渲染
+      setTimeout(() => {
+        const selectedTemplate = filteredTemplates.find(
+          (t) => formData.template_id === t.title || formData.template_id === t.name
+        );
+        if (selectedTemplate) {
+          const templateKey = selectedTemplate.title || selectedTemplate.name;
+          const templateElement = document.querySelector(
+            `[data-template-key="${templateKey}"]`
+          );
+          if (templateElement) {
+            templateElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+      }, 100);
+    }
+  }, [formData.template_id, filteredTemplates, selectedCategory]);
 
   return (
     <div className={cn("task-config-wizard").elem("step-form").toClassName()}>
       <div className={cn("task-config-wizard").elem("template-selector").toClassName()}>
         <div className={cn("task-config-wizard").elem("template-categories").toClassName()}>
-          {templateCategories.map((cat) => (
-            <div
-              key={cat.value}
-              className={cn("task-config-wizard")
-                .elem("template-category")
-                .mod({ active: selectedCategory === cat.value })
-                .toClassName()}
-              onClick={() => {
-                onCategoryChange(cat.value);
-                updateFormData("template_category", cat.value);
-              }}
-            >
-              {cat.label}
-            </div>
-          ))}
+          {templateCategories.map((cat) => {
+            const isAvailable = isCategoryAvailable(cat);
+            const isActive = selectedCategory === cat.value;
+            
+            return (
+              <div
+                key={cat.value}
+                className={cn("task-config-wizard")
+                  .elem("template-category")
+                  .mod({ 
+                    active: isActive,
+                    disabled: !isAvailable
+                  })
+                  .toClassName()}
+                onClick={() => {
+                  if (isAvailable) {
+                    onCategoryChange(cat.value);
+                    updateFormData("template_category", cat.value);
+                    // 切换分类时清空已选模板
+                    updateFormData("template_id", "");
+                  }
+                }}
+                style={!isAvailable ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
+              >
+                {cat.label}
+              </div>
+            );
+          })}
         </div>
-        <div className={cn("task-config-wizard").elem("template-list").toClassName()}>
+        <div className={cn("task-config-wizard").elem("template-cards-container").toClassName()}>
           <label>
             模板选择 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
           </label>
-          <Select
-            value={formData.template_id}
-            onChange={(value) => updateFormData("template_id", value)}
-            options={filteredTemplates.map((t) => ({ value: t.id, label: t.title || t.name }))}
-            placeholder="请选择模板"
-          />
+          <div className={cn("task-config-wizard").elem("template-cards").toClassName()}>
+            {filteredTemplates.length === 0 ? (
+              <div className={cn("task-config-wizard").elem("template-empty").toClassName()}>
+                当前分类暂无可用模板
+              </div>
+            ) : (
+              filteredTemplates.map((template) => {
+                const isSelected = formData.template_id === template.title || formData.template_id === template.name;
+                const chineseName = getTemplateChineseName(template);
+                const templateKey = template.title || template.name;
+                
+                return (
+                  <div
+                    key={templateKey}
+                    data-template-key={templateKey}
+                    className={cn("task-config-wizard")
+                      .elem("template-card")
+                      .mod({ selected: isSelected })
+                      .toClassName()}
+                    onClick={() => {
+                      updateFormData("template_id", templateKey);
+                    }}
+                  >
+                    <div className={cn("task-config-wizard").elem("template-card-content").toClassName()}>
+                      <div className={cn("task-config-wizard").elem("template-card-image").toClassName()}>
+                        {template.image ? (
+                          <img src={template.image} alt={chineseName} onError={(e) => {
+                            // 图片加载失败时隐藏img，显示占位符
+                            e.target.style.display = 'none';
+                          }} />
+                        ) : null}
+                      </div>
+                      <div className={cn("task-config-wizard").elem("template-card-name").toClassName()}>
+                        {chineseName}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -744,12 +1168,60 @@ const Step4Annotation = ({ formData, updateFormData }) => {
 };
 
 // 步骤5: 质检配置
-const Step5QualityCheck = ({ formData, updateFormData, reviewers }) => {
-  const qualityCheckItems = formData.quality_check_items || [
-    { name: "标签准确性", requirement: "无错误标注", method: "AI+人工抽检", threshold: 100 },
-    { name: "边界完整性", requirement: "边界贴合度", method: "人工质检", threshold: 95 },
-    { name: "格式规范性", requirement: "符合JSON格式", method: "系统校验", threshold: null },
-  ];
+const Step5QualityCheck = ({ formData, updateFormData, datasets, api }) => {
+  const [standardSeries, setStandardSeries] = useState([]);
+  const [dataStandardId, setDataStandardId] = useState(null);
+
+  // 获取选中的数据集
+  const selectedDataset = datasets.find((d) => d.id === formData.dataset_id);
+
+  // 加载数据标准的标注序列
+  useEffect(() => {
+    const loadStandardSeries = async () => {
+      if (!selectedDataset) {
+        setStandardSeries([]);
+        setDataStandardId(null);
+        return;
+      }
+
+      // 获取数据标准ID（可能来自data_standard_id或data_standard对象）
+      let standardId = null;
+      if (selectedDataset.data_standard_id) {
+        standardId = selectedDataset.data_standard_id;
+      } else if (selectedDataset.data_standard && typeof selectedDataset.data_standard === 'object') {
+        standardId = selectedDataset.data_standard.id;
+      }
+
+      if (!standardId) {
+        setStandardSeries([]);
+        setDataStandardId(null);
+        return;
+      }
+
+      try {
+        setDataStandardId(standardId);
+        const response = await api.callApi("standardSeriesList", {
+          params: { standardId },
+        });
+        const data = response?.response || response || [];
+        setStandardSeries(Array.isArray(data) ? data : []);
+        
+        // 初始化质量权重（如果还没有设置）
+        if (Object.keys(formData.quality_weights || {}).length === 0 && data.length > 0) {
+          const initialWeights = {};
+          data.forEach((series) => {
+            initialWeights[series.id] = formData.quality_weights?.[series.id] || 80;
+          });
+          updateFormData("quality_weights", initialWeights);
+        }
+      } catch (error) {
+        console.error("Failed to load standard series:", error);
+        setStandardSeries([]);
+      }
+    };
+
+    loadStandardSeries();
+  }, [selectedDataset?.id, selectedDataset?.data_standard_id, selectedDataset?.data_standard]);
 
   return (
     <div className={cn("task-config-wizard").elem("step-form").toClassName()}>
@@ -757,87 +1229,295 @@ const Step5QualityCheck = ({ formData, updateFormData, reviewers }) => {
         提示：当前质检规则基于您选择的数据标准自动生成，支持微调
       </div>
 
+      {/* 1. 基础质量规则 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
         <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
-          核心质检项配置
+          1. 基础质量规则
         </div>
-        <div className={cn("task-config-wizard").elem("table").toClassName()}>
-          <table>
-            <thead>
-              <tr>
-                <th>质检项名称</th>
-                <th>标准要求</th>
-                <th>质检方式</th>
-                <th>配置阈值</th>
-              </tr>
-            </thead>
-            <tbody>
-              {qualityCheckItems.map((item, index) => (
-                <tr key={index}>
-                  <td>{item.name}</td>
-                  <td>{item.requirement}</td>
-                  <td>{item.method}</td>
-                  <td>
+        <div className={cn("task-config-wizard").elem("form-row-inline").toClassName()}>
+          <div className={cn("task-config-wizard").elem("form-col").toClassName()}>
+            <label>最低质量分数</label>
+            <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                value={formData.min_quality_score ?? 80}
+                onChange={(e) => updateFormData("min_quality_score", e.target.value ? parseInt(e.target.value) : 80)}
+                placeholder="0-100"
+                className={cn("task-config-wizard").elem("input-percent").toClassName()}
+              />
+              <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
+            </div>
+            <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+              低于此分数的任务将被标记为不合格
+            </div>
+          </div>
+          <div className={cn("task-config-wizard").elem("form-col").toClassName()}>
+            <label>抽样检查比例</label>
+            <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                value={formData.sampling_check_percentage ?? 20}
+                onChange={(e) => updateFormData("sampling_check_percentage", e.target.value ? parseInt(e.target.value) : 20)}
+                placeholder="0-100"
+                className={cn("task-config-wizard").elem("input-percent").toClassName()}
+              />
+              <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
+            </div>
+            <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+              随机抽取的任务比例进行质量检查
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. 标注重叠配置 */}
+      <div className={cn("task-config-wizard").elem("section").toClassName()}>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
+          2. 标注重叠配置
+        </div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>单个任务分配标注员数量</label>
+          <Select
+            value={formData.annotator_count_per_task || 2}
+            onChange={(value) => updateFormData("annotator_count_per_task", parseInt(value))}
+            options={[
+              { value: 1, label: "1人" },
+              { value: 2, label: "2人" },
+              { value: 3, label: "3人" },
+            ]}
+            className={cn("task-config-wizard").elem("select-narrow").toClassName()}
+          />
+        </div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="checkbox"
+              checked={formData.calculate_consistency || false}
+              onChange={(e) => updateFormData("calculate_consistency", e.target.checked)}
+            />
+            {" "}计算标注一致性
+          </label>
+          {formData.calculate_consistency && (
+            <>
+              <label style={{ marginTop: "8px", display: "block" }}>一致性阈值：</label>
+              <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={formData.consistency_threshold ?? 70}
+                  onChange={(e) => updateFormData("consistency_threshold", e.target.value ? parseInt(e.target.value) : 70)}
+                  placeholder="0-100"
+                  className={cn("task-config-wizard").elem("input-percent").toClassName()}
+                />
+                <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
+              </div>
+              <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+                低于该值标记为"低一致性任务"
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* 3. 标注员基准评估 */}
+      <div className={cn("task-config-wizard").elem("section").toClassName()}>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
+          3. 标注员基准评估
+        </div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="checkbox"
+              checked={formData.enable_benchmark_assessment || false}
+              onChange={(e) => updateFormData("enable_benchmark_assessment", e.target.checked)}
+            />
+            {" "}启用基准评估
+          </label>
+        </div>
+        {formData.enable_benchmark_assessment && (
+          <>
+            <div className={cn("task-config-wizard").elem("form-row-inline").toClassName()}>
+              <div className={cn("task-config-wizard").elem("form-col").toClassName()}>
+                <label>基准达标阈值</label>
+                <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={formData.benchmark_threshold ?? ""}
+                    onChange={(e) => updateFormData("benchmark_threshold", e.target.value ? parseInt(e.target.value) : null)}
+                    placeholder="0-100"
+                    className={cn("task-config-wizard").elem("input-percent").toClassName()}
+                  />
+                  <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
+                </div>
+              </div>
+              <div className={cn("task-config-wizard").elem("form-col").toClassName()}>
+                <label>不达标处理</label>
+                <Select
+                  value={formData.benchmark_fail_action || ""}
+                  onChange={(value) => updateFormData("benchmark_fail_action", value)}
+                  options={[
+                    { value: "suspend", label: "暂停标注权限" },
+                    { value: "reduce_task", label: "减少任务分配量" },
+                  ]}
+                  placeholder="请选择处理方式"
+                  className={cn("task-config-wizard").elem("select-standard").toClassName()}
+                />
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* 4. 质量权重配置 */}
+      <div className={cn("task-config-wizard").elem("section").toClassName()}>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
+          4. 质量权重配置
+        </div>
+        <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+          设置各标注维度的质量评分权重
+        </div>
+        {standardSeries.length > 0 ? (
+          <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+            <div className={cn("task-config-wizard").elem("weights-grid").toClassName()}>
+              {standardSeries.map((series) => (
+                <div key={series.id} className={cn("task-config-wizard").elem("form-col").toClassName()}>
+                  <label>{series.chinese_name || series.english_name}</label>
+                  <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
                     <Input
                       type="number"
                       min={0}
                       max={100}
-                      value={item.threshold || ""}
+                      value={formData.quality_weights?.[series.id] ?? 80}
                       onChange={(e) => {
-                        const newItems = [...qualityCheckItems];
-                        newItems[index].threshold = e.target.value ? parseInt(e.target.value) : null;
-                        updateFormData("quality_check_items", newItems);
+                        const weights = { ...(formData.quality_weights || {}) };
+                        weights[series.id] = e.target.value ? parseInt(e.target.value) : 80;
+                        updateFormData("quality_weights", weights);
                       }}
-                      placeholder={item.threshold === null ? "-" : ""}
-                      disabled={item.threshold === null}
-                      style={{ width: "100px" }}
+                      placeholder="0-100"
+                      className={cn("task-config-wizard").elem("input-percent").toClassName()}
                     />
-                  </td>
-                </tr>
+                    <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
+        ) : (
+          <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+            请先选择数据集，系统将自动加载关联的数据标准标注序列
+          </div>
+        )}
+      </div>
+
+      {/* 5. 低质量任务处理 */}
+      <div className={cn("task-config-wizard").elem("section").toClassName()}>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
+          5. 低质量任务处理
+        </div>
+        <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+          针对"低一致性/低于最低分数"的任务：
+        </div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="radio"
+              name="low_quality_action"
+              value="reassign"
+              checked={formData.low_quality_action === "reassign"}
+              onChange={(e) => updateFormData("low_quality_action", "reassign")}
+            />
+            {" "}自动分配额外标注员重新标注
+          </label>
+        </div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="radio"
+              name="low_quality_action"
+              value="return"
+              checked={formData.low_quality_action === "return"}
+              onChange={(e) => updateFormData("low_quality_action", "return")}
+            />
+            {" "}打回原标注员整改
+          </label>
+          {formData.low_quality_action === "return" && (
+            <div style={{ marginTop: "8px", marginLeft: "24px" }}>
+              <Select
+                value={formData.return_correction_count || 1}
+                onChange={(value) => updateFormData("return_correction_count", parseInt(value))}
+                options={[
+                  { value: 1, label: "1次" },
+                  { value: 2, label: "2次" },
+                ]}
+                placeholder="请选择整改次数"
+                className={cn("task-config-wizard").elem("select-standard").toClassName()}
+              />
+            </div>
+          )}
+        </div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="radio"
+              name="low_quality_action"
+              value="manual_review"
+              checked={formData.low_quality_action === "manual_review"}
+              onChange={(e) => updateFormData("low_quality_action", "manual_review")}
+            />
+            {" "}标记为"待人工复核"
+          </label>
         </div>
       </div>
 
+      {/* 6. 标注员任务量限制 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
         <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
-          抽检配置
+          6. 标注员任务量限制
         </div>
         <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
           <label>
-            人工抽检比例 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+            <input
+              type="checkbox"
+              checked={formData.limit_annotator_workload || false}
+              onChange={(e) => updateFormData("limit_annotator_workload", e.target.checked)}
+            />
+            {" "}限制单个标注员的任务量
           </label>
-          <Input
-            type="number"
-            min={0}
-            max={100}
-            value={formData.manual_check_percentage || ""}
-            onChange={(e) => updateFormData("manual_check_percentage", parseInt(e.target.value) || null)}
-            placeholder="0-100"
-          />
         </div>
-        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-          <label>
-            抽检人员 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
-          </label>
-          <Select
-            multiple={true}
-            value={formData.quality_checkers}
-            onChange={(value) => updateFormData("quality_checkers", value)}
-            options={reviewers.map((r) => {
-              // 显示用户名和姓名，姓名括号抱起来（一般姓名是中文，用户名是英文id）
-              const name = `${r.first_name || ""} ${r.last_name || ""}`.trim();
-              const username = r.username || `user_${r.id}`;
-              const label = name ? `${username} (${name})` : username;
-              return {
-                value: r.id,
-                label: label,
-              };
-            })}
-            placeholder="请选择抽检人员"
-          />
-        </div>
+        {formData.limit_annotator_workload && (
+          <>
+            <div className={cn("task-config-wizard").elem("form-row-inline").toClassName()}>
+              <div className={cn("task-config-wizard").elem("form-col").toClassName()}>
+                <label>每日最多任务数：</label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={formData.max_daily_tasks ?? ""}
+                  onChange={(e) => updateFormData("max_daily_tasks", e.target.value ? parseInt(e.target.value) : null)}
+                  placeholder="请输入整数"
+                  className={cn("task-config-wizard").elem("input-standard").toClassName()}
+                />
+              </div>
+            </div>
+            <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={formData.auto_suspend_on_limit || false}
+                  onChange={(e) => updateFormData("auto_suspend_on_limit", e.target.checked)}
+                />
+                {" "}达限后自动暂停分配新任务
+              </label>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -867,6 +1547,7 @@ const Step6Review = ({ formData, updateFormData, reviewers, annotators }) => {
               { value: "single", label: "一审模式" },
               { value: "double", label: "一审+二审模式" },
             ]}
+            className={cn("task-config-wizard").elem("select-standard").toClassName()}
           />
         </div>
         <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
@@ -887,6 +1568,7 @@ const Step6Review = ({ formData, updateFormData, reviewers, annotators }) => {
               };
             })}
             placeholder="请选择一审审核员"
+            className={cn("task-config-wizard").elem("select-standard").toClassName()}
           />
         </div>
         {formData.review_mode === "double" && (
@@ -908,6 +1590,7 @@ const Step6Review = ({ formData, updateFormData, reviewers, annotators }) => {
                 };
               })}
               placeholder="请选择二审审核员"
+              className={cn("task-config-wizard").elem("select-standard").toClassName()}
             />
           </div>
         )}

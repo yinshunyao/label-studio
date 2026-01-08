@@ -11,5 +11,7 @@ router.register(r'sources', api.DataSourceViewSet, basename='data-source')
 
 urlpatterns = [
     path('api/data-sources/', include(router.urls)),
+    path('api/data-sources/local-storage/browse/', api.LocalStorageBrowserAPI.as_view(), name='local-storage-browse'),
+    path('api/data-sources/local-storage/preview/', api.LocalStorageFilePreviewAPI.as_view(), name='local-storage-preview'),
 ]
 

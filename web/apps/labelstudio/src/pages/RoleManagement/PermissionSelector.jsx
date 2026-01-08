@@ -32,8 +32,8 @@ export const PermissionSelector = ({ role, allPermissions, onClose, onConfirm })
   const availablePermissions = allPermissions.filter((p) => !existingPermissionIds.has(p.id));
 
   return (
-    <div className={rootClass.elem("overlay")} onClick={onClose}>
-      <div className={rootClass.elem("modal")} onClick={(e) => e.stopPropagation()}>
+    <div className={rootClass.elem("overlay")}>
+      <div className={rootClass.elem("modal")}>
         <div className={rootClass.elem("header")}>
           <Typography variant="h3">选择权限 - {role.name}</Typography>
           <Button variant="ghost" size="small" onClick={onClose}>

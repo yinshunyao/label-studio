@@ -54,6 +54,7 @@ export const unsavedChangesModal = ({
     title,
     body: () => <>{body}</>,
     allowClose: true,
+    closeOnClickOutside: false,
     footer: (
       <Space align="end">
         <Button

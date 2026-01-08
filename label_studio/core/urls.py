@@ -93,12 +93,21 @@ def data_sources_view(request):
     return render(request, 'base.html', response)
 
 
+def data_standards_view(request):
+    """数据标准管理页面视图"""
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
 urlpatterns = [
     re_path(r'^$', views.main, name='main'),
     re_path(r'^tasks-center/$', login_required(tasks_center_view), name='tasks-center'),
     re_path(r'^roles/$', login_required(roles_view), name='roles'),
     re_path(r'^user-management/$', login_required(user_management_view), name='user-management'),
     re_path(r'^data-sources/$', login_required(data_sources_view), name='data-sources'),
+    re_path(r'^data-sources/preview/$', login_required(data_sources_view), name='data-sources-preview'),
+    re_path(r'^data-standards/?$', login_required(data_standards_view), name='data-standards'),
     re_path(r'^sw\.js$', views.static_file_with_host_resolver('js/sw.js', content_type='text/javascript')),
     re_path(
         r'^sw-fallback\.js$',
@@ -131,6 +140,8 @@ urlpatterns = [
     re_path(r'^', include('data_manager.urls')),
     re_path(r'^', include('data_export.urls')),
     re_path(r'^', include('data_sources.urls')),
+    re_path(r'^', include('data_standards.urls')),
+    re_path(r'^', include('datasets.urls')),
     re_path(r'^', include('users.urls')),
     re_path(r'^', include('tasks.urls')),
     re_path(r'^', include('io_storages.urls')),

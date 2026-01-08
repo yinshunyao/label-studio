@@ -52,6 +52,7 @@ export const StorageSummary = ({ target, storage, className, storageTypes = [] }
     const currentModal = modal({
       title: "Storage Sync Error Log",
       body: <CodeBlock code={msg} variant="negative" className="max-h-[50vh] overflow-y-auto" />,
+      closeOnClickOutside: false,
       footer: (
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           {!window.APP_SETTINGS?.whitelabel_is_active && (

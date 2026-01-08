@@ -1,14 +1,20 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
 import logging
+import os
+import mimetypes
+from pathlib import Path
+from django.conf import settings
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotModified
 from core.permissions import ViewClassPermission, all_permissions
 from django.db.models import Q
+from rest_framework.exceptions import ValidationError
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import DataSource
+from .models import DataSource, DataSourceFile
 from .serializers import (
     DataSourceSerializer,
     DataSourceListSerializer,
@@ -16,7 +22,7 @@ from .serializers import (
     DataSourcePreviewSerializer,
     DataSourceFileSerializer,
 )
-from .utils import test_storage_connection, list_storage_files
+from .utils import test_storage_connection, list_storage_files, scan_data_source_files
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +70,17 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         if connection_status:
             queryset = queryset.filter(connection_status=connection_status)
         
+        # Filter by enabled status if provided
+        is_enabled = self.request.query_params.get('is_enabled')
+        if is_enabled is not None:
+            is_enabled_bool = is_enabled.lower() in ('true', '1', 'yes')
+            queryset = queryset.filter(is_enabled=is_enabled_bool)
+        
+        # Filter by group if provided
+        group = self.request.query_params.get('group', '')
+        if group:
+            queryset = queryset.filter(group=group)
+        
         return queryset.order_by('-created_at')
     
     @extend_schema(
@@ -78,18 +95,147 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         data_source = self.get_object()
         result = data_source.test_connection()
         
+        # 连接失败时，自动停用
+        if not result.get('success') and data_source.is_enabled:
+            data_source.is_enabled = False
+            data_source.save(update_fields=['is_enabled'])
+        
         if result.get('success'):
             return Response({
                 'success': True,
                 'message': result.get('message', '连接成功'),
                 'connection_status': data_source.connection_status,
+                'is_enabled': data_source.is_enabled,
             }, status=status.HTTP_200_OK)
         else:
             return Response({
                 'success': False,
                 'error': result.get('error', '连接失败'),
                 'connection_status': data_source.connection_status,
+                'is_enabled': data_source.is_enabled,
             }, status=status.HTTP_400_BAD_REQUEST)
+    
+    @extend_schema(
+        summary='Enable data source',
+        description='Enable a data source (only if connection test passed)',
+        responses={200: OpenApiResponse(description='Enable result')},
+    )
+    @action(detail=True, methods=['post'])
+    def enable(self, request, pk=None):
+        """Enable data source - only allowed if connection test passed
+        
+        When enabling a data source:
+        1. Check permissions and connection status
+        2. Scan all files from storage (recursively)
+        3. Store file information in DataSourceFile table
+        4. Update data_count in DataSource
+        5. Set is_enabled to True
+        """
+        data_source = self.get_object()
+        
+        # 检查权限：只有创建者可以启用/停用
+        if data_source.created_by != request.user:
+            return Response(
+                {'error': '只有创建者可以启用或停用数据源'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # 检查连接状态：只有连接测试通过才能启用
+        if data_source.connection_status != DataSource.ConnectionStatus.SUCCESS:
+            return Response(
+                {'error': '只有连接测试通过后才能启用数据源'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # 检查存储类型和数据类型是否支持
+        # 目前只支持文件类的数据源（local和minio存储类型）
+        if data_source.storage_type not in ['local', 'minio']:
+            return Response(
+                {'error': f'不支持的存储类型: {data_source.get_storage_type_display()}。目前仅支持服务器文件存储和MinIO分布式存储'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        try:
+            # 扫描所有文件
+            logger.info(f'开始扫描数据源文件: {data_source.name} (ID: {data_source.id})')
+            scan_result = scan_data_source_files(data_source)
+            
+            if not scan_result.get('success'):
+                return Response(
+                    {
+                        'success': False,
+                        'error': f'扫描文件失败: {scan_result.get("error", "未知错误")}',
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            files = scan_result.get('files', [])
+            file_count = len(files)
+            
+            # 删除旧的文件记录（如果存在）
+            DataSourceFile.objects.filter(data_source=data_source).delete()
+            
+            # 批量创建文件记录
+            if files:
+                file_objects = [
+                    DataSourceFile(
+                        data_source=data_source,
+                        file_type=file_info.get('file_type', 'unknown'),
+                        relative_path=file_info.get('relative_path', '')
+                    )
+                    for file_info in files
+                ]
+                # 使用bulk_create提高性能
+                DataSourceFile.objects.bulk_create(file_objects, batch_size=1000)
+                logger.info(f'成功创建 {file_count} 个文件记录')
+            
+            # 更新数据源状态和数据量
+            data_source.is_enabled = True
+            data_source.data_count = file_count
+            data_source.save(update_fields=['is_enabled', 'data_count'])
+            
+            return Response({
+                'success': True,
+                'message': f'数据源已启用，共扫描到 {file_count} 个文件',
+                'is_enabled': True,
+                'data_count': file_count,
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as e:
+            logger.error(f'启用数据源失败: {e}', exc_info=True)
+            return Response(
+                {
+                    'success': False,
+                    'error': f'启用数据源失败: {str(e)}',
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @extend_schema(
+        summary='Disable data source',
+        description='Disable a data source',
+        responses={200: OpenApiResponse(description='Disable result')},
+    )
+    @action(detail=True, methods=['post'])
+    def disable(self, request, pk=None):
+        """Disable data source"""
+        data_source = self.get_object()
+        
+        # 检查权限：只有创建者可以启用/停用
+        if data_source.created_by != request.user:
+            return Response(
+                {'error': '只有创建者可以启用或停用数据源'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        data_source.is_enabled = False
+        data_source.save(update_fields=['is_enabled'])
+        
+        return Response({
+            'success': True,
+            'message': '数据源已停用',
+            'is_enabled': False,
+        }, status=status.HTTP_200_OK)
     
     @extend_schema(
         summary='Preview files from data source',
@@ -175,4 +321,325 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             'deleted_count': deleted_count,
             'message': f'成功删除 {deleted_count} 个数据源',
         }, status=status.HTTP_200_OK)
+
+
+class LocalStorageBrowserAPI(APIView):
+    """API for browsing local storage directories and files"""
+    
+    permission_required = ViewClassPermission(
+        GET=all_permissions.projects_view,
+    )
+    
+    def _get_absolute_path(self, relative_path=''):
+        """Get absolute path from relative path, ensuring it's under DATA_ROOT_DIR"""
+        data_root = getattr(settings, 'DATA_ROOT_DIR', None)
+        if not data_root:
+            raise ValidationError('DATA_ROOT_DIR 未配置')
+        
+        data_root = Path(data_root).resolve()
+        if relative_path:
+            # Join and resolve to prevent directory traversal
+            full_path = (data_root / relative_path).resolve()
+            # Ensure the resolved path is still under data_root
+            if not str(full_path).startswith(str(data_root)):
+                raise ValidationError('路径超出数据根目录范围')
+            return full_path
+        return data_root
+    
+    @extend_schema(
+        summary='Browse local storage directory',
+        description='Browse directories and files in local storage',
+        parameters=[
+            OpenApiParameter(name='path', type=str, description='Relative path from data root', required=False),
+        ],
+        responses={200: OpenApiResponse(description='Directory and file list')},
+    )
+    def get(self, request):
+        """Browse directory and file list"""
+        relative_path = request.query_params.get('path', '')
+        
+        try:
+            abs_path = self._get_absolute_path(relative_path)
+            
+            if not abs_path.exists():
+                return Response({
+                    'success': False,
+                    'error': '路径不存在',
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            if not abs_path.is_dir():
+                return Response({
+                    'success': False,
+                    'error': '路径不是目录',
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # List directories and files
+            directories = []
+            files = []
+            
+            try:
+                for item in sorted(abs_path.iterdir()):
+                    try:
+                        stat = item.stat()
+                        # Build relative path for file access
+                        item_relative_path = str(Path(relative_path) / item.name) if relative_path else item.name
+                        item_info = {
+                            'name': item.name,
+                            'type': 'directory' if item.is_dir() else 'file',
+                            'size': stat.st_size if item.is_file() else 0,
+                            'last_modified': stat.st_mtime,
+                            'relative_path': item_relative_path,  # Add relative_path for file preview
+                        }
+                        if item.is_dir():
+                            directories.append(item_info)
+                        else:
+                            files.append(item_info)
+                    except (OSError, PermissionError):
+                        # Skip items we can't access
+                        continue
+            except PermissionError:
+                return Response({
+                    'success': False,
+                    'error': '没有权限访问该目录',
+                }, status=status.HTTP_403_FORBIDDEN)
+            
+            return Response({
+                'success': True,
+                'path': relative_path,
+                'directories': directories,
+                'files': files,
+            }, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({
+                'success': False,
+                'error': str(e),
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'Failed to browse directory: {e}', exc_info=True)
+            return Response({
+                'success': False,
+                'error': f'浏览目录失败: {str(e)}',
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class LocalStorageFilePreviewAPI(APIView):
+    """API for previewing and downloading files from local storage
+    
+    This API provides file access service for server file storage, supporting:
+    - Image preview for annotation tasks
+    - File download
+    - Proper caching headers for performance
+    """
+    
+    permission_required = ViewClassPermission(
+        GET=all_permissions.projects_view,
+    )
+    
+    def _get_absolute_path(self, relative_path):
+        """Get absolute path from relative path, ensuring it's under DATA_ROOT_DIR"""
+        data_root = getattr(settings, 'DATA_ROOT_DIR', None)
+        if not data_root:
+            raise ValidationError('DATA_ROOT_DIR 未配置')
+        
+        data_root = Path(data_root).resolve()
+        if not relative_path:
+            raise ValidationError('文件路径不能为空')
+        
+        # Join and resolve to prevent directory traversal
+        full_path = (data_root / relative_path).resolve()
+        # Ensure the resolved path is still under data_root
+        if not str(full_path).startswith(str(data_root)):
+            raise ValidationError('路径超出数据根目录范围')
+        
+        return full_path
+    
+    def _get_content_type(self, file_path):
+        """Determine content type based on file extension"""
+        file_ext = file_path.suffix.lower()
+        
+        # Image types
+        image_types = {
+            '.jpg': 'image/jpeg',
+            '.jpeg': 'image/jpeg',
+            '.png': 'image/png',
+            '.gif': 'image/gif',
+            '.bmp': 'image/bmp',
+            '.webp': 'image/webp',
+            '.svg': 'image/svg+xml',
+            '.tiff': 'image/tiff',
+            '.tif': 'image/tiff',
+            '.ico': 'image/x-icon',
+            '.heic': 'image/heic',
+            '.heif': 'image/heif',
+        }
+        
+        if file_ext in image_types:
+            return image_types[file_ext]
+        
+        # Text types
+        text_types = {
+            '.txt': 'text/plain; charset=utf-8',
+            '.log': 'text/plain; charset=utf-8',
+            '.json': 'application/json; charset=utf-8',
+            '.xml': 'application/xml; charset=utf-8',
+            '.csv': 'text/csv; charset=utf-8',
+            '.md': 'text/markdown; charset=utf-8',
+            '.html': 'text/html; charset=utf-8',
+            '.htm': 'text/html; charset=utf-8',
+            '.css': 'text/css; charset=utf-8',
+            '.js': 'application/javascript; charset=utf-8',
+        }
+        
+        if file_ext in text_types:
+            return text_types[file_ext]
+        
+        # Try mimetypes module as fallback
+        content_type, _ = mimetypes.guess_type(str(file_path))
+        return content_type or 'application/octet-stream'
+    
+    def _is_image_file(self, file_path):
+        """Check if file is an image based on extension"""
+        image_extensions = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', 
+                           '.svg', '.tiff', '.tif', '.ico', '.heic', '.heif'}
+        return file_path.suffix.lower() in image_extensions
+    
+    def _build_etag(self, stat_result):
+        """Build ETag for caching"""
+        mtime_ns = getattr(stat_result, 'st_mtime_ns', int(stat_result.st_mtime * 1_000_000_000))
+        return f'W/"{mtime_ns:x}-{stat_result.st_size:x}"'
+    
+    def _check_if_none_match(self, request, etag):
+        """Check if client's cached version is still valid"""
+        if_none_match = request.META.get('HTTP_IF_NONE_MATCH', '')
+        if if_none_match and if_none_match == etag:
+            return True
+        return False
+    
+    @extend_schema(
+        summary='Preview or download file from server file storage',
+        description='Preview or download a file from server file storage. '
+                    'This API is used for image preview in annotation tasks and general file access.',
+        parameters=[
+            OpenApiParameter(
+                name='path', 
+                type=str, 
+                description='Relative path to file from data root directory', 
+                required=True
+            ),
+            OpenApiParameter(
+                name='download', 
+                type=bool, 
+                description='Download file instead of preview (force download)', 
+                required=False
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(description='File content with appropriate content-type'),
+            304: OpenApiResponse(description='Not modified (cached version is valid)'),
+            404: OpenApiResponse(description='File not found'),
+        },
+    )
+    def get(self, request):
+        """Preview or download file from server file storage
+        
+        This endpoint provides file access service for:
+        - Image preview in data source configuration
+        - Image access during annotation tasks
+        - General file download
+        
+        Supports proper caching with ETag headers for performance.
+        """
+        relative_path = request.query_params.get('path', '')
+        download = request.query_params.get('download', 'false').lower() == 'true'
+        
+        try:
+            abs_path = self._get_absolute_path(relative_path)
+            
+            if not abs_path.exists():
+                raise Http404('文件不存在')
+            
+            if not abs_path.is_file():
+                return Response({
+                    'success': False,
+                    'error': '路径不是文件',
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Get file stats for ETag and size check
+            stat_result = abs_path.stat()
+            file_size = stat_result.st_size
+            
+            # Build ETag for caching
+            etag = self._build_etag(stat_result)
+            
+            # Check if client has valid cached version
+            if self._check_if_none_match(request, etag):
+                response = HttpResponseNotModified()
+                response['ETag'] = etag
+                return response
+            
+            # Determine content type
+            content_type = self._get_content_type(abs_path)
+            is_image = self._is_image_file(abs_path)
+            
+            # For images, always use FileResponse for better performance
+            # For large files (>10MB) or download requests, force download
+            max_preview_size = 10 * 1024 * 1024  # 10MB
+            
+            if download:
+                # Force download
+                response = FileResponse(
+                    open(abs_path, 'rb'),
+                    as_attachment=True,
+                    filename=abs_path.name,
+                    content_type=content_type,
+                )
+            elif is_image or file_size > max_preview_size:
+                # For images or large files, use FileResponse (streaming)
+                response = FileResponse(
+                    open(abs_path, 'rb'),
+                    content_type=content_type,
+                )
+                response['Content-Disposition'] = f'inline; filename="{abs_path.name}"'
+            else:
+                # For small text files, read into memory
+                with open(abs_path, 'rb') as f:
+                    content = f.read()
+                
+                # Try to decode text files as UTF-8
+                if content_type.startswith('text/') or 'json' in content_type or 'xml' in content_type:
+                    try:
+                        content = content.decode('utf-8')
+                        response = HttpResponse(content, content_type=content_type)
+                    except UnicodeDecodeError:
+                        # If UTF-8 fails, return as binary
+                        response = HttpResponse(content, content_type=content_type)
+                else:
+                    response = HttpResponse(content, content_type=content_type)
+            
+            # Set caching headers for better performance
+            response['ETag'] = etag
+            response['Cache-Control'] = 'public, max-age=3600'  # Cache for 1 hour
+            response['Content-Length'] = str(file_size)
+            
+            # Add CORS headers if needed (for cross-origin image access in annotation)
+            # This allows images to be loaded in iframes or cross-origin contexts
+            response['Access-Control-Allow-Origin'] = '*'
+            response['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS'
+            response['Access-Control-Allow-Headers'] = 'If-None-Match, Range'
+            
+            return response
+            
+        except Http404:
+            raise
+        except ValidationError as e:
+            return Response({
+                'success': False,
+                'error': str(e),
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'Failed to preview file: {e}', exc_info=True)
+            return Response({
+                'success': False,
+                'error': f'预览文件失败: {str(e)}',
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 

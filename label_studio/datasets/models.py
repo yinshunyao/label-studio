@@ -1,0 +1,112 @@
+"""This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
+"""
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+from django.utils import timezone
+
+
+class Dataset(models.Model):
+    """Dataset Model - stores dataset definitions"""
+    
+    class DataGroup(models.TextChoices):
+        BIM = 'bim', _('BIM类数据集')
+        CONSTRUCTION_SAFETY = 'construction_safety', _('施工安全类')
+        GENERAL = 'general', _('通用类')
+    
+    # Basic Information
+    name = models.CharField(_('数据集名称'), max_length=255, help_text='数据集名称')
+    quality_score = models.IntegerField(_('质量评分'), default=0, help_text='质量评分（0-100）')
+    
+    # Foreign Keys
+    data_source = models.ForeignKey(
+        'data_sources.DataSource',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='datasets',
+        help_text='关联的数据源'
+    )
+    data_standard = models.ForeignKey(
+        'data_standards.DataStandard',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='datasets',
+        help_text='关联的数据标准'
+    )
+    
+    # Derived from data_source
+    group = models.CharField(_('关联分组'), max_length=50, choices=DataGroup.choices, default=DataGroup.GENERAL, help_text='关联分组（从数据源继承）')
+    
+    # Data Statistics
+    data_count = models.IntegerField(_('数据量'), default=0, help_text='数据集包含的数据条数')
+    
+    # Metadata
+    created_at = models.DateTimeField(_('创建时间'), auto_now_add=True, help_text='创建时间')
+    updated_at = models.DateTimeField(_('更新时间'), auto_now=True, help_text='更新时间')
+    created_by = models.ForeignKey(
+        'users.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='created_datasets',
+        help_text='创建人'
+    )
+    
+    class Meta:
+        db_table = 'datasets'
+        verbose_name = _('数据集')
+        verbose_name_plural = _('数据集')
+        ordering = ['-created_at']
+    
+    def __str__(self):
+        return f'{self.name} (质量: {self.quality_score}分)'
+    
+    def save(self, *args, **kwargs):
+        # 如果关联了数据源，从数据源继承分组
+        if self.data_source and self.data_source.group:
+            self.group = self.data_source.group
+        super().save(*args, **kwargs)
+    
+    def has_permission(self, user):
+        """Check if user has permission to access this dataset"""
+        from organizations.models import OrganizationMember
+        
+        # If user is the creator, allow access
+        if self.created_by and self.created_by.id == user.id:
+            return True
+        
+        # If user is a member of the active organization, allow access
+        # (Datasets are typically organization-level resources)
+        if user.active_organization:
+            return OrganizationMember.objects.filter(
+                user=user,
+                organization=user.active_organization,
+                deleted_at__isnull=True
+            ).exists()
+        
+        return False
+
+
+class DatasetTask(models.Model):
+    """Dataset-Task relationship - many-to-many relationship between datasets and tasks"""
+    
+    dataset = models.ForeignKey(
+        Dataset,
+        on_delete=models.CASCADE,
+        related_name='dataset_tasks',
+        help_text='关联的数据集'
+    )
+    task_id = models.IntegerField(_('任务ID'), help_text='关联的任务ID')
+    task_name = models.CharField(_('任务名称'), max_length=255, blank=True, null=True, help_text='任务名称（冗余字段，便于查询）')
+    
+    # Metadata
+    created_at = models.DateTimeField(_('创建时间'), auto_now_add=True, help_text='创建时间')
+    
+    class Meta:
+        db_table = 'dataset_tasks'
+        verbose_name = _('数据集任务关联')
+        verbose_name_plural = _('数据集任务关联')
+        unique_together = [['dataset', 'task_id']]
+        ordering = ['-created_at']
+    
+    def __str__(self):
+        return f'{self.dataset.name} - Task #{self.task_id}'
+

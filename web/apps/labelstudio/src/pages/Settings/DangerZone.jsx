@@ -28,6 +28,7 @@ export const DangerZone = () => {
       title,
       width: 600,
       allowClose: false,
+      closeOnClickOutside: false,
       body: () => {
         const ctrl = useModalControls();
         const inputValue = ctrl?.state?.inputValue || "";

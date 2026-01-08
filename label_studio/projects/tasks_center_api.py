@@ -504,3 +504,27 @@ class ReviewersListAPI(generics.ListAPIView):
         
         return Response(list(reviewers))
 
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='获取质检员列表',
+    description='获取可选的质检员列表',
+    responses={
+        200: OpenApiResponse(description='质检员列表'),
+    },
+)
+class QualityCheckersListAPI(generics.ListAPIView):
+    """获取质检员列表API"""
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def list(self, request, *args, **kwargs):
+        organization = request.user.active_organization
+        # 尝试两种可能的角色代码：quality_inspector 和 quality_checker
+        quality_checkers = User.objects.filter(
+            role__code__in=['quality_inspector', 'quality_checker'],
+            active_organization=organization
+        ).values('id', 'username', 'first_name', 'last_name')
+        
+        return Response(list(quality_checkers))
+

@@ -146,6 +146,13 @@ if BASE_DATA_DIR is None:
 os.makedirs(BASE_DATA_DIR, exist_ok=True)
 logger.info('=> Database and media directory: %s', BASE_DATA_DIR)
 
+# Data root directory for local storage data sources
+# This is the top-level directory that all local storage data sources must be under
+DATA_ROOT_DIR = get_env('DATA_ROOT_DIR', BASE_DATA_DIR)
+if DATA_ROOT_DIR:
+    os.makedirs(DATA_ROOT_DIR, exist_ok=True)
+    logger.info('=> Local storage data root directory: %s', DATA_ROOT_DIR)
+
 # This indicates whether the code is running in a Continuous Integration environment.
 CI = get_bool_env('CI', False)
 
@@ -235,6 +242,8 @@ INSTALLED_APPS = [
     'data_import',
     'data_export',
     'data_sources',
+    'data_standards',
+    'datasets',
     'projects',
     'tasks',
     'data_manager',

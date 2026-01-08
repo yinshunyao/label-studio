@@ -264,6 +264,7 @@ DataManagerPage.context = ({ dmRef }) => {
         title: "Labeling Instructions",
         body: <div dangerouslySetInnerHTML={{ __html: expert_instruction }} />,
         style: { width: 680 },
+        closeOnClickOutside: false,
       });
     }
   };
@@ -293,6 +294,7 @@ DataManagerPage.context = ({ dmRef }) => {
           onClick={() => {
             modal({
               title: "Instructions",
+              closeOnClickOutside: false,
               body: () => (
                 <div
                   dangerouslySetInnerHTML={{

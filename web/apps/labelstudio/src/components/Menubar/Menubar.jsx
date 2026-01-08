@@ -23,6 +23,7 @@ import { absoluteURL, isDefined } from "../../utils/helpers";
 import { Breadcrumbs } from "../Breadcrumbs/Breadcrumbs";
 import { Menu } from "../Menu/Menu";
 import { VersionNotifier, VersionProvider } from "../VersionNotifier/VersionNotifier";
+import { setPageTitle } from "@humansignal/core/hooks/usePageTitle";
 import "./Menubar.scss";
 import "./MenuContent.scss";
 import "./MenuSidebar.scss";
@@ -210,11 +211,42 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     return "";
   }, [location.pathname, MENU_CONFIG]);
 
+  // 获取当前菜单项名称
+  const getCurrentMenuItemTitle = useCallback(() => {
+    const path = location.pathname;
+    for (const group of MENU_CONFIG) {
+      for (const item of group.children) {
+        if (path.startsWith(item.path)) {
+          return item.title;
+        }
+      }
+    }
+    return null;
+  }, [location.pathname, MENU_CONFIG]);
+
+  // 根据当前菜单项更新页面标题
+  useEffect(() => {
+    const menuItemTitle = getCurrentMenuItemTitle();
+    if (menuItemTitle) {
+      // 格式：菜单名称|高质量数据集建设系统
+      setPageTitle(menuItemTitle, true);
+    } else {
+      // 如果没有匹配的菜单项，使用默认标题
+      setPageTitle("高质量数据集建设系统", false);
+    }
+  }, [location.pathname, getCurrentMenuItemTitle]);
+
   return (
     <div className={contentClass}>
       <div className={menubarClass}>
         <div className={menubarClass.elem("trigger")}>
-          {/* 系统名称留空 */}
+          <div className={menubarClass.elem("logo-container")}>
+            <LSLogo className={menubarClass.elem("logo")} alt="高质量数据集建设系统" />
+            <div className={menubarClass.elem("logo-text-container")}>
+              <span className={menubarClass.elem("logo-text")}>高质量数据集</span>
+              <span className={menubarClass.elem("logo-text")}>建设系统</span>
+            </div>
+          </div>
         </div>
 
         <div className={menubarContext}>

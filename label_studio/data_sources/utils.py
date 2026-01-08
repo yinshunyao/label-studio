@@ -4,8 +4,31 @@ import logging
 import os
 from pathlib import Path
 from typing import Dict, List, Any
+from django.conf import settings
 
 logger = logging.getLogger(__name__)
+
+
+def get_data_root_dir():
+    """Get the data root directory for local storage"""
+    data_root = getattr(settings, 'DATA_ROOT_DIR', None)
+    if not data_root:
+        raise ValueError('DATA_ROOT_DIR 未配置')
+    return Path(data_root).resolve()
+
+
+def get_absolute_path(relative_path):
+    """Convert relative path to absolute path, ensuring it's under DATA_ROOT_DIR"""
+    if not relative_path:
+        return get_data_root_dir()
+    
+    data_root = get_data_root_dir()
+    # Join and resolve to prevent directory traversal
+    full_path = (data_root / relative_path).resolve()
+    # Ensure the resolved path is still under data_root
+    if not str(full_path).startswith(str(data_root)):
+        raise ValueError('路径超出数据根目录范围')
+    return full_path
 
 
 def test_storage_connection(data_source) -> Dict[str, Any]:
@@ -30,23 +53,25 @@ def test_storage_connection(data_source) -> Dict[str, Any]:
 
 
 def test_local_storage(config: Dict) -> Dict[str, Any]:
-    """Test local storage connection"""
-    path = config.get('path', '')
-    if not path:
+    """Test local storage connection using relative path"""
+    relative_path = config.get('server_path', '') or config.get('path', '')
+    if not relative_path:
         return {'success': False, 'error': '服务器路径不能为空'}
     
     try:
-        path_obj = Path(path)
-        if not path_obj.exists():
-            return {'success': False, 'error': f'路径不存在: {path}'}
-        if not path_obj.is_dir():
-            return {'success': False, 'error': f'路径不是目录: {path}'}
-        if not os.access(path, os.R_OK):
-            return {'success': False, 'error': f'路径不可读: {path}'}
+        abs_path = get_absolute_path(relative_path)
+        if not abs_path.exists():
+            return {'success': False, 'error': f'路径不存在: {relative_path}'}
+        if not abs_path.is_dir():
+            return {'success': False, 'error': f'路径不是目录: {relative_path}'}
+        if not os.access(abs_path, os.R_OK):
+            return {'success': False, 'error': f'路径不可读: {relative_path}'}
         
         # Try to list files
-        files = list(path_obj.iterdir())[:10]  # Just check first 10 files
+        files = list(abs_path.iterdir())[:10]  # Just check first 10 files
         return {'success': True, 'message': f'连接成功，找到 {len(files)} 个文件/目录'}
+    except ValueError as e:
+        return {'success': False, 'error': str(e)}
     except Exception as e:
         return {'success': False, 'error': f'连接失败: {str(e)}'}
 
@@ -148,37 +173,60 @@ def list_storage_files(data_source, limit: int = 100) -> Dict[str, Any]:
 
 
 def list_local_files(config: Dict, limit: int = 100) -> Dict[str, Any]:
-    """List files from local storage"""
-    path = config.get('path', '')
+    """List files from local storage using relative path"""
+    relative_path = config.get('server_path', '') or config.get('path', '')
     file_filter = config.get('file_filter', '')
     
-    if not path:
+    if not relative_path:
         return {'success': False, 'error': '服务器路径不能为空', 'files': []}
     
     try:
-        path_obj = Path(path)
-        if not path_obj.exists() or not path_obj.is_dir():
+        abs_path = get_absolute_path(relative_path)
+        if not abs_path.exists() or not abs_path.is_dir():
             return {'success': False, 'error': '路径不存在或不是目录', 'files': []}
         
         files = []
+        directories = []
         import re
         pattern = re.compile(file_filter) if file_filter else None
         
-        for item in path_obj.iterdir():
-            if item.is_file():
-                if pattern and not pattern.match(item.name):
-                    continue
-                stat = item.stat()
-                files.append({
-                    'name': item.name,
-                    'type': item.suffix or 'unknown',
-                    'size': stat.st_size,
-                    'last_modified': stat.st_mtime,
-                })
-                if len(files) >= limit:
+        for item in sorted(abs_path.iterdir()):
+            try:
+                if item.is_file():
+                    if pattern and not pattern.match(item.name):
+                        continue
+                    stat = item.stat()
+                    files.append({
+                        'name': item.name,
+                        'type': 'file',
+                        'file_type': item.suffix or 'unknown',
+                        'size': stat.st_size,
+                        'last_modified': stat.st_mtime,
+                        'relative_path': str(Path(relative_path) / item.name) if relative_path else item.name,
+                    })
+                elif item.is_dir():
+                    directories.append({
+                        'name': item.name,
+                        'type': 'directory',
+                        'size': 0,
+                        'last_modified': item.stat().st_mtime,
+                        'relative_path': str(Path(relative_path) / item.name) if relative_path else item.name,
+                    })
+                
+                if len(files) + len(directories) >= limit:
                     break
+            except (OSError, PermissionError):
+                # Skip items we can't access
+                continue
         
-        return {'success': True, 'files': files, 'total': len(files)}
+        return {
+            'success': True,
+            'files': files,
+            'directories': directories,
+            'total': len(files) + len(directories)
+        }
+    except ValueError as e:
+        return {'success': False, 'error': str(e), 'files': []}
     except Exception as e:
         return {'success': False, 'error': str(e), 'files': []}
 
@@ -258,4 +306,212 @@ def list_sftp_files(config: Dict, limit: int = 100) -> Dict[str, Any]:
             ssh.close()
     except Exception as e:
         return {'success': False, 'error': str(e), 'files': []}
+
+
+def wildcard_to_regex(pattern: str) -> str:
+    """Convert wildcard pattern (e.g., *.jpg) to regex pattern"""
+    # Escape special regex characters except * and ?
+    pattern = pattern.replace('.', r'\.')
+    pattern = pattern.replace('*', '.*')
+    pattern = pattern.replace('?', '.')
+    return f'^{pattern}$'
+
+
+def get_category_file_extensions(category: str) -> List[str]:
+    """Get supported file extensions for a data category"""
+    category_extensions = {
+        'image': ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', 
+                  '.tiff', '.tif', '.ico', '.heic', '.heif'],
+        'text': ['.txt', '.log', '.json', '.xml', '.csv', '.md', '.html', 
+                 '.htm', '.css', '.js', '.py', '.java', '.cpp', '.c', '.h'],
+        'audio': ['.mp3', '.wav', '.flac', '.aac', '.ogg', '.wma', '.m4a'],
+        'video': ['.mp4', '.avi', '.mov', '.wmv', '.flv', '.mkv', '.webm', '.m4v'],
+        'table': ['.xlsx', '.xls', '.csv', '.tsv'],
+        'point_cloud': ['.ply', '.pcd', '.las', '.laz', '.xyz', '.pts'],
+    }
+    return category_extensions.get(category.lower(), [])
+
+
+def is_file_type_supported(file_path: str, category: str) -> bool:
+    """Check if file type is supported for the given category"""
+    if not category:
+        return True  # If no category specified, accept all files
+    
+    extensions = get_category_file_extensions(category)
+    if not extensions:
+        return True  # If no extensions defined for category, accept all files
+    
+    file_ext = Path(file_path).suffix.lower()
+    return file_ext in extensions
+
+
+def scan_local_files_recursive(config: Dict, category: str = None) -> List[Dict[str, Any]]:
+    """Recursively scan all files from local storage"""
+    relative_path = config.get('server_path', '') or config.get('path', '')
+    file_filter = config.get('file_filter', '')
+    
+    if not relative_path:
+        return []
+    
+    try:
+        abs_path = get_absolute_path(relative_path)
+        if not abs_path.exists() or not abs_path.is_dir():
+            return []
+        
+        files = []
+        import re
+        # Convert wildcard pattern to regex if needed
+        if file_filter:
+            # If it looks like a wildcard pattern (contains * or ?), convert it
+            if '*' in file_filter or '?' in file_filter:
+                regex_pattern = wildcard_to_regex(file_filter)
+            else:
+                regex_pattern = file_filter
+            pattern = re.compile(regex_pattern, re.IGNORECASE)
+        else:
+            pattern = None
+        
+        def scan_directory(dir_path: Path, base_relative_path: str):
+            """Recursively scan directory"""
+            try:
+                for item in dir_path.iterdir():
+                    try:
+                        if item.is_file():
+                            # Check file filter pattern
+                            if pattern and not pattern.match(item.name):
+                                continue
+                            
+                            # Check file type based on category
+                            if category and not is_file_type_supported(item.name, category):
+                                continue
+                            
+                            file_relative_path = str(Path(base_relative_path) / item.name) if base_relative_path else item.name
+                            files.append({
+                                'file_type': item.suffix.lstrip('.') or 'unknown',
+                                'relative_path': file_relative_path,
+                            })
+                        elif item.is_dir():
+                            # Recursively scan subdirectory
+                            sub_relative_path = str(Path(base_relative_path) / item.name) if base_relative_path else item.name
+                            scan_directory(item, sub_relative_path)
+                    except (OSError, PermissionError):
+                        # Skip items we can't access
+                        continue
+            except (OSError, PermissionError):
+                # Skip directories we can't access
+                pass
+        
+        scan_directory(abs_path, relative_path)
+        return files
+    except Exception as e:
+        logger.error(f'Failed to scan local files recursively: {e}', exc_info=True)
+        return []
+
+
+def scan_minio_files_recursive(config: Dict, category: str = None) -> List[Dict[str, Any]]:
+    """Recursively scan all files from MinIO storage"""
+    try:
+        from minio import Minio
+        
+        endpoint = config.get('endpoint', '')
+        access_key = config.get('access_key', '')
+        secret_key = config.get('secret_key', '')
+        bucket_name = config.get('bucket_name', '')
+        prefix = config.get('prefix', '')
+        file_filter = config.get('file_filter', '')
+        
+        endpoint = endpoint.replace('http://', '').replace('https://', '')
+        use_secure = config.get('endpoint', '').startswith('https://')
+        
+        client = Minio(endpoint, access_key=access_key, secret_key=secret_key, secure=use_secure)
+        
+        files = []
+        import re
+        # Convert wildcard pattern to regex if needed
+        if file_filter:
+            # If it looks like a wildcard pattern (contains * or ?), convert it
+            if '*' in file_filter or '?' in file_filter:
+                regex_pattern = wildcard_to_regex(file_filter)
+            else:
+                regex_pattern = file_filter
+            pattern = re.compile(regex_pattern, re.IGNORECASE)
+        else:
+            pattern = None
+        
+        # List all objects recursively
+        for obj in client.list_objects(bucket_name, prefix=prefix, recursive=True):
+            # Skip if it's a directory (ends with /)
+            if obj.object_name.endswith('/'):
+                continue
+            
+            # Get just the filename for pattern matching
+            filename = Path(obj.object_name).name
+            
+            # Check file filter pattern
+            if pattern and not pattern.match(filename):
+                continue
+            
+            # Check file type based on category
+            if category and not is_file_type_supported(obj.object_name, category):
+                continue
+            
+            # Get relative path (remove prefix if exists)
+            relative_path = obj.object_name
+            if prefix and relative_path.startswith(prefix):
+                relative_path = relative_path[len(prefix):].lstrip('/')
+            
+            file_ext = Path(obj.object_name).suffix.lstrip('.') or 'unknown'
+            files.append({
+                'file_type': file_ext,
+                'relative_path': relative_path,
+            })
+        
+        return files
+    except Exception as e:
+        logger.error(f'Failed to scan MinIO files recursively: {e}', exc_info=True)
+        return []
+
+
+def scan_data_source_files(data_source) -> Dict[str, Any]:
+    """Scan all files from a data source and return file list
+    
+    This function is used when enabling a data source to scan all files
+    and store them in the database.
+    """
+    storage_type = data_source.storage_type
+    category = data_source.category
+    config = data_source.get_decrypted_config()
+    
+    # Check if storage type is supported
+    if storage_type not in ['local', 'minio']:
+        return {
+            'success': False,
+            'error': f'不支持的存储类型: {storage_type}。目前仅支持服务器文件存储和MinIO分布式存储',
+            'files': []
+        }
+    
+    try:
+        if storage_type == 'local':
+            files = scan_local_files_recursive(config, category)
+        elif storage_type == 'minio':
+            files = scan_minio_files_recursive(config, category)
+        else:
+            return {
+                'success': False,
+                'error': f'不支持的存储类型: {storage_type}',
+                'files': []
+            }
+        
+        return {
+            'success': True,
+            'files': files,
+            'count': len(files)
+        }
+    except Exception as e:
+        logger.error(f'Failed to scan files for data source {data_source.name}: {e}', exc_info=True)
+        return {
+            'success': False,
+            'error': str(e),
+            'files': []
+        }
 

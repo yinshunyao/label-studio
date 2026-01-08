@@ -1,0 +1,208 @@
+.data-standard-config-modal {
+  &__overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+
+  &__modal {
+    width: 80vw;
+    max-width: 1200px;
+    max-height: 90vh;
+    background: var(--color-neutral-background-base, #ffffff);
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+    overflow: hidden;
+  }
+
+  &__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--color-neutral-border-base, #e0e0e0);
+  }
+
+  &__note {
+    padding: 12px 24px;
+    background: var(--color-neutral-background-subtle, #f5f5f5);
+    border-bottom: 1px solid var(--color-neutral-border-base, #e0e0e0);
+    color: var(--color-neutral-content-subtler, #999999);
+  }
+
+  &__content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px;
+  }
+
+  &__section {
+    margin-bottom: 32px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  &__section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+
+  &__section-title {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    color: var(--color-neutral-content-base, #333333);
+  }
+
+  &__form-row {
+    display: flex;
+    gap: 16px;
+    margin-bottom: 20px;
+
+    > * {
+      flex: 1; // 让两个form-group宽度一致
+      min-width: 0;
+      max-width: 350px; // 限制最大宽度
+    }
+  }
+
+  &__form-group {
+    margin-bottom: 20px;
+
+    .input-ls,
+    .select-ls,
+    .textarea-ls {
+      width: 100%;
+      max-width: 350px; // 限制最大宽度
+    }
+  }
+
+  &__form-label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-neutral-content-base, #333333);
+  }
+
+  &__required {
+    color: #f44336;
+    margin-left: 4px;
+  }
+
+  &__form-input-error {
+    border-color: #f44336;
+  }
+
+  &__error-message {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #f44336;
+  }
+
+  &__empty-state {
+    padding: 40px;
+    text-align: center;
+    color: var(--color-neutral-content-subtler, #999999);
+  }
+
+  &__actions-cell {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    overflow: visible;
+    min-width: fit-content;
+  }
+
+  &__action-link {
+    color: var(--color-primary);
+    padding: 0;
+    font-size: 14px;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  &__action-separator {
+    color: var(--color-neutral-content-subtler);
+    margin: 0 4px;
+  }
+
+  &__footer {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px 24px;
+    border-top: 1px solid var(--color-neutral-border-base, #e0e0e0);
+  }
+
+  &__footer-center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__footer-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    justify-content: flex-end;
+  }
+
+  // 表格列宽控制
+  :global {
+    // 标准数量列
+    [data-column-id="itemCount"],
+    th[data-column-id="itemCount"],
+    td[data-column-id="itemCount"] {
+      width: 70px !important;
+      min-width: 70px !important;
+      max-width: 70px !important;
+    }
+
+    // 创建者列
+    [data-column-id="creator"],
+    th[data-column-id="creator"],
+    td[data-column-id="creator"] {
+      width: 90px !important;
+      min-width: 90px !important;
+      max-width: 90px !important;
+    }
+
+    // 操作列
+    [data-column-id="actions"],
+    th[data-column-id="actions"],
+    td[data-column-id="actions"] {
+      width: 200px !important;
+      min-width: 200px !important;
+      max-width: 200px !important;
+      white-space: nowrap;
+      overflow: visible !important;
+      
+      // 确保按钮容器不被截断
+      .data-standard-config-modal__actions-cell {
+        width: 100%;
+        overflow: visible;
+        padding-right: 8px;
+      }
+    }
+  }
+}
+

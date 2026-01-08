@@ -18,8 +18,9 @@ from django.utils.translation import gettext_lazy as _
 from organizations.models import Organization
 from rest_framework.authtoken.models import Token
 from users.functions import hash_upload
+from users.validators import username_validator
 from users.functions.last_activity import get_user_last_activity, schedule_activity_sync, set_user_last_activity
-from users.validators import UsernameValidator
+from users.validators import username_validator
 
 YEAR_START = 1980
 YEAR_CHOICES = []
@@ -115,7 +116,7 @@ class User(UserMixin, AbstractBaseUser, PermissionsMixin, UserLastActivityMixin)
     """
 
     username = models.CharField(
-        _('username'), max_length=256, validators=[UsernameValidator()], help_text='用户名只能包含英文、数字或下划线'
+        _('username'), max_length=256, validators=[username_validator], help_text='用户名只能包含英文、数字或下划线'
     )
     email = models.EmailField(_('email address'), unique=True, blank=True)
 

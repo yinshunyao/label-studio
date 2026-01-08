@@ -3,7 +3,9 @@ import { HomePage } from "./Home/HomePage";
 import { OrganizationPage } from "./Organization";
 import { ModelsPage } from "./Organization/Models/ModelsPage";
 import { TasksCenterPage } from "./TasksCenter/TasksCenter";
-// import { DataSourcesPage } from "./DataSources"; // 暂时注释，待实现
+import { DataSourcesPage, FilePreview } from "./DataSources";
+import { DataStandardsPage } from "./DataStandards";
+import { DatasetsPage } from "./Datasets";
 import { RoleManagementPage } from "./RoleManagement/RoleManagement";
 import { UserManagementPage } from "./UserManagement/UserManagement";
 import { FF_HOMEPAGE, isFF } from "../utils/feature-flags";
@@ -18,6 +20,9 @@ export const Pages = [
   ModelsPage,
   RoleManagementPage,
   UserManagementPage,
-  // DataSourcesPage, // 暂时注释，待实现
+  DataSourcesPage,
+  DataStandardsPage,
+  DatasetsPage,
+  FilePreview,
   pages.AccountSettingsPage,
 ].filter(Boolean);

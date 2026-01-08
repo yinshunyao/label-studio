@@ -1,4 +1,5 @@
 import { DataSourcesPage } from "./DataSources";
+import { FilePreview } from "./FilePreview";
 
-export { DataSourcesPage };
+export { DataSourcesPage, FilePreview };
 

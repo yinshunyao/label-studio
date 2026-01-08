@@ -1,0 +1,215 @@
+.datasets {
+  display: block !important;
+  width: 100% !important;
+  position: relative;
+  padding: 24px;
+  background-color: var(--color-neutral-background, #ffffff) !important;
+  color: var(--color-neutral-content, #000000) !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  
+  &__header {
+    margin-bottom: 16px;
+    padding: 8px 0;
+  }
+
+  &__loading,
+  &__error {
+    padding: 40px;
+    text-align: center;
+    color: var(--color-neutral-content-subtler);
+  }
+
+  // 搜索操作栏
+  &__search-bar {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    position: relative !important;
+    z-index: 1 !important;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 16px;
+    margin-bottom: 16px;
+    padding: 16px;
+    background: #ffffff !important;
+    border: 1px solid #e0e0e0 !important;
+    border-radius: 4px;
+    min-height: 60px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  &__search-left {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    align-items: center;
+    flex: 1;
+    gap: 12px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  &__filter-select {
+    width: 150px;
+    flex-shrink: 0;
+  }
+
+  &__task-filter-btn {
+    width: 150px;
+    text-align: left;
+  }
+
+  &__clear-btn {
+    margin-left: 0;
+  }
+
+  &__search-right {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+    min-width: 0;
+  }
+
+  // 搜索条件展示行
+  &__search-conditions {
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    background: #fff8e1; // 棕黄淡色
+    border-radius: 4px;
+    color: #5d4037; // 深色文字
+  }
+
+  // 内容区域
+  &__content {
+    margin-top: 16px;
+  }
+
+  // 名称单元格
+  &__name-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    align-items: flex-start;
+  }
+
+  &__name-text {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.4;
+  }
+
+  &__data-count {
+    color: #999999 !important;
+    font-size: 11px !important;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 2px;
+    font-weight: normal;
+  }
+
+  // 关联分组标签
+  &__group-badge {
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 13px;
+    display: inline-block;
+    background: #f5f5f5; // 灰底
+    color: #1976d2; // 蓝色文字
+    border: 1px solid #90caf9; // 浅蓝色边框
+  }
+
+  // 质量评分单元格
+  &__quality-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__quality-score {
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  &__quality-level {
+    font-size: 12px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-weight: normal;
+  }
+
+  // 关联任务单元格
+  &__tasks-cell {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  &__task-badge {
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    display: inline-block;
+    background: #f5f5f5;
+    color: #333333;
+    border: 1px solid #e0e0e0;
+  }
+
+  &__task-more {
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    display: inline-block;
+    background: #f5f5f5;
+    color: #1890ff;
+    border: 1px solid #e0e0e0;
+    cursor: pointer;
+    
+    &:hover {
+      background: #e3f2fd;
+      color: #40a9ff;
+    }
+  }
+
+  // 操作单元格
+  &__actions-cell {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    flex-wrap: nowrap;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  &__action-link {
+    color: #1890ff;
+    padding: 0 2px;
+    font-size: 14px;
+    text-decoration: none;
+    cursor: pointer;
+    background: none;
+    border: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+    display: inline-block;
+    
+    &:hover {
+      color: #40a9ff;
+      text-decoration: underline;
+    }
+  }
+}
+

@@ -57,6 +57,7 @@ _api_urlpatterns_tasks_center = [
     path('config/<int:pk>/retrieve/', tasks_center_api.TaskConfigRetrieveAPI.as_view(), name='task-config-retrieve'),
     path('annotators/', tasks_center_api.AnnotatorsListAPI.as_view(), name='annotators-list'),
     path('reviewers/', tasks_center_api.ReviewersListAPI.as_view(), name='reviewers-list'),
+    path('quality-checkers/', tasks_center_api.QualityCheckersListAPI.as_view(), name='quality-checkers-list'),
 ]
 
 _api_urlpatterns_templates = [

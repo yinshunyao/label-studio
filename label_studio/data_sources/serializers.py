@@ -15,9 +15,12 @@ class DataSourceSerializer(serializers.ModelSerializer):
             'code',
             'description',
             'category',
+            'group',
             'storage_type',
             'connection_config',
             'connection_status',
+            'is_enabled',
+            'data_count',
             'last_connection_test',
             'connection_error',
             'created_at',
@@ -38,7 +41,28 @@ class DataSourceSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         """Create data source with current user as creator"""
         validated_data['created_by'] = self.context['request'].user
+        # Ensure connection_config is properly set (default to empty dict if not provided)
+        if 'connection_config' not in validated_data:
+            validated_data['connection_config'] = {}
         return super().create(validated_data)
+    
+    def update(self, instance, validated_data):
+        """Update data source"""
+        # Ensure connection_config is properly merged
+        if 'connection_config' in validated_data:
+            # Merge with existing config to preserve fields not being updated
+            existing_config = instance.connection_config or {}
+            new_config = validated_data['connection_config']
+            # Only merge if new_config is not empty
+            # If new_config is empty dict, keep existing config
+            if new_config:
+                # Merge dictionaries - new values override existing ones
+                merged_config = {**existing_config, **new_config}
+                validated_data['connection_config'] = merged_config
+            else:
+                # If new_config is empty, keep existing config
+                validated_data.pop('connection_config', None)
+        return super().update(instance, validated_data)
 
 
 class DataSourceListSerializer(serializers.ModelSerializer):
@@ -48,6 +72,7 @@ class DataSourceListSerializer(serializers.ModelSerializer):
     storage_type_display = serializers.CharField(source='get_storage_type_display', read_only=True)
     category_display = serializers.CharField(source='get_category_display', read_only=True)
     connection_status_display = serializers.CharField(source='get_connection_status_display', read_only=True)
+    group_display = serializers.CharField(source='get_group_display', read_only=True)
     
     class Meta:
         model = DataSource
@@ -58,13 +83,19 @@ class DataSourceListSerializer(serializers.ModelSerializer):
             'description',
             'category',
             'category_display',
+            'group',
+            'group_display',
             'storage_type',
             'storage_type_display',
+            'connection_config',  # 添加 connection_config 以便列表显示地址等信息
             'connection_status',
             'connection_status_display',
+            'is_enabled',
+            'data_count',
             'last_connection_test',
             'created_at',
             'updated_at',
+            'created_by',
             'created_by_name',
             'remark',
         ]

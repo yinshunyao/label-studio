@@ -73,7 +73,7 @@ class DataSource(models.Model):
     """Data Source Model - stores configuration for various data sources"""
     
     class StorageType(models.TextChoices):
-        LOCAL = 'local', _('本地存储')
+        LOCAL = 'local', _('服务器文件存储')
         MINIO = 'minio', _('MinIO 对象存储')
         S3 = 's3', _('AWS S3')
         OSS = 'oss', _('阿里云 OSS')
@@ -98,11 +98,17 @@ class DataSource(models.Model):
         SUCCESS = 'success', _('连接成功')
         FAILED = 'failed', _('连接失败')
     
+    class DataGroup(models.TextChoices):
+        BIM = 'bim', _('BIM类数据集')
+        CONSTRUCTION_SAFETY = 'construction_safety', _('施工安全类')
+        GENERAL = 'general', _('通用类')
+    
     # Basic Information
     name = models.CharField(_('数据源名称'), max_length=255, help_text='数据源名称')
     code = models.CharField(_('数据源编号'), max_length=100, unique=True, help_text='数据源编号，系统自动生成或手动设置')
     description = models.TextField(_('数据源描述'), blank=True, null=True, help_text='数据源描述信息')
     category = models.CharField(_('数据源分类'), max_length=50, choices=DataCategory.choices, help_text='数据源分类')
+    group = models.CharField(_('分组'), max_length=50, choices=DataGroup.choices, default=DataGroup.GENERAL, help_text='数据源分组')
     
     # Storage Configuration
     storage_type = models.CharField(_('存储类型'), max_length=50, choices=StorageType.choices, help_text='存储类型')
@@ -118,6 +124,7 @@ class DataSource(models.Model):
         default=ConnectionStatus.NOT_TESTED,
         help_text='连接测试状态'
     )
+    is_enabled = models.BooleanField(_('是否启用'), default=False, help_text='数据源是否启用，只有连接测试通过后才能启用')
     last_connection_test = models.DateTimeField(_('最后连接测试时间'), null=True, blank=True, help_text='最后连接测试时间')
     connection_error = models.TextField(_('连接错误信息'), blank=True, null=True, help_text='连接失败时的错误信息')
     
@@ -132,6 +139,9 @@ class DataSource(models.Model):
         help_text='创建人'
     )
     remark = models.TextField(_('备注'), blank=True, null=True, help_text='备注信息')
+    
+    # Data count
+    data_count = models.IntegerField(_('数据量'), default=0, help_text='数据源文件数量（文件类数据源）')
     
     class Meta:
         db_table = 'data_sources'
@@ -179,6 +189,10 @@ class DataSource(models.Model):
             timestamp = timezone.now().strftime('%Y%m%d%H%M%S')
             self.code = f'{base_code}_{timestamp}'
         
+        # Ensure connection_config is a dict (not None)
+        if self.connection_config is None:
+            self.connection_config = {}
+        
         # Encrypt sensitive fields before saving
         if self.connection_config:
             sensitive_fields = self._get_sensitive_fields()
@@ -192,6 +206,25 @@ class DataSource(models.Model):
                         pass
         
         super().save(*args, **kwargs)
+    
+    def has_permission(self, user):
+        """Check if user has permission to access this data source"""
+        from organizations.models import OrganizationMember
+        
+        # If user is the creator, allow access
+        if self.created_by and self.created_by.id == user.id:
+            return True
+        
+        # If user is a member of the active organization, allow access
+        # (Data sources are typically organization-level resources)
+        if user.active_organization:
+            return OrganizationMember.objects.filter(
+                user=user,
+                organization=user.active_organization,
+                deleted_at__isnull=True
+            ).exists()
+        
+        return False
     
     def test_connection(self):
         """Test connection to the data source"""
@@ -209,4 +242,35 @@ class DataSource(models.Model):
             self.last_connection_test = timezone.now()
             self.save(update_fields=['connection_status', 'connection_error', 'last_connection_test'])
             return {'success': False, 'error': str(e)}
+
+
+class DataSourceFile(models.Model):
+    """Data Source File Model - stores file information for data sources"""
+    
+    data_source = models.ForeignKey(
+        DataSource,
+        on_delete=models.CASCADE,
+        related_name='files',
+        help_text='所属数据源'
+    )
+    file_type = models.CharField(_('文件类型'), max_length=50, help_text='文件类型（扩展名）')
+    relative_path = models.CharField(_('相对路径'), max_length=1000, help_text='文件相对路径')
+    
+    # Metadata
+    created_at = models.DateTimeField(_('创建时间'), auto_now_add=True, help_text='创建时间')
+    updated_at = models.DateTimeField(_('更新时间'), auto_now=True, help_text='更新时间')
+    
+    class Meta:
+        db_table = 'data_source_files'
+        verbose_name = _('数据源文件')
+        verbose_name_plural = _('数据源文件')
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['data_source', 'file_type']),
+            models.Index(fields=['data_source', 'relative_path']),
+        ]
+        unique_together = [['data_source', 'relative_path']]
+    
+    def __str__(self):
+        return f'{self.data_source.name} - {self.relative_path}'
 

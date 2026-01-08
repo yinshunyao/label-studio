@@ -439,8 +439,8 @@ export const UserManagementPage = () => {
 
       {/* 新建用户弹窗 */}
       {showCreateModal && (
-        <div className={rootClass.elem("modal-overlay")} onClick={() => setShowCreateModal(false)}>
-          <div className={rootClass.elem("modal")} onClick={(e) => e.stopPropagation()}>
+        <div className={rootClass.elem("modal-overlay")}>
+          <div className={rootClass.elem("modal")}>
             <div className={rootClass.elem("modal-header")}>
               <Typography variant="h3">新建用户</Typography>
               <Button variant="ghost" size="small" onClick={() => setShowCreateModal(false)}>

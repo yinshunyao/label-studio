@@ -11,7 +11,8 @@ type UserpicProps = {
   faded?: boolean;
   showUsernameTooltip?: boolean;
   showUsername?: boolean;
-  size?: number;
+  showDropdown?: boolean; // 添加 showDropdown 到类型定义，但不传递到 DOM
+  size?: number | string; // 支持数字或字符串（如 "small", "medium", "large"）
   src?: string;
   style?: CSSProperties;
   user?: any;
@@ -33,6 +34,7 @@ export const Userpic = forwardRef(
       faded = false,
       showUsernameTooltip = false,
       showUsername = false,
+      showDropdown, // 提取 showDropdown，不传递到 DOM
       size,
       src,
       style = {},
@@ -65,8 +67,17 @@ export const Userpic = forwardRef(
       }
     }, [propsSrc, isInProgress]);
 
-    if (size) {
-      style = Object.assign({ width: size, height: size, fontSize: size * 0.4 }, style ?? {});
+    // 处理 size 属性：支持数字或字符串（如 "small", "medium", "large"）
+    const sizeMap: Record<string, number> = {
+      small: 24,
+      medium: 32,
+      large: 48,
+    };
+    
+    const numericSize = typeof size === "string" ? sizeMap[size] : size;
+    
+    if (numericSize && typeof numericSize === "number") {
+      style = Object.assign({ width: numericSize, height: numericSize, fontSize: numericSize * 0.4 }, style ?? {});
     }
 
     const displayName = useMemo(() => {

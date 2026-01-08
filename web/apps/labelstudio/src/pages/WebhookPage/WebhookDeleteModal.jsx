@@ -7,6 +7,7 @@ import { cn } from "../../utils/bem";
 export const WebhookDeleteModal = ({ onDelete }) => {
   return modal({
     title: "Delete",
+    closeOnClickOutside: false,
     body: () => {
       const ctrl = useModalControls();
       const rootClass = cn("webhook-delete-modal");
