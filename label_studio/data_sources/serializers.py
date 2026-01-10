@@ -20,6 +20,7 @@ class DataSourceSerializer(serializers.ModelSerializer):
             'connection_config',
             'connection_status',
             'is_enabled',
+            'enable_status',
             'data_count',
             'last_connection_test',
             'connection_error',
@@ -72,6 +73,7 @@ class DataSourceListSerializer(serializers.ModelSerializer):
     storage_type_display = serializers.CharField(source='get_storage_type_display', read_only=True)
     category_display = serializers.CharField(source='get_category_display', read_only=True)
     connection_status_display = serializers.CharField(source='get_connection_status_display', read_only=True)
+    enable_status_display = serializers.CharField(source='get_enable_status_display', read_only=True)
     group_display = serializers.CharField(source='get_group_display', read_only=True)
     
     class Meta:
@@ -91,6 +93,8 @@ class DataSourceListSerializer(serializers.ModelSerializer):
             'connection_status',
             'connection_status_display',
             'is_enabled',
+            'enable_status',
+            'enable_status_display',
             'data_count',
             'last_connection_test',
             'created_at',

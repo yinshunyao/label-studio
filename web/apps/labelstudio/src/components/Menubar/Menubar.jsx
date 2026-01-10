@@ -170,16 +170,19 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     return expanded;
   });
 
-  // 当路径变化时，自动展开对应的菜单组
+  // 当路径变化时，自动展开对应的菜单组（但保留用户手动展开的菜单组）
   useEffect(() => {
     const path = location.pathname;
-    const newExpanded = new Set();
-    MENU_CONFIG.forEach((group, index) => {
-      if (group.children.some((item) => path.startsWith(item.path))) {
-        newExpanded.add(index);
-      }
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      // 确保当前路径对应的菜单组被展开
+      MENU_CONFIG.forEach((group, index) => {
+        if (group.children.some((item) => path.startsWith(item.path))) {
+          next.add(index);
+        }
+      });
+      return next;
     });
-    setExpandedGroups(newExpanded);
   }, [location.pathname, MENU_CONFIG]);
 
   const toggleGroup = useCallback((index) => {

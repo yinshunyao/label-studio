@@ -103,6 +103,11 @@ class DataSource(models.Model):
         CONSTRUCTION_SAFETY = 'construction_safety', _('施工安全类')
         GENERAL = 'general', _('通用类')
     
+    class EnableStatus(models.TextChoices):
+        DISABLED = 'disabled', _('已停用')
+        SCANNING = 'scanning', _('扫描中')
+        ENABLED = 'enabled', _('已启用')
+    
     # Basic Information
     name = models.CharField(_('数据源名称'), max_length=255, help_text='数据源名称')
     code = models.CharField(_('数据源编号'), max_length=100, unique=True, help_text='数据源编号，系统自动生成或手动设置')
@@ -125,6 +130,13 @@ class DataSource(models.Model):
         help_text='连接测试状态'
     )
     is_enabled = models.BooleanField(_('是否启用'), default=False, help_text='数据源是否启用，只有连接测试通过后才能启用')
+    enable_status = models.CharField(
+        _('启用状态'),
+        max_length=20,
+        choices=EnableStatus.choices,
+        default=EnableStatus.DISABLED,
+        help_text='数据源启用状态：已停用、扫描中、已启用'
+    )
     last_connection_test = models.DateTimeField(_('最后连接测试时间'), null=True, blank=True, help_text='最后连接测试时间')
     connection_error = models.TextField(_('连接错误信息'), blank=True, null=True, help_text='连接失败时的错误信息')
     
@@ -204,6 +216,13 @@ class DataSource(models.Model):
                     except Exception:
                         # If encryption fails, it might already be encrypted, skip
                         pass
+        
+        # Sync is_enabled with enable_status
+        if self.enable_status == self.EnableStatus.ENABLED:
+            self.is_enabled = True
+        elif self.enable_status == self.EnableStatus.DISABLED:
+            self.is_enabled = False
+        # Note: SCANNING status doesn't change is_enabled (it remains False)
         
         super().save(*args, **kwargs)
     

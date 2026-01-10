@@ -27,40 +27,90 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave }) => {
 
   useEffect(() => {
     if (dataset) {
-      // 处理数据源
+      // 处理数据源：优先从 data_source 对象中获取 ID，因为后端 serializer 中 data_source_id 是 write_only
       let dataSource = null;
+      let dataSourceId = null;
+      
       if (dataset.data_source) {
-        if (typeof dataset.data_source === 'object') {
+        if (typeof dataset.data_source === 'object' && dataset.data_source !== null) {
           dataSource = dataset.data_source;
+          // 从对象中提取 ID（后端 serializer 返回的对象应该包含 id 字段）
+          dataSourceId = (dataset.data_source.id !== undefined && dataset.data_source.id !== null) 
+            ? dataset.data_source.id 
+            : null;
+          // 如果对象没有 id，但存在 data_source_id 字段（虽然详情 API 中通常没有），尝试使用它
+          if (dataSourceId === null && dataset.data_source_id !== undefined && dataset.data_source_id !== null) {
+            dataSourceId = dataset.data_source_id;
+            dataSource = { ...dataSource, id: dataSourceId };
+          }
         } else {
-          dataSource = { name: dataset.data_source, id: dataset.data_source_id };
+          // 如果 data_source 是字符串，尝试从 data_source_id 获取
+          dataSourceId = dataset.data_source_id !== undefined && dataset.data_source_id !== null 
+            ? dataset.data_source_id 
+            : null;
+          dataSource = { name: dataset.data_source, id: dataSourceId };
         }
       } else if (dataset.data_source_name) {
-        dataSource = { name: dataset.data_source_name, id: dataset.data_source_id };
-      } else if (dataset.data_source_id) {
-        dataSource = { name: `数据源 #${dataset.data_source_id}`, id: dataset.data_source_id };
+        // 如果只有 data_source_name，尝试从 data_source_id 获取，或者设置为 null
+        dataSourceId = dataset.data_source_id !== undefined && dataset.data_source_id !== null 
+          ? dataset.data_source_id 
+          : null;
+        dataSource = dataSourceId !== null ? { name: dataset.data_source_name, id: dataSourceId } : null;
+      } else {
+        // 尝试从 data_source_id 字段获取（如果存在，虽然详情 API 中这个字段通常是 write_only）
+        dataSourceId = dataset.data_source_id !== undefined && dataset.data_source_id !== null 
+          ? dataset.data_source_id 
+          : null;
+        if (dataSourceId !== null && dataSourceId !== undefined) {
+          dataSource = { name: `数据源 #${dataSourceId}`, id: dataSourceId };
+        }
       }
       
-      // 处理数据标准
+      // 处理数据标准：优先从 data_standard 对象中获取 ID，因为后端 serializer 中 data_standard_id 是 write_only
       let dataStandard = null;
+      let dataStandardId = null;
+      
       if (dataset.data_standard) {
-        if (typeof dataset.data_standard === 'object') {
+        if (typeof dataset.data_standard === 'object' && dataset.data_standard !== null) {
           dataStandard = dataset.data_standard;
+          // 从对象中提取 ID（后端 serializer 返回的对象应该包含 id 字段）
+          dataStandardId = (dataset.data_standard.id !== undefined && dataset.data_standard.id !== null) 
+            ? dataset.data_standard.id 
+            : null;
+          // 如果对象没有 id，但存在 data_standard_id 字段（虽然详情 API 中通常没有），尝试使用它
+          if (dataStandardId === null && dataset.data_standard_id !== undefined && dataset.data_standard_id !== null) {
+            dataStandardId = dataset.data_standard_id;
+            dataStandard = { ...dataStandard, id: dataStandardId };
+          }
         } else {
-          dataStandard = { name: dataset.data_standard, id: dataset.data_standard_id };
+          // 如果 data_standard 是字符串，尝试从 data_standard_id 获取
+          dataStandardId = dataset.data_standard_id !== undefined && dataset.data_standard_id !== null 
+            ? dataset.data_standard_id 
+            : null;
+          dataStandard = { name: dataset.data_standard, id: dataStandardId };
         }
       } else if (dataset.data_standard_name) {
-        dataStandard = { name: dataset.data_standard_name, id: dataset.data_standard_id };
-      } else if (dataset.data_standard_id) {
-        dataStandard = { name: `数据标准 #${dataset.data_standard_id}`, id: dataset.data_standard_id };
+        // 如果只有 data_standard_name，尝试从 data_standard_id 获取，或者设置为 null
+        dataStandardId = dataset.data_standard_id !== undefined && dataset.data_standard_id !== null 
+          ? dataset.data_standard_id 
+          : null;
+        dataStandard = dataStandardId !== null ? { name: dataset.data_standard_name, id: dataStandardId } : null;
+      } else {
+        // 尝试从 data_standard_id 字段获取（如果存在，虽然详情 API 中这个字段通常是 write_only）
+        dataStandardId = dataset.data_standard_id !== undefined && dataset.data_standard_id !== null 
+          ? dataset.data_standard_id 
+          : null;
+        if (dataStandardId !== null && dataStandardId !== undefined) {
+          dataStandard = { name: `数据标准 #${dataStandardId}`, id: dataStandardId };
+        }
       }
       
       setFormData({
         name: dataset.name || "",
         quality_score: dataset.quality_score || 0,
-        data_source_id: dataset.data_source_id || null,
+        data_source_id: dataSourceId,
         data_source: dataSource,
-        data_standard_id: dataset.data_standard_id || null,
+        data_standard_id: dataStandardId,
         data_standard: dataStandard,
       });
     } else {
@@ -85,10 +135,12 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave }) => {
     if (formData.quality_score === null || formData.quality_score < 0 || formData.quality_score > 100) {
       newErrors.quality_score = "质量评分必须是0-100之间的整数";
     }
-    if (!formData.data_source_id) {
+    // 检查数据源ID，确保是有效的非空值
+    if (formData.data_source_id === null || formData.data_source_id === undefined || formData.data_source_id === '') {
       newErrors.data_source = "请选择数据源";
     }
-    if (!formData.data_standard_id) {
+    // 检查数据标准ID，确保是有效的非空值
+    if (formData.data_standard_id === null || formData.data_standard_id === undefined || formData.data_standard_id === '') {
       newErrors.data_standard = "请选择数据标准";
     }
     setErrors(newErrors);

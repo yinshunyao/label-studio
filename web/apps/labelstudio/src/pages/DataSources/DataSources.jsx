@@ -241,24 +241,41 @@ export const DataSourcesPage = () => {
     try {
       const result = await api.callApi("dataSourceEnable", {
         params: { id: dataSourceId },
+        suppressError: true, // 阻止全局错误处理，我们自己处理错误
       });
       
-      if (result.success) {
+      // 检查是否有错误
+      if (result?.error) {
+        // 优先使用后端返回的具体错误信息（从 response.error 中提取）
+        const errorMessage = result.response?.error || result.error || "启用失败，请稍后重试";
+        toast?.show({
+          message: errorMessage,
+          type: ToastType.error,
+        });
+        return;
+      }
+      
+      // 检查是否成功
+      if (result?.success) {
         toast?.show({
           message: "数据源已启用",
           type: ToastType.success,
         });
         fetchDataSources();
       } else {
+        // 如果没有明确的成功标志，也检查是否有错误信息
+        const errorMessage = result?.response?.error || result?.error || "启用失败，请稍后重试";
         toast?.show({
-          message: result.error || "启用失败，请稍后重试",
+          message: errorMessage,
           type: ToastType.error,
         });
       }
     } catch (error) {
       console.error("Failed to enable data source:", error);
+      // 尝试从错误对象中提取错误信息
+      const errorMessage = error?.response?.error || error?.message || "启用失败，请稍后重试";
       toast?.show({
-        message: "启用失败，请稍后重试",
+        message: errorMessage,
         type: ToastType.error,
       });
     }
@@ -342,11 +359,24 @@ export const DataSourcesPage = () => {
   // 获取协议（根据存储类型映射）
   const getProtocol = (storageType) => {
     const protocolMap = {
-      local: "Restful", // 服务器文件存储对应 Restful
+      local: "HTTP", // 服务器文件存储对应 HTTP
       minio: "MinIO", // MinIO对象存储对应MinIO
     };
     // 其他存储类型都直接对应其名称
     return protocolMap[storageType] || storageType || "-";
+  };
+
+  // 获取数据类型显示文本
+  const getCategoryDisplay = (category) => {
+    const categoryMap = {
+      image: "图片",
+      text: "文本",
+      audio: "音频",
+      video: "视频",
+      table: "表格",
+      point_cloud: "点云",
+    };
+    return categoryMap[category] || category || "-";
   };
 
   // 表格列定义
@@ -366,8 +396,8 @@ export const DataSourcesPage = () => {
               {dataSource.name || "-"}
             </Typography>
             {url && (
-              <div className={rootClass.elem("url-text")}>
-                连接地址：{url}
+              <div className={rootClass.elem("url-text")} title={url}>
+                {url}
               </div>
             )}
           </div>
@@ -376,15 +406,34 @@ export const DataSourcesPage = () => {
     },
     {
       accessorKey: "storage_type",
-      header: "协议",
+      header: "协议/类型",
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
         
         const protocol = getProtocol(dataSource.storage_type);
+        const category = getCategoryDisplay(dataSource.category);
         return (
           <div className={rootClass.elem("protocol-badge")}>
-            {protocol}
+            {protocol}/{category}
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: "data_count",
+      header: "数据量",
+      size: 100,
+      minSize: 80,
+      maxSize: 120,
+      cell: ({ row }) => {
+        const dataSource = row.original;
+        if (!dataSource) return null;
+        
+        const count = dataSource.data_count || 0;
+        return (
+          <div className={rootClass.elem("data-count-cell")}>
+            {count}
           </div>
         );
       },
@@ -392,6 +441,9 @@ export const DataSourcesPage = () => {
     {
       accessorKey: "connection_status",
       header: "连接",
+      size: 100,
+      minSize: 80,
+      maxSize: 120,
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
@@ -400,10 +452,15 @@ export const DataSourcesPage = () => {
         const statusText = dataSource.connection_status_display || getConnectionStatusText(dataSource.connection_status || "not_tested");
         const status = dataSource.connection_status || "not_tested";
         const isConnected = status === "success";
+        const isDisconnected = status === "failed";
         
         return (
           <div className={rootClass.elem("connection-status")}>
-            <span className={rootClass.elem("connection-status-badge").mod({ connected: isConnected, disconnected: !isConnected })}>
+            <span className={rootClass.elem("connection-status-badge").mod({ 
+              connected: isConnected, 
+              disconnected: isDisconnected,
+              not_tested: !isConnected && !isDisconnected
+            })}>
               {statusText}
             </span>
           </div>
@@ -413,6 +470,9 @@ export const DataSourcesPage = () => {
     {
       accessorKey: "group",
       header: "关联分组",
+      size: 110,
+      minSize: 90,
+      maxSize: 130,
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
@@ -428,6 +488,9 @@ export const DataSourcesPage = () => {
     {
       accessorKey: "is_enabled",
       header: "状态",
+      size: 100,
+      minSize: 80,
+      maxSize: 120,
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
@@ -506,16 +569,18 @@ export const DataSourcesPage = () => {
                 <span className={rootClass.elem("action-separator")}>|</span>
                 <span
                   className={rootClass.elem("action-link")}
-                  onClick={async (e) => {
+                  onClick={(e) => {
                     e.stopPropagation();
                     // 使用系统统一的确认对话框
-                    const result = await confirm({
+                    confirm({
                       title: "确认停用",
                       body: "确定要停用此数据源吗？",
+                      okText: "确认",
+                      cancelText: "取消",
+                      onOk: () => {
+                        handleDisableDataSource(dataSource.id);
+                      },
                     });
-                    if (result) {
-                      handleDisableDataSource(dataSource.id);
-                    }
                   }}
                 >
                   停用

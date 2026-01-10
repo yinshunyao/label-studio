@@ -58,6 +58,7 @@ _api_urlpatterns_tasks_center = [
     path('annotators/', tasks_center_api.AnnotatorsListAPI.as_view(), name='annotators-list'),
     path('reviewers/', tasks_center_api.ReviewersListAPI.as_view(), name='reviewers-list'),
     path('quality-checkers/', tasks_center_api.QualityCheckersListAPI.as_view(), name='quality-checkers-list'),
+    path('all-users-for-members/', tasks_center_api.AllUsersForMembersAPI.as_view(), name='all-users-for-members'),
 ]
 
 _api_urlpatterns_templates = [

@@ -202,10 +202,65 @@ class UserAPI(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         """列表用户"""
-        if not self.check_admin_permission(request.user):
+        # 如果是任务中心添加成员场景，放宽权限要求
+        is_for_task_members = request.query_params.get('for_task_members', '').lower() == 'true'
+        
+        if not is_for_task_members and not self.check_admin_permission(request.user):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied('您没有权限访问用户管理')
-        return super().list(request, *args, **kwargs)
+        
+        # 获取查询参数
+        search = request.query_params.get('search', '')
+        role_code = request.query_params.get('role_code', '')
+        organization_id = request.query_params.get('organization_id', None)
+        
+        # 获取基础查询集
+        if is_for_task_members:
+            # 任务中心场景：使用当前用户的组织
+            organization = request.user.active_organization
+            if organization:
+                queryset = User.objects.filter(active_organization=organization)
+            else:
+                queryset = User.objects.none()
+        else:
+            # 管理员场景：使用原有的查询逻辑
+            queryset = self.get_queryset()
+        
+        # 应用搜索过滤
+        if search:
+            queryset = queryset.filter(
+                Q(username__icontains=search) |
+                Q(first_name__icontains=search) |
+                Q(last_name__icontains=search) |
+                Q(email__icontains=search)
+            )
+        
+        # 应用角色过滤
+        if role_code:
+            queryset = queryset.filter(role__code=role_code)
+        
+        # 应用组织过滤（如果指定）
+        if organization_id:
+            try:
+                org_id = int(organization_id)
+                queryset = queryset.filter(active_organization_id=org_id)
+            except ValueError:
+                pass
+        
+        # 分页处理
+        # 如果是任务中心场景，不进行分页，返回所有用户
+        if is_for_task_members:
+            serializer = self.get_serializer(queryset, many=True)
+            return Response(serializer.data)
+        else:
+            # 管理员场景：使用分页
+            page = self.paginate_queryset(queryset)
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                return self.get_paginated_response(serializer.data)
+            
+            serializer = self.get_serializer(queryset, many=True)
+            return Response(serializer.data)
 
     def create(self, request, *args, **kwargs):
         """创建用户"""

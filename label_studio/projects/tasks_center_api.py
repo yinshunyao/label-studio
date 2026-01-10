@@ -267,13 +267,21 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'quality_check_items': data.get('quality_check_items', []),
             'manual_check_percentage': data.get('manual_check_percentage'),
             'quality_checkers': data.get('quality_checkers', []),
+            # 步骤6: 审核配置
             'review_mode': data.get('review_mode'),
-            'first_reviewer_id': data.get('first_reviewer_id'),
-            'second_reviewer_id': data.get('second_reviewer_id'),
-            'annotators': data.get('annotators', []),
-            'dispute_judgment_standard': data.get('dispute_judgment_standard'),
-            'correction_deadline': data.get('correction_deadline'),
+            'min_reviewers': data.get('min_reviewers'),
+            'require_manager_approval': data.get('require_manager_approval', True),
+            'auto_assign_reviewers': data.get('auto_assign_reviewers', True),
+            'review_completion_condition': data.get('review_completion_condition'),
+            'sampling_review_percentage': data.get('sampling_review_percentage'),
+            'reject_action': data.get('reject_action'),
             'correction_limit': data.get('correction_limit'),
+            'require_reject_reason': data.get('require_reject_reason', True),
+            'review_manual_only': data.get('review_manual_only', False),
+            'review_completed_only': data.get('review_completed_only', True),
+            'review_sort_mode': data.get('review_sort_mode'),
+            'show_consistency_diff': data.get('show_consistency_diff', True),
+            'show_standard_ref': data.get('show_standard_ref', True),
         }
         
         if is_draft:
@@ -289,11 +297,10 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
                 organization=request.user.active_organization,
                 created_by=request.user,
             )
-            # 保存草稿时也保存任务负责人（标注员）
+            # 保存草稿时也保存任务负责人（0109变更：从所有用户中选择）
             if data.get('task_managers'):
                 managers = User.objects.filter(
                     id__in=data.get('task_managers'),
-                    role__code='annotator',
                     active_organization=request.user.active_organization
                 )
                 # 创建成员关系
@@ -317,11 +324,10 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
                 created_by=request.user,
             )
             
-            # 添加任务负责人（标注员）
+            # 添加任务负责人（0109变更：从所有用户中选择）
             if data.get('task_managers'):
                 managers = User.objects.filter(
                     id__in=data.get('task_managers'),
-                    role__code='annotator',
                     active_organization=request.user.active_organization
                 )
                 # 创建成员关系
@@ -383,13 +389,21 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'quality_check_items': data.get('quality_check_items', []),
             'manual_check_percentage': data.get('manual_check_percentage'),
             'quality_checkers': data.get('quality_checkers', []),
+            # 步骤6: 审核配置
             'review_mode': data.get('review_mode'),
-            'first_reviewer_id': data.get('first_reviewer_id'),
-            'second_reviewer_id': data.get('second_reviewer_id'),
-            'annotators': data.get('annotators', []),
-            'dispute_judgment_standard': data.get('dispute_judgment_standard'),
-            'correction_deadline': data.get('correction_deadline'),
+            'min_reviewers': data.get('min_reviewers'),
+            'require_manager_approval': data.get('require_manager_approval', True),
+            'auto_assign_reviewers': data.get('auto_assign_reviewers', True),
+            'review_completion_condition': data.get('review_completion_condition'),
+            'sampling_review_percentage': data.get('sampling_review_percentage'),
+            'reject_action': data.get('reject_action'),
             'correction_limit': data.get('correction_limit'),
+            'require_reject_reason': data.get('require_reject_reason', True),
+            'review_manual_only': data.get('review_manual_only', False),
+            'review_completed_only': data.get('review_completed_only', True),
+            'review_sort_mode': data.get('review_sort_mode'),
+            'show_consistency_diff': data.get('show_consistency_diff', True),
+            'show_standard_ref': data.get('show_standard_ref', True),
         }
         
         if is_draft:
@@ -400,11 +414,10 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
         
         instance.save()
         
-        # 更新任务负责人
+        # 更新任务负责人（0109变更：从所有用户中选择）
         if data.get('task_managers') is not None:
             managers = User.objects.filter(
                 id__in=data.get('task_managers'),
-                role__code='annotator',
                 active_organization=request.user.active_organization
             )
             # 删除现有的成员关系
@@ -461,25 +474,25 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
 
 @extend_schema(
     tags=['Tasks Center'],
-    summary='获取标注员列表',
-    description='获取可选的标注员列表',
+    summary='获取用户列表',
+    description='获取所有用户列表（用于任务负责人选择等）',
     responses={
-        200: OpenApiResponse(description='标注员列表'),
+        200: OpenApiResponse(description='用户列表'),
     },
 )
 class AnnotatorsListAPI(generics.ListAPIView):
-    """获取标注员列表API"""
+    """获取用户列表API（用于任务负责人选择等）"""
     permission_classes = [IsAuthenticated]
     permission_required = ViewClassPermission(GET=all_permissions.projects_view)
 
     def list(self, request, *args, **kwargs):
         organization = request.user.active_organization
-        annotators = User.objects.filter(
-            role__code='annotator',
+        # 0109变更：从所有用户里面选择，而不仅仅是标注员
+        users = User.objects.filter(
             active_organization=organization
         ).values('id', 'username', 'first_name', 'last_name')
         
-        return Response(list(annotators))
+        return Response(list(users))
 
 
 @extend_schema(
@@ -497,12 +510,56 @@ class ReviewersListAPI(generics.ListAPIView):
 
     def list(self, request, *args, **kwargs):
         organization = request.user.active_organization
+        # 查询审核员角色，使用 select_related 优化查询
         reviewers = User.objects.filter(
             role__code='reviewer',
             active_organization=organization
+        ).select_related('role').values('id', 'username', 'first_name', 'last_name')
+        
+        reviewers_list = list(reviewers)
+        
+        # 如果按角色查询结果为空，返回所有用户（用于兼容性，因为可能用户还没有分配角色）
+        if not reviewers_list:
+            # 如果没有找到审核员角色用户，返回所有用户
+            all_users = User.objects.filter(
+                active_organization=organization
+            ).values('id', 'username', 'first_name', 'last_name')
+            return Response(list(all_users))
+        
+        return Response(reviewers_list)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='获取所有用户列表（用于添加成员）',
+    description='获取所有用户列表，排除任务负责人（用于添加成员弹窗）',
+    responses={
+        200: OpenApiResponse(description='用户列表'),
+    },
+)
+class AllUsersForMembersAPI(generics.ListAPIView):
+    """获取所有用户列表API（用于添加成员弹窗）"""
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def list(self, request, *args, **kwargs):
+        organization = request.user.active_organization
+        # 获取所有用户
+        users = User.objects.filter(
+            active_organization=organization
         ).values('id', 'username', 'first_name', 'last_name')
         
-        return Response(list(reviewers))
+        # 获取任务负责人ID列表（从请求参数中获取）
+        task_managers = request.query_params.getlist('task_managers', [])
+        if task_managers:
+            try:
+                task_manager_ids = [int(id) for id in task_managers]
+                # 不过滤任务负责人，让前端处理显示和禁用
+                # users = users.exclude(id__in=task_manager_ids)
+            except ValueError:
+                pass
+        
+        return Response(list(users))
 
 
 @extend_schema(
@@ -520,11 +577,21 @@ class QualityCheckersListAPI(generics.ListAPIView):
 
     def list(self, request, *args, **kwargs):
         organization = request.user.active_organization
-        # 尝试两种可能的角色代码：quality_inspector 和 quality_checker
+        # 尝试多种可能的角色代码：quality_inspector, quality_checker, qc
         quality_checkers = User.objects.filter(
-            role__code__in=['quality_inspector', 'quality_checker'],
+            role__code__in=['quality_inspector', 'quality_checker', 'qc'],
             active_organization=organization
-        ).values('id', 'username', 'first_name', 'last_name')
+        ).select_related('role').values('id', 'username', 'first_name', 'last_name')
         
-        return Response(list(quality_checkers))
+        quality_checkers_list = list(quality_checkers)
+        
+        # 如果按角色查询结果为空，返回所有用户（用于兼容性，因为可能用户还没有分配角色）
+        if not quality_checkers_list:
+            # 如果没有找到质检员角色用户，返回所有用户
+            all_users = User.objects.filter(
+                active_organization=organization
+            ).values('id', 'username', 'first_name', 'last_name')
+            return Response(list(all_users))
+        
+        return Response(quality_checkers_list)
 

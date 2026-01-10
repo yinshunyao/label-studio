@@ -286,14 +286,19 @@ export const DatasetsPage = () => {
         const dataset = row.original;
         if (!dataset) return null;
         
+        // 优先使用数据源的数据量，如果没有数据源则使用数据集自己的数据量
+        const dataCount = dataset.data_source_data_count !== undefined && dataset.data_source_data_count !== null
+          ? dataset.data_source_data_count
+          : dataset.data_count;
+        
         return (
           <div className={rootClass.elem("name-cell")}>
             <Typography variant="body1" className={rootClass.elem("name-text")}>
               {dataset.name || "-"}
             </Typography>
-            {dataset.data_count !== undefined && (
+            {dataCount !== undefined && dataCount !== null && (
               <div className={rootClass.elem("data-count")}>
-                数据量：{formatDataCount(dataset.data_count)}条
+                数据量：{formatDataCount(dataCount)}条
               </div>
             )}
           </div>
@@ -427,11 +432,6 @@ export const DatasetsPage = () => {
 
   return (
     <div className={rootClass.toClassName()} style={{ display: 'block', width: '100%', visibility: 'visible', opacity: 1 }}>
-      {/* 页面头部 */}
-      <div className={rootClass.elem("header")}>
-        <Typography variant="h3">数据资产 &gt; 数据集管理</Typography>
-      </div>
-
       {/* 搜索操作栏 */}
       <div className={rootClass.elem("search-bar")}>
         <div className={rootClass.elem("search-left")}>

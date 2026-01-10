@@ -22,7 +22,8 @@ from .serializers import (
     DataSourcePreviewSerializer,
     DataSourceFileSerializer,
 )
-from .utils import test_storage_connection, list_storage_files, scan_data_source_files
+from .utils import test_storage_connection, list_storage_files, scan_data_source_files, scan_data_source_files_async
+from core.redis import start_job_async_or_sync
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +118,7 @@ class DataSourceViewSet(viewsets.ModelViewSet):
     
     @extend_schema(
         summary='Enable data source',
-        description='Enable a data source (only if connection test passed)',
+        description='Enable a data source (only if connection test passed). This will start an async scan of files.',
         responses={200: OpenApiResponse(description='Enable result')},
     )
     @action(detail=True, methods=['post'])
@@ -126,10 +127,12 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         
         When enabling a data source:
         1. Check permissions and connection status
-        2. Scan all files from storage (recursively)
-        3. Store file information in DataSourceFile table
-        4. Update data_count in DataSource
-        5. Set is_enabled to True
+        2. Set status to SCANNING
+        3. Start async task to scan all files from storage (recursively)
+        4. Async task will store file information in DataSourceFile table
+        5. Async task will update data_count and set status to ENABLED when complete
+        
+        The scan process is asynchronous. Users should refresh to check status.
         """
         data_source = self.get_object()
         
@@ -147,6 +150,13 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
+        # 检查是否已经在扫描中
+        if data_source.enable_status == DataSource.EnableStatus.SCANNING:
+            return Response(
+                {'error': '数据源正在扫描中，请勿重复启用'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
         # 检查存储类型和数据类型是否支持
         # 目前只支持文件类的数据源（local和minio存储类型）
         if data_source.storage_type not in ['local', 'minio']:
@@ -156,53 +166,38 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             )
         
         try:
-            # 扫描所有文件
-            logger.info(f'开始扫描数据源文件: {data_source.name} (ID: {data_source.id})')
-            scan_result = scan_data_source_files(data_source)
+            # 设置状态为扫描中
+            data_source.enable_status = DataSource.EnableStatus.SCANNING
+            data_source.is_enabled = False
+            data_source.save(update_fields=['enable_status', 'is_enabled'])
             
-            if not scan_result.get('success'):
-                return Response(
-                    {
-                        'success': False,
-                        'error': f'扫描文件失败: {scan_result.get("error", "未知错误")}',
-                    },
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            
-            files = scan_result.get('files', [])
-            file_count = len(files)
-            
-            # 删除旧的文件记录（如果存在）
-            DataSourceFile.objects.filter(data_source=data_source).delete()
-            
-            # 批量创建文件记录
-            if files:
-                file_objects = [
-                    DataSourceFile(
-                        data_source=data_source,
-                        file_type=file_info.get('file_type', 'unknown'),
-                        relative_path=file_info.get('relative_path', '')
-                    )
-                    for file_info in files
-                ]
-                # 使用bulk_create提高性能
-                DataSourceFile.objects.bulk_create(file_objects, batch_size=1000)
-                logger.info(f'成功创建 {file_count} 个文件记录')
-            
-            # 更新数据源状态和数据量
-            data_source.is_enabled = True
-            data_source.data_count = file_count
-            data_source.save(update_fields=['is_enabled', 'data_count'])
+            # 启动异步扫描任务
+            logger.info(f'启动异步扫描任务: {data_source.name} (ID: {data_source.id})')
+            start_job_async_or_sync(
+                scan_data_source_files_async,
+                data_source.id,
+                queue_name='default',
+                job_timeout=3600 * 2,  # 2 hours timeout for large scans
+                redis=True
+            )
             
             return Response({
                 'success': True,
-                'message': f'数据源已启用，共扫描到 {file_count} 个文件',
-                'is_enabled': True,
-                'data_count': file_count,
+                'message': '数据源启用中，正在扫描文件...',
+                'enable_status': DataSource.EnableStatus.SCANNING,
+                'is_enabled': False,
             }, status=status.HTTP_200_OK)
             
         except Exception as e:
             logger.error(f'启用数据源失败: {e}', exc_info=True)
+            # 如果启动失败，恢复状态
+            try:
+                data_source.enable_status = DataSource.EnableStatus.DISABLED
+                data_source.is_enabled = False
+                data_source.save(update_fields=['enable_status', 'is_enabled'])
+            except Exception:
+                pass
+            
             return Response(
                 {
                     'success': False,
@@ -213,12 +208,16 @@ class DataSourceViewSet(viewsets.ModelViewSet):
     
     @extend_schema(
         summary='Disable data source',
-        description='Disable a data source',
+        description='Disable a data source. If scanning, this will stop the scan.',
         responses={200: OpenApiResponse(description='Disable result')},
     )
     @action(detail=True, methods=['post'])
     def disable(self, request, pk=None):
-        """Disable data source"""
+        """Disable data source
+        
+        If the data source is currently scanning, this will stop the scan
+        and set status to DISABLED. Data source files are not deleted.
+        """
         data_source = self.get_object()
         
         # 检查权限：只有创建者可以启用/停用
@@ -228,12 +227,22 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN
             )
         
+        # 如果正在扫描中，停止扫描并设置为已停用
+        was_scanning = data_source.enable_status == DataSource.EnableStatus.SCANNING
+        
+        data_source.enable_status = DataSource.EnableStatus.DISABLED
         data_source.is_enabled = False
-        data_source.save(update_fields=['is_enabled'])
+        data_source.save(update_fields=['enable_status', 'is_enabled'])
+        
+        message = '数据源已停用'
+        if was_scanning:
+            message = '数据源已停用，扫描已终止'
+            logger.info(f'数据源 {data_source.id} 扫描被用户终止')
         
         return Response({
             'success': True,
-            'message': '数据源已停用',
+            'message': message,
+            'enable_status': DataSource.EnableStatus.DISABLED,
             'is_enabled': False,
         }, status=status.HTTP_200_OK)
     

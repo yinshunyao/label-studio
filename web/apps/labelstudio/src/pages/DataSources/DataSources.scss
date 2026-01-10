@@ -70,6 +70,7 @@
     flex-wrap: wrap;
     flex-shrink: 0;
     min-width: 0; // 防止 flex 子元素溢出
+    margin-right: auto; // 推送到右边
   }
 
   // 测试连接按钮样式：白底蓝色蓝边框
@@ -125,6 +126,8 @@
     white-space: nowrap;
     margin-top: 2px;
     font-weight: normal;
+    max-width: 100%;
+    display: block;
   }
 
   // 协议标签
@@ -133,14 +136,25 @@
     border-radius: 4px;
     font-size: 13px;
     display: inline-block;
-    background: #f5f5f5;
-    color: #333333;
+    background: #f5f5f5; // 灰底
+    color: #333333; // 灰黑文字
+  }
+
+  // 数据量单元格
+  &__data-count-cell {
+    font-size: 14px;
+    color: var(--color-neutral-content, #000000);
+    text-align: center;
+    display: flex;
+    justify-content: center;
+    align-items: center;
   }
 
   // 连接状态
   &__connection-status {
     display: flex;
     align-items: center;
+    justify-content: center;
   }
 
   &__connection-status-badge {
@@ -150,13 +164,18 @@
     display: inline-block;
     
     &_connected {
-      background: #e8f5e9; // 淡绿底
-      color: #2e7d32; // 绿色文字
+      background: #e8f5e9 !important; // 淡绿底
+      color: #2e7d32 !important; // 绿色文字
     }
     
     &_disconnected {
-      background: #f5f5f5; // 灰底
-      color: #c62828; // 红色文字
+      background: #f5f5f5 !important; // 灰底
+      color: #c62828 !important; // 红色文字
+    }
+
+    &_not_tested {
+      background: #f5f5f5 !important; // 灰底
+      color: #666666 !important; // 灰色文字
     }
   }
 
@@ -166,8 +185,17 @@
     border-radius: 4px;
     font-size: 13px;
     display: inline-block;
-    background: #e3f2fd; // 淡蓝底
-    color: #1976d2; // 蓝色文字
+    background: #e3f2fd !important; // 淡蓝底
+    color: #1976d2 !important; // 蓝色文字
+    text-align: center;
+    margin: 0 auto;
+  }
+
+  // 状态单元格
+  &__status-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   &__status-badge {
@@ -225,5 +253,44 @@
     flex-shrink: 0;
     white-space: nowrap;
     display: inline-block;
+  }
+
+  // 为特定列的表头添加居中样式
+  :global {
+    // 数据量列表头
+    [data-testid="data-table-header-data_count"],
+    [data-testid^="data-table-header-data_count"] {
+      justify-content: center !important;
+      > div:first-child {
+        justify-content: center !important;
+      }
+    }
+
+    // 连接状态列表头
+    [data-testid="data-table-header-connection_status"],
+    [data-testid^="data-table-header-connection_status"] {
+      justify-content: center !important;
+      > div:first-child {
+        justify-content: center !important;
+      }
+    }
+
+    // 关联分组列表头
+    [data-testid="data-table-header-group"],
+    [data-testid^="data-table-header-group"] {
+      justify-content: center !important;
+      > div:first-child {
+        justify-content: center !important;
+      }
+    }
+
+    // 状态列表头
+    [data-testid="data-table-header-is_enabled"],
+    [data-testid^="data-table-header-is_enabled"] {
+      justify-content: center !important;
+      > div:first-child {
+        justify-content: center !important;
+      }
+    }
   }
 }

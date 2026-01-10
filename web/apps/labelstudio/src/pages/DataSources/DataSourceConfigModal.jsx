@@ -1146,15 +1146,43 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave }) => {
   };
 
   return (
-    <div className={rootClass.elem("overlay")}>
-      <div className={rootClass.elem("modal")}>
+    <div 
+      className={rootClass.elem("overlay")}
+      onClick={(e) => {
+        // 点击 overlay 背景时关闭弹窗
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div 
+        className={rootClass.elem("modal")}
+        onClick={(e) => {
+          // 阻止 modal 内部的点击事件冒泡到 overlay
+          e.stopPropagation();
+        }}
+      >
         <div className={rootClass.elem("header")}>
           <Typography variant="h3">
             {isEditMode ? "编辑数据源" : "新建数据源"}
           </Typography>
-          <Button variant="ghost" size="small" onClick={onClose}>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              console.log("Close button clicked, calling onClose");
+              if (onClose && typeof onClose === 'function') {
+                onClose();
+              } else {
+                console.error("onClose is not a function:", onClose);
+              }
+            }}
+            className={rootClass.elem("close-btn")}
+            aria-label="关闭"
+          >
             ×
-          </Button>
+          </button>
         </div>
 
         {/* 步骤导航 */}

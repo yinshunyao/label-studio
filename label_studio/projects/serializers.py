@@ -514,29 +514,89 @@ class TaskConfigSerializer(serializers.Serializer):
     )
     
     # 步骤6: 审核配置
+    # 1. 审核基础规则
     review_mode = serializers.ChoiceField(
-        choices=['single', 'double'],
+        choices=['sequential', 'parallel'],
         required=False,
         allow_blank=True,
-        help_text='审核模式：single=一审模式，double=一审+二审模式'
+        help_text='审核模式：sequential=顺序审核，parallel=并行审核'
     )
-    first_reviewer_id = NullableIntegerField(required=False, allow_null=True, help_text='一审审核员ID')
-    second_reviewer_id = NullableIntegerField(required=False, allow_null=True, help_text='二审审核员ID')
-    annotators = serializers.ListField(
-        child=serializers.IntegerField(),
+    min_reviewers = serializers.IntegerField(
         required=False,
-        allow_empty=True,
         allow_null=True,
-        help_text='标注人员ID列表'
+        min_value=1,
+        help_text='最少审核人数'
     )
-    dispute_judgment_standard = serializers.ChoiceField(
-        choices=['reviewer_only'],
+    require_manager_approval = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text='需要项目负责人最终批准'
+    )
+    auto_assign_reviewers = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text='自动分配审核员'
+    )
+    # 2. 审核完成条件
+    review_completion_condition = serializers.ChoiceField(
+        choices=['at_least_one', 'all_pass', 'sampling'],
         required=False,
         allow_blank=True,
-        help_text='异议判定标准'
+        help_text='审核完成条件：at_least_one=满足最少审核人数且至少1个标注通过即完成，all_pass=所有标注均通过审核才完成，sampling=按比例抽检审核'
     )
-    correction_deadline = NullableIntegerField(required=False, allow_null=True, help_text='整改期限（工作日）')
-    correction_limit = NullableIntegerField(required=False, allow_null=True, help_text='整改次数限制')
+    sampling_review_percentage = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        max_value=100,
+        help_text='抽检审核比例（1-100）'
+    )
+    # 3. 拒绝/整改策略
+    reject_action = serializers.ChoiceField(
+        choices=['return_to_annotator', 'remove_from_queue', 'reviewer_choice'],
+        required=False,
+        allow_blank=True,
+        help_text='审核不通过后处理：return_to_annotator=打回原标注人员整改，remove_from_queue=从标注队列删除，reviewer_choice=审核员自主选择'
+    )
+    correction_limit = serializers.ChoiceField(
+        choices=['1', '2', 'unlimited'],
+        required=False,
+        allow_blank=True,
+        help_text='整改次数限制：1=1次，2=2次，unlimited=不限'
+    )
+    require_reject_reason = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text='拒绝时必须填写整改原因'
+    )
+    # 4. 审核任务范围与排序
+    review_manual_only = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text='仅审核手动分配的任务'
+    )
+    review_completed_only = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text='仅审核已完成标注的任务'
+    )
+    review_sort_mode = serializers.ChoiceField(
+        choices=['id_asc', 'random'],
+        required=False,
+        allow_blank=True,
+        help_text='审核任务排序：id_asc=按任务ID升序，random=随机排序'
+    )
+    # 5. 审核辅助参考
+    show_consistency_diff = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text='显示多标注员的一致性差异'
+    )
+    show_standard_ref = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text='显示数据标准参考示例'
+    )
     
     def validate(self, data):
         """验证数据"""
@@ -548,21 +608,15 @@ class TaskConfigSerializer(serializers.Serializer):
             required_fields = {
                 'dataset_id': '数据集',
                 'template_id': '模板',
-                'first_reviewer_id': '一审审核员',
-                'annotators': '标注人员',
                 'annotation_mode': '标注操作模式',
                 'annotation_precision': '标注精度要求',
-                'review_mode': '审核模式',
-                'dispute_judgment_standard': '异议判定标准',
-                'correction_deadline': '整改期限',
-                'correction_limit': '整改次数限制',
             }
             
             for field, field_name in required_fields.items():
                 if field == 'annotators':
                     if not data.get(field) or len(data.get(field, [])) == 0:
                         raise serializers.ValidationError({field: f'请选择{field_name}'})
-                elif field in ['dataset_id', 'first_reviewer_id', 'correction_deadline', 'correction_limit']:
+                elif field in ['dataset_id']:
                     if data.get(field) is None:
                         raise serializers.ValidationError({field: f'请填写{field_name}'})
                 else:
@@ -576,8 +630,9 @@ class TaskConfigSerializer(serializers.Serializer):
             if data.get('confidence_threshold') is None:
                 raise serializers.ValidationError({'confidence_threshold': '开启预标注时必须设置置信度阈值'})
         
-        # 如果是二审模式，必须提供二审审核员
-        if data.get('review_mode') == 'double' and not data.get('second_reviewer_id'):
-            raise serializers.ValidationError({'second_reviewer_id': '二审模式必须选择二审审核员'})
+        # 如果选择按比例抽检审核，必须提供抽检比例
+        if data.get('review_completion_condition') == 'sampling':
+            if data.get('sampling_review_percentage') is None:
+                raise serializers.ValidationError({'sampling_review_percentage': '按比例抽检审核时必须设置抽检比例'})
         
         return data

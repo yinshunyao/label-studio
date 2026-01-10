@@ -122,6 +122,15 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
       },
     },
     {
+      accessorKey: "data_count",
+      header: "数据量",
+      cell: ({ row }) => {
+        const ds = row.original;
+        const count = ds?.data_count ?? 0;
+        return count.toLocaleString('zh-CN');
+      },
+    },
+    {
       accessorKey: "is_enabled",
       header: "启用状态",
       cell: ({ row }) => {

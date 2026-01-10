@@ -515,3 +515,90 @@ def scan_data_source_files(data_source) -> Dict[str, Any]:
             'files': []
         }
 
+
+def scan_data_source_files_async(data_source_id: int):
+    """Async task to scan files from a data source and update database
+    
+    This function is called asynchronously when enabling a data source.
+    It scans all files, stores them in DataSourceFile table, and updates
+    the data source status.
+    
+    Args:
+        data_source_id: ID of the data source to scan
+    """
+    from django.db import transaction
+    from .models import DataSource, DataSourceFile
+    
+    try:
+        # Get data source
+        data_source = DataSource.objects.get(id=data_source_id)
+        
+        # Check if still in scanning status (might have been disabled)
+        if data_source.enable_status != DataSource.EnableStatus.SCANNING:
+            logger.info(f'Data source {data_source_id} is no longer in scanning status, aborting scan')
+            return
+        
+        logger.info(f'Starting async scan for data source: {data_source.name} (ID: {data_source_id})')
+        
+        # Scan files
+        scan_result = scan_data_source_files(data_source)
+        
+        # Check if still in scanning status (might have been disabled during scan)
+        data_source.refresh_from_db()
+        if data_source.enable_status != DataSource.EnableStatus.SCANNING:
+            logger.info(f'Data source {data_source_id} was disabled during scan, aborting')
+            return
+        
+        if not scan_result.get('success'):
+            # Scan failed, set status back to disabled
+            with transaction.atomic():
+                data_source.enable_status = DataSource.EnableStatus.DISABLED
+                data_source.is_enabled = False
+                data_source.save(update_fields=['enable_status', 'is_enabled'])
+            logger.error(f'Scan failed for data source {data_source_id}: {scan_result.get("error")}')
+            return
+        
+        files = scan_result.get('files', [])
+        file_count = len(files)
+        
+        # Update database in transaction
+        with transaction.atomic():
+            # Delete old file records (if any)
+            DataSourceFile.objects.filter(data_source=data_source).delete()
+            
+            # Bulk create file records
+            if files:
+                file_objects = [
+                    DataSourceFile(
+                        data_source=data_source,
+                        file_type=file_info.get('file_type', 'unknown'),
+                        relative_path=file_info.get('relative_path', '')
+                    )
+                    for file_info in files
+                ]
+                # Use bulk_create with batch_size for better performance
+                DataSourceFile.objects.bulk_create(file_objects, batch_size=1000)
+                logger.info(f'Successfully created {file_count} file records for data source {data_source_id}')
+            
+            # Update data source status and data count
+            data_source.enable_status = DataSource.EnableStatus.ENABLED
+            data_source.is_enabled = True
+            data_source.data_count = file_count
+            data_source.save(update_fields=['enable_status', 'is_enabled', 'data_count'])
+        
+        logger.info(f'Async scan completed for data source {data_source_id}: {file_count} files found')
+        
+    except DataSource.DoesNotExist:
+        logger.error(f'Data source {data_source_id} not found')
+    except Exception as e:
+        logger.error(f'Failed to scan data source {data_source_id}: {e}', exc_info=True)
+        # Try to set status back to disabled on error
+        try:
+            data_source = DataSource.objects.get(id=data_source_id)
+            with transaction.atomic():
+                data_source.enable_status = DataSource.EnableStatus.DISABLED
+                data_source.is_enabled = False
+                data_source.save(update_fields=['enable_status', 'is_enabled'])
+        except Exception:
+            pass
+
