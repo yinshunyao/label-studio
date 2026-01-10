@@ -12,6 +12,8 @@ import {
   IconDoor,
   IconGithub,
   IconSlack,
+  IconChevronLeft,
+  IconChevronRight,
 } from "@humansignal/icons";
 import { LSLogo } from "../../assets/images";
 import { Button, Userpic, ThemeToggle, DropdownTrigger } from "@humansignal/ui";
@@ -98,9 +100,8 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   const location = useFixedLocation();
 
   const config = useConfig();
-  // 菜单始终展开，不能被隐藏
-  const [sidebarOpened] = useState(true);
-  const [sidebarPinned] = useState(true);
+  // 恢复侧边栏展开/收起功能
+  const [sidebarOpened, setSidebarOpened] = useState(defaultOpened !== false);
   const [PageContext, setPageContext] = useState({
     Component: null,
     props: {},
@@ -121,9 +122,14 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   const contextItem = menubarClass.elem("context-item");
   const showNewsletterDot = !isDefined(user?.allow_newsletters);
 
-  // 菜单始终展开，不需要这些功能
-  // const sidebarPin = useCallback(...);
-  // const sidebarToggle = useCallback(...);
+  // 侧边栏展开/收起切换
+  const sidebarToggle = useCallback(() => {
+    const newOpened = !sidebarOpened;
+    setSidebarOpened(newOpened);
+    if (onSidebarToggle) {
+      onSidebarToggle(newOpened);
+    }
+  }, [sidebarOpened, onSidebarToggle]);
 
   const providerValue = useMemo(
     () => ({
@@ -302,36 +308,60 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
         </div>
       </div>
 
-      {/* 菜单始终展开，不显示展开/收缩按钮 */}
-      <div className={sidebarClass.toClassName()}>
-        <Menu>
-          {MENU_CONFIG.map((group, groupIndex) => (
-            <Menu.GroupItem
-              key={groupIndex}
-              title={group.title}
-              icon={group.icon}
-              expanded={expandedGroups.has(groupIndex)}
-              onToggle={(newExpanded) => {
-                toggleGroup(groupIndex);
-              }}
-            >
-              {group.children.map((item, itemIndex) => (
-                <Menu.Item
-                  key={itemIndex}
-                  to={item.path}
-                  exact={item.path === "/tasks-center"}
+      {/* 左侧菜单侧边栏，支持展开/收起 */}
+      <div className={sidebarClass.mod({ opened: sidebarOpened, closed: !sidebarOpened }).toClassName()}>
+        <div className={sidebarClass.elem("header").toClassName()}>
+          <Button
+            look="string"
+            onClick={sidebarToggle}
+            tooltip={sidebarOpened ? "收起菜单" : "展开菜单"}
+            aria-label={sidebarOpened ? "收起菜单" : "展开菜单"}
+            className={sidebarClass.elem("toggle-button").toClassName()}
+          >
+            {sidebarOpened ? (
+              <IconChevronLeft width={20} height={20} />
+            ) : (
+              <IconChevronRight width={20} height={20} />
+            )}
+          </Button>
+        </div>
+        <div className={sidebarClass.elem("menu").toClassName()}>
+          {sidebarOpened && (
+            <Menu>
+              {MENU_CONFIG.map((group, groupIndex) => (
+                <Menu.GroupItem
+                  key={groupIndex}
+                  title={group.title}
+                  icon={group.icon}
+                  expanded={expandedGroups.has(groupIndex)}
+                  onToggle={(newExpanded) => {
+                    toggleGroup(groupIndex);
+                  }}
                 >
-                  {item.title}
-                </Menu.Item>
+                  {group.children.map((item, itemIndex) => (
+                    <Menu.Item
+                      key={itemIndex}
+                      to={item.path}
+                      exact={item.path === "/tasks-center"}
+                    >
+                      {item.title}
+                    </Menu.Item>
+                  ))}
+                </Menu.GroupItem>
               ))}
-            </Menu.GroupItem>
-          ))}
-        </Menu>
+            </Menu>
+          )}
+        </div>
       </div>
 
       <VersionProvider>
         <MenubarContext.Provider value={providerValue}>
-          <div className={contentClass.elem("content").mod({ withSidebar: true }).toClassName()}>
+          <div 
+            className={contentClass.elem("content").mod({ withSidebar: true, sidebarOpened: sidebarOpened }).toClassName()}
+            style={{
+              "--sidebar-width": sidebarOpened ? "var(--menu-sidebar-width)" : "var(--menu-sidebar-collapsed-width)",
+            }}
+          >
             {/* 面包屑导航 */}
             <div style={{ 
               padding: "16px 24px", 

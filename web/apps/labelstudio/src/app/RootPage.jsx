@@ -17,8 +17,8 @@ export const RootPage = ({ content }) => {
       enabled={true}
       defaultOpened={opened}
       defaultPinned={pinned}
-      onSidebarToggle={(visible) => localStorage.setItem("sidebar-opened", visible)}
-      onSidebarPin={(pinned) => localStorage.setItem("sidebar-pinned", pinned)}
+      onSidebarToggle={(visible) => localStorage.setItem("sidebar-opened", String(visible))}
+      onSidebarPin={(pinned) => localStorage.setItem("sidebar-pinned", String(pinned))}
     >
       <ProjectRoutes content={content} />
     </Menubar>

@@ -27,7 +27,7 @@
     box-sizing: border-box;
     
     &_withSidebar {
-      margin-left: var(--menu-sidebar-width);
+      margin-left: var(--sidebar-width, var(--menu-sidebar-width));
     }
   }
 }
