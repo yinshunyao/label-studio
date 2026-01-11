@@ -54,18 +54,24 @@ class AnnotationStateChoices(models.TextChoices):
 @register_state_choices('project')
 class ProjectStateChoices(models.TextChoices):
     """
-    Core project states for basic Label Studio workflow.
-    Simplified states covering the essential project lifecycle:
+    Core project states for Label Studio workflow.
+    Extended states covering the complete project lifecycle:
     - Setup and configuration
-    - Active work
+    - Active work (annotation, correction, quality check, review)
     - Completion
     """
 
     # Setup States
-    CREATED = 'CREATED', _('Created')
+    CREATED = 'CREATED', _('Created')  # 草稿
 
     # Work States
-    IN_PROGRESS = 'IN_PROGRESS', _('In Progress')
+    IN_PROGRESS = 'IN_PROGRESS', _('In Progress')  # 标注中
+    ANNOTATING = 'ANNOTATING', _('Annotating')  # 标注中（别名）
+    CORRECTION = 'CORRECTION', _('Correction')  # 整改中
+    QUALITY_CHECKING = 'QUALITY_CHECKING', _('Quality Checking')  # 质检中
+    RECHECK = 'RECHECK', _('Recheck')  # 复检中
+    REVIEWING = 'REVIEWING', _('Reviewing')  # 审核中
+    RECHECKING = 'RECHECKING', _('Rechecking')  # 复核中
 
     # Terminal State
-    COMPLETED = 'COMPLETED', _('Completed')
+    COMPLETED = 'COMPLETED', _('Completed')  # 已完成

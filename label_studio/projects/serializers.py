@@ -463,6 +463,14 @@ class TaskConfigSerializer(serializers.Serializer):
     
     # 步骤2: 数据集选择
     dataset_id = NullableIntegerField(required=False, allow_null=True, help_text='数据集ID')
+    # 兼容旧字段
+    data_source_id = NullableIntegerField(required=False, allow_null=True, help_text='数据源ID（已废弃，请使用dataset_id）', write_only=True)
+    task_members = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        allow_empty=True,
+        help_text='任务成员列表，格式：[{"user_id": 1, "username": "user1", "first_name": "名", "last_name": "姓", "role": "标注员"}]'
+    )
     
     # 步骤3: 模板选择
     template_category = serializers.CharField(required=False, allow_blank=True, allow_null=True, help_text='模板分类')
@@ -478,19 +486,13 @@ class TaskConfigSerializer(serializers.Serializer):
         max_value=100,
         help_text='置信度阈值（0-100）'
     )
-    annotation_mode = serializers.ChoiceField(
-        choices=['single', 'multiple'],
-        required=False,
-        allow_blank=True,
-        help_text='标注操作模式：single=单标签标注，multiple=多标签标注'
-    )
-    annotation_precision = serializers.ChoiceField(
-        choices=['high', 'medium', 'low'],
-        required=False,
-        allow_blank=True,
-        help_text='标注精度要求：high=高精度（像素级），medium=中精度（字符级），low=低精度（字符级）'
-    )
     label_system_id = NullableIntegerField(required=False, allow_null=True, help_text='标签体系ID')
+    labels = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        allow_empty=True,
+        help_text='标签列表，格式：[{"value": "标签名", "background": "#颜色代码", ...}]'
+    )
     
     # 步骤5: 质检配置
     quality_check_items = serializers.ListField(
@@ -608,9 +610,12 @@ class TaskConfigSerializer(serializers.Serializer):
             required_fields = {
                 'dataset_id': '数据集',
                 'template_id': '模板',
-                'annotation_mode': '标注操作模式',
-                'annotation_precision': '标注精度要求',
             }
+            
+            # 兼容旧字段data_source_id
+            if 'dataset_id' not in data or data.get('dataset_id') is None:
+                if 'data_source_id' in data and data.get('data_source_id') is not None:
+                    data['dataset_id'] = data['data_source_id']
             
             for field, field_name in required_fields.items():
                 if field == 'annotators':

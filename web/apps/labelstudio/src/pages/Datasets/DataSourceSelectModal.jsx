@@ -4,6 +4,7 @@ import { cn } from "../../utils/bem";
 import { Input } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
 import { useAbortController } from "@humansignal/core";
+import { DataSourcePreviewSelect } from "./DataSourcePreviewSelect";
 import "./DataSourceSelectModal.scss";
 
 const rootClass = cn("data-source-select-modal");
@@ -14,9 +15,11 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
   const [dataSources, setDataSources] = useState([]);
   const [networkState, setNetworkState] = useState("loading");
   const [selectedDataSource, setSelectedDataSource] = useState(null);
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [groupFilter, setGroupFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all"); // 状态筛选
+  const [groupFilter, setGroupFilter] = useState("all"); // 关联分组筛选
   const [searchValue, setSearchValue] = useState("");
+  const [showPreview, setShowPreview] = useState(false); // 是否显示预览选择
+  const [previewDataSource, setPreviewDataSource] = useState(null); // 预览的数据源
 
   // 获取数据源地址（从连接配置中提取）
   const getDataSourceUrl = (dataSource) => {
@@ -42,6 +45,53 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
     }
     
     return "";
+  };
+
+  // 获取存储类型显示文本
+  const getStorageTypeDisplay = (storageType) => {
+    const storageTypeMap = {
+      local: "服务器文件存储",
+      minio: "MinIO对象存储",
+      s3: "AWS S3",
+      oss: "阿里云 OSS",
+      cos: "腾讯云 COS",
+      sftp: "SFTP",
+      ftp: "FTP",
+      webdav: "WebDAV",
+      mysql: "MySQL",
+      postgresql: "PostgreSQL",
+      client: "客户端上传",
+    };
+    return storageTypeMap[storageType] || storageType || "-";
+  };
+
+  // 格式化数据量
+  const formatDataCount = (count) => {
+    if (!count && count !== 0) return "-";
+    return count.toLocaleString('zh-CN');
+  };
+
+  // 获取数据类型显示文本
+  const getCategoryDisplay = (category) => {
+    const categoryMap = {
+      image: "图片",
+      text: "文本",
+      audio: "音频",
+      video: "视频",
+      table: "表格",
+      point_cloud: "点云",
+    };
+    return categoryMap[category] || category || "-";
+  };
+
+  // 获取连接状态显示文本
+  const getConnectionStatusText = (status) => {
+    const statusMap = {
+      not_tested: "未测试",
+      success: "已连接",
+      failed: "未连接",
+    };
+    return statusMap[status] || status || "未测试";
   };
 
   // 获取数据源列表
@@ -106,6 +156,15 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
       },
     },
     {
+      accessorKey: "data_count",
+      header: "数据量",
+      cell: ({ row }) => {
+        const ds = row.original;
+        if (!ds) return "-";
+        return formatDataCount(ds.data_count);
+      },
+    },
+    {
       accessorKey: "group",
       header: "分组",
       cell: ({ row }) => {
@@ -118,16 +177,8 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
       header: "存储类型",
       cell: ({ row }) => {
         const ds = row.original;
-        return ds?.storage_type_display || ds?.storage_type || "-";
-      },
-    },
-    {
-      accessorKey: "data_count",
-      header: "数据量",
-      cell: ({ row }) => {
-        const ds = row.original;
-        const count = ds?.data_count ?? 0;
-        return count.toLocaleString('zh-CN');
+        if (!ds) return "-";
+        return ds?.storage_type_display || getStorageTypeDisplay(ds.storage_type);
       },
     },
     {
@@ -135,28 +186,72 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
       header: "启用状态",
       cell: ({ row }) => {
         const ds = row.original;
+        if (!ds) return "-";
         return ds?.is_enabled ? "已启用" : "未启用";
       },
     },
   ];
 
-  // 处理行点击选择
+  // 处理行点击选择 - 切换到预览模式
   const handleRowClick = (row) => {
-    setSelectedDataSource(row.original);
-  };
-
-  // 处理确定
-  const handleConfirm = () => {
-    if (selectedDataSource) {
-      onSelect(selectedDataSource);
+    const dataSource = row.original;
+    if (dataSource && dataSource.storage_type === "local") {
+      // 如果是本地存储，进入预览选择模式
+      setPreviewDataSource(dataSource);
+      setShowPreview(true);
+    } else {
+      // 其他存储类型，直接选择数据源
+      setSelectedDataSource(dataSource);
     }
   };
+
+  // 处理预览选择确认
+  const handlePreviewConfirm = (selectedItems) => {
+    if (previewDataSource) {
+      // 将选中的数据条目和数据源一起返回
+      onSelect({
+        dataSource: previewDataSource,
+        selectedItems: selectedItems,
+      });
+    }
+  };
+
+  // 处理预览选择取消/关闭
+  const handlePreviewClose = () => {
+    setShowPreview(false);
+    setPreviewDataSource(null);
+  };
+
+  // 处理确定（非预览模式）
+  const handleConfirm = () => {
+    if (selectedDataSource) {
+      onSelect({
+        dataSource: selectedDataSource,
+        selectedItems: [],
+      });
+    }
+  };
+
+  // 如果显示预览选择，渲染预览组件
+  if (showPreview && previewDataSource) {
+    return (
+      <div className={rootClass.elem("overlay")}>
+        <div className={rootClass.elem("modal")} style={{ width: "90vw", maxWidth: "1200px" }}>
+          <DataSourcePreviewSelect
+            dataSource={previewDataSource}
+            onClose={handlePreviewClose}
+            onConfirm={handlePreviewConfirm}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={rootClass.elem("overlay")}>
       <div className={rootClass.elem("modal")}>
         <div className={rootClass.elem("header")}>
-          <Typography variant="h3">数据源列表</Typography>
+          <Typography variant="h3">数据源查询</Typography>
           <Button variant="ghost" size="small" onClick={onClose}>
             ×
           </Button>
@@ -184,7 +279,8 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
                   onChange={setGroupFilter}
                   options={[
                     { value: "all", label: "全部分组" },
-                    { value: "safety", label: "施工安全类" },
+                    { value: "bim", label: "BIM类数据集" },
+                    { value: "construction_safety", label: "施工安全类" },
                     { value: "general", label: "通用类" },
                   ]}
                 />
@@ -210,18 +306,8 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
             <DataTable
               data={dataSources}
               columns={columns}
-              selectable={true}
-              rowSelection={selectedDataSource ? { [selectedDataSource.id]: true } : {}}
-              onRowSelectionChange={(updater) => {
-                const newSelection = typeof updater === "function" ? updater({}) : updater;
-                const selectedId = Object.keys(newSelection).find(key => newSelection[key]);
-                if (selectedId) {
-                  const selected = dataSources.find(ds => ds.id === parseInt(selectedId));
-                  if (selected) {
-                    setSelectedDataSource(selected);
-                  }
-                }
-              }}
+              selectable={false}
+              onRowClick={handleRowClick}
               isLoading={networkState === "loading"}
               emptyState={{
                 title: "暂无数据源",

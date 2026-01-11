@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StaticContent } from "../../app/StaticContent/StaticContent";
 import {
   IconBook,
@@ -107,12 +107,9 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     props: {},
   });
 
-  // 获取菜单配置，并在组件内部创建图标
+  // 获取菜单配置
   const MENU_CONFIG = useMemo(() => {
-    return getMenuConfig().map((group) => ({
-      ...group,
-      icon: group.icon ? <group.icon /> : null,
-    }));
+    return getMenuConfig();
   }, []);
 
   const menubarClass = cn("menu-header");
@@ -220,13 +217,17 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     return "";
   }, [location.pathname, MENU_CONFIG]);
 
-  // 获取当前菜单项名称
-  const getCurrentMenuItemTitle = useCallback(() => {
+  // 获取当前菜单项信息（包括标题和图标）
+  const getCurrentMenuItemInfo = useCallback(() => {
     const path = location.pathname;
     for (const group of MENU_CONFIG) {
       for (const item of group.children) {
         if (path.startsWith(item.path)) {
-          return item.title;
+          return {
+            title: item.title,
+            icon: group.icon,
+            parent: group.title,
+          };
         }
       }
     }
@@ -235,15 +236,15 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
 
   // 根据当前菜单项更新页面标题
   useEffect(() => {
-    const menuItemTitle = getCurrentMenuItemTitle();
-    if (menuItemTitle) {
+    const menuItemInfo = getCurrentMenuItemInfo();
+    if (menuItemInfo) {
       // 格式：菜单名称|高质量数据集建设系统
-      setPageTitle(menuItemTitle, true);
+      setPageTitle(menuItemInfo.title, true);
     } else {
       // 如果没有匹配的菜单项，使用默认标题
       setPageTitle("高质量数据集建设系统", false);
     }
-  }, [location.pathname, getCurrentMenuItemTitle]);
+  }, [location.pathname, getCurrentMenuItemInfo]);
 
   return (
     <div className={contentClass}>
@@ -332,7 +333,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
                 <Menu.GroupItem
                   key={groupIndex}
                   title={group.title}
-                  icon={group.icon}
+                  icon={group.icon ? <group.icon /> : undefined}
                   expanded={expandedGroups.has(groupIndex)}
                   onToggle={(newExpanded) => {
                     toggleGroup(groupIndex);
@@ -343,6 +344,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
                       key={itemIndex}
                       to={item.path}
                       exact={item.path === "/tasks-center"}
+                      icon={group.icon ? <group.icon /> : undefined}
                     >
                       {item.title}
                     </Menu.Item>
@@ -362,20 +364,6 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
               "--sidebar-width": sidebarOpened ? "var(--menu-sidebar-width)" : "var(--menu-sidebar-collapsed-width)",
             }}
           >
-            {/* 面包屑导航 */}
-            <div style={{ 
-              padding: "16px 24px", 
-              borderBottom: "1px solid var(--color-neutral-border)", 
-              background: "var(--color-neutral-background)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              position: "relative" /* 为绝对定位的按钮提供定位上下文 */
-            }}>
-              <span style={{ fontSize: "14px", color: "var(--color-neutral-content)", fontWeight: 500 }}>
-                {getBreadcrumbPath()}
-              </span>
-            </div>
             {children}
           </div>
         </MenubarContext.Provider>

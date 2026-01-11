@@ -39,6 +39,9 @@ class Dataset(models.Model):
     # Data Statistics
     data_count = models.IntegerField(_('数据量'), default=0, help_text='数据集包含的数据条数')
     
+    # Selected Data Items
+    selected_data_items = models.JSONField(_('选中的数据条目'), default=list, blank=True, help_text='从数据源中选择的数据条目（相对路径等信息）')
+    
     # Metadata
     created_at = models.DateTimeField(_('创建时间'), auto_now_add=True, help_text='创建时间')
     updated_at = models.DateTimeField(_('更新时间'), auto_now=True, help_text='更新时间')

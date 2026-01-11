@@ -2,13 +2,50 @@ import { useState, useEffect, useMemo } from "react";
 import { useHistory } from "react-router";
 import { useFixedLocation } from "../../providers/RoutesProvider";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
-import { IconBell, IconHelp, IconPersonInCircle, IconDoor, IconSearch } from "@humansignal/icons";
+import { IconBell, IconHelp, IconPersonInCircle, IconDoor, IconSearch, IconTerminal, IconFolder, IconPeople } from "@humansignal/icons";
 import { DropdownTrigger } from "@humansignal/ui";
 import { Menu } from "../Menu/Menu";
 import { pages } from "@humansignal/app-common";
 import { absoluteURL } from "../../utils/helpers";
 import { getUserMenuPermissions } from "../../utils/rolePermissions";
 import "./Titlebar.scss";
+
+// 菜单配置 - 与 Menubar 保持一致的两级菜单结构
+const getMenuConfig = () => [
+  {
+    title: "任务管理",
+    icon: IconTerminal,
+    children: [
+      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" },
+    ],
+  },
+  {
+    title: "数据资产",
+    icon: IconFolder,
+    children: [
+      { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage" },
+      { title: "数据标准管理", path: "/data-standards", page: "DataStandardsPage" },
+      { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },
+    ],
+  },
+  {
+    title: "高质量数据集",
+    icon: IconFolder,
+    children: [
+      { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
+      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
+    ],
+  },
+  {
+    title: "系统设置",
+    icon: IconPeople,
+    children: [
+      { title: "角色管理", path: "/roles", page: "RoleManagementPage" },
+      { title: "用户管理", path: "/user-management", page: "UserManagementPage" },
+      { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage" },
+    ],
+  },
+];
 
 // Logo图标组件
 const BrandMark = () => (
@@ -50,7 +87,7 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
   const { user, isLoading } = useAuth();
   const history = useHistory();
   const location = useFixedLocation();
-  const [currentFlowState, setCurrentFlowState] = useState(currentFlow || "tasks");
+  const [currentFlowState, setCurrentFlowState] = useState(null);
   const [searchValue, setSearchValue] = useState("");
 
   // 调试信息
@@ -72,54 +109,58 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
     menuPermissions = { tasksCenter: true };
   }
 
-  // 根据用户角色构建导航菜单项
-  const flowItems = useMemo(() => {
-    const items = [];
-    
-    if (menuPermissions.tasksCenter) {
-      items.push({ value: "tasks", label: "任务中心", path: "/tasks-center" });
-    }
-    // 数据资产页面暂时未实现，先注释
-    // if (menuPermissions.dataAssets) {
-    //   items.push({ value: "data", label: "数据资产", path: "/data-sources" });
-    // }
-    // 高质量数据集页面暂时未实现，先注释
-    // if (menuPermissions.hqDataset) {
-    //   items.push({ value: "hq_dataset", label: "高质量数据集", path: "/hq-dataset" });
-    // }
-    // 审核发布页面暂时未实现，先注释
-    // if (menuPermissions.reviewPublish) {
-    //   items.push({ value: "review", label: "审核发布", path: "/review" });
-    // }
-    // 资源库页面暂时未实现，先注释
-    // if (menuPermissions.resourceLibrary) {
-    //   items.push({ value: "resource", label: "资源库", path: "/resource-library" });
-    // }
-    if (menuPermissions.systemSettings) {
-      items.push({ value: "settings", label: "系统设置", path: "/roles" });
-    }
-    
-    return items;
-  }, [menuPermissions.tasksCenter, menuPermissions.systemSettings]);
+  // 获取菜单配置
+  const MENU_CONFIG = useMemo(() => {
+    return getMenuConfig();
+  }, []);
 
-  // 根据当前路径确定激活的导航项
-  useEffect(() => {
-    if (!location || !location.pathname) return;
+  // 根据当前路径找到对应的菜单项，只显示当前页面对应的"一级菜单 > 二级菜单"
+  const currentMenuItem = useMemo(() => {
+    if (!location || !location.pathname) return null;
     
     const path = location.pathname;
-    const activeItem = flowItems.find(item => path.startsWith(item.path));
-    if (activeItem) {
-      setCurrentFlowState(activeItem.value);
-      onFlowChange?.(activeItem.value);
+    const permissionMap = {
+      "任务管理": menuPermissions.tasksCenter,
+      "数据资产": menuPermissions.dataAssets,
+      "高质量数据集": menuPermissions.hqDataset,
+      "系统设置": menuPermissions.systemSettings,
+    };
+
+    // 遍历菜单配置，找到匹配当前路径的菜单项
+    for (const group of MENU_CONFIG) {
+      if (!permissionMap[group.title]) continue;
+      
+      for (const child of group.children) {
+        // 精确匹配或前缀匹配（确保匹配完整路径段）
+        if (path === child.path || (path.startsWith(child.path) && (path[child.path.length] === undefined || path[child.path.length] === '/'))) {
+          return {
+            value: `${group.title}-${child.title}`,
+            label: `${group.title} > ${child.title}`,
+            path: child.path,
+            parentTitle: group.title,
+            childTitle: child.title,
+          };
+        }
+      }
     }
-  }, [location?.pathname, flowItems, onFlowChange]);
+    
+    return null;
+  }, [location?.pathname, menuPermissions.tasksCenter, menuPermissions.dataAssets, menuPermissions.hqDataset, menuPermissions.systemSettings, MENU_CONFIG]);
+
+  // 根据当前菜单项更新状态
+  useEffect(() => {
+    if (currentMenuItem) {
+      setCurrentFlowState(currentMenuItem.value);
+      onFlowChange?.(currentMenuItem.value);
+    } else {
+      setCurrentFlowState(null);
+    }
+  }, [currentMenuItem, onFlowChange]);
 
   const handleFlowChange = (flowValue) => {
-    const item = flowItems.find(i => i.value === flowValue);
-    if (item) {
-      setCurrentFlowState(flowValue);
-      onFlowChange?.(flowValue);
-      history.push(item.path);
+    if (currentMenuItem && currentMenuItem.value === flowValue) {
+      // 如果点击的是当前项，导航到对应的路径
+      history.push(currentMenuItem.path);
     }
   };
 
@@ -158,6 +199,7 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
       qc: "质检员",
       reviewer: "审核员",
       external: "外部用户",
+      other: "外部用户",
     };
     return roleMap[userRoleCode] || "用户";
   };
@@ -188,9 +230,9 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
         </div>
       </div>
 
-      {flowItems.length > 0 && (
+      {currentMenuItem && (
         <SegmentedControl
-          items={flowItems}
+          items={[currentMenuItem]}
           activeValue={currentFlowState}
           onChange={handleFlowChange}
         />

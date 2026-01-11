@@ -650,6 +650,20 @@ export const DataSourcesPage = () => {
     console.log("[DataSources] dataSources.length:", dataSources?.length);
   }
 
+  // 如果打开了配置向导，显示配置向导而不是数据源列表
+  if (showConfigModal) {
+    return (
+      <div className={rootClass.toClassName()}>
+        <DataSourceConfigModal
+          dataSource={editingDataSource}
+          onClose={handleCloseConfigModal}
+          onSave={handleSaveDataSource}
+          open={showConfigModal}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={rootClass.toClassName()} style={{ display: 'block', width: '100%', visibility: 'visible', opacity: 1 }}>
       {/* 搜索操作栏 - 始终显示 */}
@@ -693,7 +707,12 @@ export const DataSourcesPage = () => {
             />
           </div>
           
-          <Button onClick={handleSearch} size="small">
+          <Button 
+            onClick={handleSearch} 
+            variant="primary"
+            look="outlined"
+            size="small"
+          >
             搜索
           </Button>
           
@@ -788,15 +807,6 @@ export const DataSourcesPage = () => {
           />
         )}
       </div>
-
-      {/* 数据源配置弹窗 */}
-      {showConfigModal && (
-        <DataSourceConfigModal
-          dataSource={editingDataSource}
-          onClose={handleCloseConfigModal}
-          onSave={handleSaveDataSource}
-        />
-      )}
     </div>
   );
 };

@@ -99,8 +99,10 @@ export const ApiProvider = forwardRef<ApiContextType, PropsWithChildren<Record<s
 
       // Show toast for 4xx without validation errors
       if (IMPROVE_GLOBAL_ERROR_MESSAGES && is4xx && !containsValidationErrors) {
+        // 如果后端返回了error字段，只显示error内容，不显示title和状态码
+        const errorMessage = result.response?.error || errorDetails.message;
         toast?.show({
-          message: `${errorDetails.title}: ${errorDetails.message}`,
+          message: errorMessage,
           type: ToastType.error,
           duration: API_ERROR_TOAST_DURATION,
         });

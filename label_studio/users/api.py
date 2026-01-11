@@ -3,6 +3,7 @@
 import logging
 
 from core.permissions import ViewClassPermission, all_permissions
+from django.db.models import Q
 from django.utils.decorators import method_decorator
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
@@ -219,7 +220,7 @@ class UserAPI(viewsets.ModelViewSet):
             # 任务中心场景：使用当前用户的组织
             organization = request.user.active_organization
             if organization:
-                queryset = User.objects.filter(active_organization=organization)
+                queryset = User.objects.filter(active_organization=organization).select_related('role')
             else:
                 queryset = User.objects.none()
         else:
@@ -313,6 +314,46 @@ class UserAPI(viewsets.ModelViewSet):
             request.user.avatar = None
             request.user.save()
             return Response(status=204)
+
+    @extend_schema(
+        tags=['Users'],
+        summary='Reset user password',
+        description='Reset a user password to ls123456. Only administrators can perform this action.',
+        parameters=[
+            OpenApiParameter(name='id', type=OpenApiTypes.INT, location='path', description='User ID'),
+        ],
+        request=None,
+        responses={
+            200: OpenApiResponse(
+                description='Password reset successfully',
+                response={
+                    'type': 'object',
+                    'properties': {'detail': {'type': 'string'}},
+                },
+            )
+        },
+        extensions={
+            'x-fern-audiences': ['internal'],
+        },
+    )
+    @action(detail=True, methods=['post'], permission_required=all_permissions.organizations_change, url_path='reset-password')
+    def reset_password(self, request, pk=None):
+        """重置用户密码为ls123456"""
+        # 检查管理员权限
+        if not self.check_admin_permission(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('您没有权限重置用户密码')
+        
+        # 获取要重置密码的用户
+        user = self.get_object()
+        
+        # 重置密码为ls123456
+        default_password = 'ls123456'
+        user.set_password(default_password)
+        user.save()
+        
+        logger.info(f'Password reset for user {user.id} by admin {request.user.id}')
+        return Response({'detail': '密码已重置为ls123456'}, status=200)
 
     def get_serializer_class(self):
         if self.request.method in {'PUT', 'PATCH'}:

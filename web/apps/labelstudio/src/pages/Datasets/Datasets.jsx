@@ -286,10 +286,10 @@ export const DatasetsPage = () => {
         const dataset = row.original;
         if (!dataset) return null;
         
-        // 优先使用数据源的数据量，如果没有数据源则使用数据集自己的数据量
-        const dataCount = dataset.data_source_data_count !== undefined && dataset.data_source_data_count !== null
-          ? dataset.data_source_data_count
-          : dataset.data_count;
+        // 使用数据集的数据量（根据选择的数据条目数量决定）
+        const dataCount = dataset.data_count !== undefined && dataset.data_count !== null
+          ? dataset.data_count
+          : 0;
         
         return (
           <div className={rootClass.elem("name-cell")}>

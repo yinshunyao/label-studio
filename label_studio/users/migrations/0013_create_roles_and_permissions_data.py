@@ -94,10 +94,10 @@ def create_permissions_and_roles(apps, schema_editor):
             ],
         },
         {
-            'name': '其他',
+            'name': '外部用户',
             'code': 'other',
             'role_type': 'system',
-            'description': '其他角色',
+            'description': '外部用户',
             'permissions': [],
         },
         {

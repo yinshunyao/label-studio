@@ -11,9 +11,12 @@ const routeToMenuPath = {
   "/tasks-center": { parent: "任务管理", current: "任务中心" },
   "/roles": { parent: "系统设置", current: "角色管理" },
   "/user-management": { parent: "系统设置", current: "用户管理" },
+  "/quality-benchmark": { parent: "系统设置", current: "质量基准库" },
   "/data-sources": { parent: "数据资产", current: "数据源管理" },
   "/data-standards": { parent: "数据资产", current: "数据标准管理" },
   "/datasets": { parent: "数据资产", current: "数据集管理" },
+  "/hq-dataset": { parent: "高质量数据集", current: "数据集库" },
+  "/data-usage-requests": { parent: "高质量数据集", current: "数据使用申请管理" },
 };
 
 export const PagePath = () => {

@@ -95,7 +95,7 @@ const STORAGE_TYPES = [
   },
 ];
 
-export const DataSourceConfigModal = ({ dataSource, onClose, onSave }) => {
+export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true }) => {
   const api = React.useContext(ApiContext);
   const isEditMode = !!dataSource;
   const [currentStep, setCurrentStep] = useState(1);
@@ -520,36 +520,34 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave }) => {
     return acc;
   }, {});
 
-  // 渲染步骤导航
+  // 渲染步骤导航（右侧纵向）
   const renderStepNavigation = () => {
     return (
-      <div className={rootClass.elem("steps-nav")}>
+      <div className={rootClass.elem("steps").mod({ vertical: true }).toClassName()}>
         {STEPS.map((step, index) => {
           const isActive = currentStep === step.id;
           const isCompleted = currentStep > step.id;
-          const isClickable = isCompleted || isEditMode;
           
           return (
-            <React.Fragment key={step.id}>
-              <div
-                className={rootClass.elem("step-item").mod({ active: isActive, completed: isCompleted }).toClassName()}
-                onClick={() => isClickable && setCurrentStep(step.id)}
-                style={{ cursor: isClickable ? "pointer" : "default" }}
-              >
-                <div className={rootClass.elem("step-icon")}>
-                  {isCompleted ? "✓" : step.icon}
+            <div
+              key={step.id}
+              className={rootClass.elem("step").mod({ active: isActive, completed: isCompleted, clickable: true }).toClassName()}
+              onClick={() => {
+                // 允许点击任意步骤进行跳转
+                setCurrentStep(step.id);
+              }}
+              style={{ cursor: 'pointer' }}
+            >
+              <div className={rootClass.elem("step-content-wrapper")}>
+                <div className={rootClass.elem("step-number")}>
+                  {step.id}
                 </div>
-                <div className={rootClass.elem("step-title")}>{step.title}</div>
-                <div className={rootClass.elem("step-number")}>{step.id}/4</div>
+                <div className={rootClass.elem("step-info")}>
+                  <div className={rootClass.elem("step-title")}>{step.title}</div>
+                  <div className={rootClass.elem("step-index")}>{step.id}/4</div>
+                </div>
               </div>
-              {index < STEPS.length - 1 && (
-                <div 
-                  className={rootClass.elem("step-connector").mod({ 
-                    active: isCompleted 
-                  }).toClassName()} 
-                />
-              )}
-            </React.Fragment>
+            </div>
           );
         })}
       </div>
@@ -559,13 +557,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave }) => {
   // 渲染步骤1：基本信息
   const renderStep1 = () => {
     return (
-      <div className={rootClass.elem("step-content")}>
-        <div className={rootClass.elem("step-header")}>
-          <Typography variant="h4">步骤1/4：数据源基本信息</Typography>
-          <Typography variant="body2" className={rootClass.elem("step-description")}>
-            完成数据源基础信息录入，明确数据源定位（*为必填项）
-          </Typography>
-        </div>
+      <div className={rootClass.elem("step-form")}>
 
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
@@ -670,13 +662,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave }) => {
   // 渲染步骤2：存储类型选择
   const renderStep2 = () => {
     return (
-      <div className={rootClass.elem("step-content")}>
-        <div className={rootClass.elem("step-header")}>
-          <Typography variant="h4">步骤2/4：存储类型选择</Typography>
-          <Typography variant="body2" className={rootClass.elem("step-description")}>
-            选择数据源所在的存储位置类型（*为必填项）
-          </Typography>
-        </div>
+      <div className={rootClass.elem("step-form")}>
 
         <div className={rootClass.elem("storage-types")}>
           {Object.entries(storageTypesByCategory).map(([category, types]) => (
@@ -721,13 +707,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave }) => {
     const config = formData.connection_config || {};
     
     return (
-      <div className={rootClass.elem("step-content")}>
-        <div className={rootClass.elem("step-header")}>
-          <Typography variant="h4">步骤3/4：连接配置</Typography>
-          <Typography variant="body2" className={rootClass.elem("step-description")}>
-            配置所选存储类型的连接凭证与路径，确保平台能访问数据（*为必填项）
-          </Typography>
-        </div>
+      <div className={rootClass.elem("step-form")}>
 
         {formData.storage_type === "local" && (
           <div className={rootClass.elem("connection-form")}>
@@ -1007,13 +987,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave }) => {
   // 渲染步骤4：数据集预览与确认
   const renderStep4 = () => {
     return (
-      <div className={rootClass.elem("step-content")}>
-        <div className={rootClass.elem("step-header")}>
-          <Typography variant="h4">步骤4/4：数据集预览与确认</Typography>
-          <Typography variant="body2" className={rootClass.elem("step-description")}>
-            预览可访问的数据文件列表，并最终确认创建（*为必填项）
-          </Typography>
-        </div>
+      <div className={rootClass.elem("step-form")}>
 
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
@@ -1145,85 +1119,84 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave }) => {
     }
   };
 
+  if (!open) {
+    return null;
+  }
+
   return (
-    <div 
-      className={rootClass.elem("overlay")}
-      onClick={(e) => {
-        // 点击 overlay 背景时关闭弹窗
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <div 
-        className={rootClass.elem("modal")}
-        onClick={(e) => {
-          // 阻止 modal 内部的点击事件冒泡到 overlay
-          e.stopPropagation();
-        }}
-      >
-        <div className={rootClass.elem("header")}>
-          <Typography variant="h3">
-            {isEditMode ? "编辑数据源" : "新建数据源"}
-          </Typography>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              console.log("Close button clicked, calling onClose");
-              if (onClose && typeof onClose === 'function') {
-                onClose();
-              } else {
-                console.error("onClose is not a function:", onClose);
-              }
-            }}
-            className={rootClass.elem("close-btn")}
-            aria-label="关闭"
-          >
-            ×
-          </button>
-        </div>
+    <div className={rootClass.mod({ open, embedded: true }).toClassName()}>
+      <div className={rootClass.elem("container").toClassName()}>
+        <div className={rootClass.elem("main-wrapper").toClassName()}>
+          {/* 左侧主要内容区域 */}
+          <div className={rootClass.elem("main-content").toClassName()}>
+            <div className={rootClass.elem("header").toClassName()}>
+              <div className={rootClass.elem("title").toClassName()}>
+                {isEditMode ? "编辑数据源" : "新建数据源"}
+              </div>
+            </div>
 
-        {/* 步骤导航 */}
-        {renderStepNavigation()}
+            {/* 步骤内容 */}
+            <div className={rootClass.elem("step-content").toClassName()}>
+              <div className={rootClass.elem("step-header").toClassName()}>
+                <Typography variant="h4" className={rootClass.elem("step-header-title")}>
+                  步骤{currentStep}/4：{STEPS[currentStep - 1]?.title || ""}
+                </Typography>
+                <Typography variant="body2" className={rootClass.elem("step-description")}>
+                  {currentStep === 1 && "完成数据源基础信息录入，明确数据源定位（*为必填项）"}
+                  {currentStep === 2 && "选择数据源所在的存储位置类型（*为必填项）"}
+                  {currentStep === 3 && "配置所选存储类型的连接凭证与路径，确保平台能访问数据（*为必填项）"}
+                  {currentStep === 4 && "预览可访问的数据文件列表，并最终确认创建（*为必填项）"}
+                </Typography>
+              </div>
 
-        {/* 步骤内容 */}
-        <div className={rootClass.elem("content")}>
-          {renderCurrentStep()}
-        </div>
+              {renderCurrentStep()}
+            </div>
 
-        {/* 底部按钮 */}
-        <div className={rootClass.elem("footer")}>
-          <div className={rootClass.elem("footer-left")}>
-            <Button 
-              variant="ghost" 
-              onClick={handlePrev} 
-              disabled={saving || currentStep === 1}
-              className={rootClass.elem("prev-btn")}
-            >
-              上一步
-            </Button>
-          </div>
-          <div className={rootClass.elem("footer-center")}>
-            <Button 
-              variant="ghost" 
-              onClick={handleSaveDraft} 
-              disabled={saving}
-            >
-              保存草稿
-            </Button>
-          </div>
-          <div className={rootClass.elem("footer-right")}>
-            {currentStep < 4 ? (
-              <Button variant="primary" onClick={handleNext} disabled={saving}>
-                下一步
+            {/* 底部按钮 */}
+            <div className={rootClass.elem("footer").toClassName()}>
+              <Button 
+                onClick={handlePrev} 
+                disabled={saving || currentStep === 1}
+                look="outlined"
+              >
+                上一步
               </Button>
-            ) : (
-              <Button variant="primary" onClick={handleSave} disabled={saving || !confirmed}>
-                {saving ? "保存中..." : "完成"}
+              <Button 
+                onClick={handleSaveDraft} 
+                disabled={saving}
+                look="outlined"
+                className={rootClass.elem("save-draft-btn")}
+              >
+                保存草稿
               </Button>
-            )}
+              {currentStep < 4 ? (
+                <Button variant="primary" onClick={handleNext} disabled={saving}>
+                  下一步
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={handleSave} disabled={saving || !confirmed}>
+                  {saving ? "保存中..." : "完成"}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* 右侧固定侧边栏 */}
+          <div className={rootClass.elem("sidebar").toClassName()}>
+            {/* 返回数据源列表按钮 */}
+            <div className={rootClass.elem("sidebar-header").toClassName()}>
+              <Button 
+                onClick={onClose} 
+                look="outlined" 
+                size="small" 
+                className={rootClass.elem("back-btn")}
+              >
+                返回数据源列表
+              </Button>
+            </div>
+
+            {/* 纵向步骤指示器 */}
+            {renderStepNavigation()}
           </div>
         </div>
       </div>

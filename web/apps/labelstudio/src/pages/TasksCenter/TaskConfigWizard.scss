@@ -1,59 +1,106 @@
 .task-config-wizard {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 1000;
   display: none;
-  align-items: center;
-  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: calc(100vh - var(--header-height, 60px));
 
   &_open {
     display: flex;
+    flex-direction: column;
   }
 
-  &__overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: rgba(0, 0, 0, 0.5);
-  }
-
-  &__modal {
-    position: relative;
-    background: var(--color-neutral-background);
-    border-radius: 8px;
-    width: 67%;
-    max-width: 1200px;
-    max-height: 90vh;
+  &_embedded {
     display: flex;
     flex-direction: column;
-    z-index: 1001;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
   }
 
-  &__modal-header {
+  &__container {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 20px 24px;
-    border-bottom: 1px solid var(--color-neutral-border);
+    flex-direction: column;
+    width: 100%;
+    min-height: calc(100vh - var(--header-height, 60px));
+    background: var(--color-neutral-background);
+    padding: 24px 40px 24px 40px; // 恢复底部padding
   }
 
-  &__modal-title {
-    font-size: 18px;
+  &__main-wrapper {
+    display: flex;
+    flex-direction: row;
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    gap: 24px;
+  }
+
+  &__main-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    margin-right: 224px; // 为固定侧边栏留出空间（200px + 24px padding）
+    height: calc(100vh - var(--header-height, 60px) - 48px); // 减去上下padding（24px * 2）
+    max-height: calc(100vh - var(--header-height, 60px) - 48px);
+  }
+
+  &__header {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+    padding: 0;
+    border-bottom: none;
+    margin-bottom: 24px;
+    flex-shrink: 0;
+    height: auto;
+    min-height: 32px; // 与 small 按钮高度一致
+  }
+
+  &__title {
+    font-size: 14px;
+    line-height: 32px; // 与按钮高度一致
     font-weight: 500;
     color: var(--color-neutral-content);
+    margin: 0;
+    height: 32px; // 与按钮高度一致
+    display: flex;
+    align-items: center;
+  }
+
+  &__sidebar {
+    width: 200px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center; // 内容纵向居中
+    padding-left: 24px;
+    position: fixed;
+    right: 40px; // 与容器右侧padding对齐（40px）
+    top: calc(var(--header-height, 60px) + 24px); // 与容器顶部padding对齐（24px）
+    height: calc(100vh - var(--header-height, 60px) - 48px); // 与main-content高度一致
+    max-height: calc(100vh - var(--header-height, 60px) - 48px);
+    overflow-y: auto;
+    background: var(--color-neutral-background);
+    z-index: 10;
+  }
+
+  &__sidebar-header {
+    margin-bottom: 24px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+  }
+
+  &__back-btn {
+    width: auto;
+    min-width: auto;
   }
 
   &__content {
     display: flex;
     flex-direction: column;
-    height: 100%;
+    flex: 1;
     overflow: hidden;
+    min-height: 0;
   }
 
   &__steps {
@@ -62,6 +109,18 @@
     padding: 24px 0;
     border-bottom: 1px solid var(--color-neutral-border);
     margin-bottom: 24px;
+
+    &_vertical {
+      flex-direction: column;
+      justify-content: flex-start;
+      align-items: stretch;
+      border-bottom: none;
+      border-left: none;
+      padding: 0 0 24px 0;
+      margin-bottom: 0;
+      gap: 8px;
+      flex: 1;
+    }
   }
 
   &__step {
@@ -79,6 +138,18 @@
       height: 2px;
       background: var(--color-neutral-border);
       z-index: 0;
+    }
+
+    // 纵向布局时的样式
+    .task-config-wizard__steps_vertical & {
+      flex: 0 0 auto;
+      padding: 12px 0;
+      width: 100%;
+
+      // 去除步骤间的连线
+      &:not(:last-child)::after {
+        display: none;
+      }
     }
 
     &_active {
@@ -139,6 +210,14 @@
     gap: 8px;
     position: relative;
     z-index: 1;
+
+    // 纵向布局时，改为左对齐
+    .task-config-wizard__steps_vertical & {
+      flex-direction: row;
+      align-items: center;
+      gap: 12px;
+      justify-content: flex-start;
+    }
   }
 
   &__step-number {
@@ -162,6 +241,12 @@
     flex-direction: column;
     align-items: center;
     gap: 4px;
+
+    // 纵向布局时，改为左对齐
+    .task-config-wizard__steps_vertical & {
+      align-items: flex-start;
+      flex: 1;
+    }
   }
 
   &__step-title {
@@ -170,6 +255,12 @@
     font-weight: 400;
     text-align: center;
     white-space: nowrap;
+
+    // 纵向布局时，改为左对齐
+    .task-config-wizard__steps_vertical & {
+      text-align: left;
+      white-space: normal;
+    }
   }
 
   &__step-index {
@@ -181,8 +272,10 @@
   &__step-content {
     flex: 1;
     overflow-y: auto;
-    padding: 24px;
+    overflow-x: hidden;
+    padding: 0;
     min-height: 0;
+    padding-bottom: 24px;
   }
 
   &__step-header {
@@ -296,6 +389,13 @@
   &__template-selector {
     display: flex;
     gap: 24px;
+  }
+
+  // 新的模板选择器（下拉+弹窗方式）
+  &__template-selector-new {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
   }
 
   &__template-categories {
@@ -448,6 +548,69 @@
     font-size: 14px;
   }
 
+  // 模板表单行（用于模板类型下拉和已选择模板展示）
+  &__template-form-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+
+    label {
+      font-size: 13px;
+      color: var(--color-neutral-content);
+      font-weight: 400;
+    }
+
+    // 针对Select组件的样式 - 限制外层容器宽度
+    // Select组件返回的是Popover，需要针对Popover的根元素
+    > :global(div),
+    > :global([data-slot="popover"]) {
+      width: 30% !important;
+      min-width: 200px;
+      max-width: 300px;
+    }
+  }
+
+  // 模板选择下拉框触发器按钮样式
+  &__template-select-trigger {
+    width: 100% !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    max-height: 40px !important;
+  }
+
+  // 已选择模板容器
+  &__template-selected-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  // 已选择模板标签按钮（白底绿字绿框）
+  &__template-selected-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 16px;
+    background: #ffffff;
+    border: 1px solid #10b981;
+    border-radius: 4px;
+    color: #10b981;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover {
+      background: #f0fdf4;
+      border-color: #059669;
+      color: #059669;
+    }
+
+    &:active {
+      background: #dcfce7;
+    }
+  }
+
   &__template-category {
     &_disabled {
       opacity: 0.5;
@@ -472,9 +635,14 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 16px 24px;
+    padding: 10px 0;
     border-top: 1px solid var(--color-neutral-border);
-    margin-top: 24px;
+    background: var(--color-neutral-background);
+    z-index: 5;
+    flex-shrink: 0;
+    margin-top: auto;
+    height: auto;
+    min-height: auto;
     position: relative;
   }
 
@@ -780,7 +948,7 @@
     }
   }
 
-  // 弹窗遮罩层
+  // 弹窗遮罩层（用于内部弹窗，如数据集选择、添加成员等）
   &__modal-overlay {
     position: fixed;
     top: 0;
@@ -791,7 +959,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 2000;
+    z-index: 2000; // 确保子弹窗显示在配置向导之上
   }
 
   // 数据集选择弹窗
@@ -816,6 +984,35 @@
     display: flex;
     flex-direction: column;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+  }
+
+  // 模板选择弹窗
+  &__template-modal {
+    background: var(--color-neutral-background);
+    border-radius: 8px;
+    width: 900px;
+    max-width: 90vw;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+  }
+
+  // 弹窗头部
+  &__modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--color-neutral-border);
+    flex-shrink: 0;
+  }
+
+  // 弹窗标题
+  &__modal-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--color-neutral-content);
   }
 
   // 弹窗内容区域
@@ -851,12 +1048,8 @@
     border-radius: 4px;
   }
 
-  // 数据集列表项
+  // 数据集列表项（用于table行，不需要flex布局）
   &__dataset-list-item {
-    display: flex;
-    align-items: center;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--color-neutral-border);
     cursor: pointer;
     transition: background 0.2s;
 
@@ -864,13 +1057,8 @@
       background: var(--color-neutral-background-subtle);
     }
 
-    &:last-child {
-      border-bottom: none;
-    }
-
     &_selected {
       background: var(--color-primary-background-subtle);
-      border-left: 3px solid var(--color-primary-border);
     }
   }
 
@@ -1049,6 +1237,120 @@
     li {
       margin-bottom: 4px;
     }
+  }
+
+  // 标签配置样式
+  &__label-config {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding: 16px;
+    border: 1px solid var(--color-neutral-border);
+    border-radius: 8px;
+    background: var(--color-neutral-background);
+  }
+
+  &__add-labels-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  &__add-labels-header {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    h4 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--color-neutral-content);
+    }
+  }
+
+  &__add-labels-note {
+    font-size: 12px;
+    color: var(--color-neutral-content-subtle);
+  }
+
+  &__add-labels-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  &__add-labels-buttons {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-start;
+  }
+
+  &__current-labels {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  &__current-labels-header {
+    h4 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--color-neutral-content);
+    }
+  }
+
+  &__labels-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+
+  &__label-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--color-neutral-border);
+    border-radius: 4px;
+    background: var(--color-neutral-background);
+    transition: all 0.2s;
+
+    &:hover {
+      background: var(--color-neutral-surface);
+      border-color: var(--color-neutral-border-active);
+    }
+  }
+
+  &__label-color {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    border: 1px solid var(--color-neutral-border);
+  }
+
+  &__label-value {
+    flex: 1;
+    font-size: 14px;
+    color: var(--color-neutral-content);
+    word-break: break-word;
+  }
+
+  &__no-labels {
+    padding: 24px;
+    text-align: center;
+    color: var(--color-neutral-content-subtle);
+    font-size: 14px;
+    border: 1px dashed var(--color-neutral-border);
+    border-radius: 4px;
+    background: var(--color-neutral-background-subtle);
   }
 }
 

@@ -6,6 +6,57 @@ import { pageSetToRoutes } from "../utils/routeHelpers";
 import { useAppStore } from "./AppStoreProvider";
 import { useConfig } from "./ConfigProvider";
 
+// 菜单配置 - 与 Menubar 和 Titlebar 保持一致的两级菜单结构
+const getMenuConfig = () => [
+  {
+    title: "任务管理",
+    children: [
+      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" },
+    ],
+  },
+  {
+    title: "数据资产",
+    children: [
+      { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage" },
+      { title: "数据标准管理", path: "/data-standards", page: "DataStandardsPage" },
+      { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },
+    ],
+  },
+  {
+    title: "高质量数据集",
+    children: [
+      { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
+      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
+    ],
+  },
+  {
+    title: "系统设置",
+    children: [
+      { title: "角色管理", path: "/roles", page: "RoleManagementPage" },
+      { title: "用户管理", path: "/user-management", page: "UserManagementPage" },
+      { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage" },
+    ],
+  },
+];
+
+// 根据路径查找对应的"一级菜单 > 二级菜单"格式标题
+const getBreadcrumbTitle = (path, originalTitle) => {
+  const MENU_CONFIG = getMenuConfig();
+  
+  // 遍历菜单配置，找到匹配当前路径的菜单项
+  for (const group of MENU_CONFIG) {
+    for (const child of group.children) {
+      // 精确匹配或前缀匹配（确保匹配完整路径段）
+      if (path === child.path || (path.startsWith(child.path) && (path[child.path.length] === undefined || path[child.path.length] === '/'))) {
+        return `${group.title} > ${child.title}`;
+      }
+    }
+  }
+  
+  // 如果没有找到匹配的菜单项，返回原始标题
+  return originalTitle;
+};
+
 export const RoutesContext = createContext();
 
 const findMacthingComponents = (path, routesMap, parentPath = "") => {
@@ -91,10 +142,15 @@ export const RoutesProvider = ({ children }) => {
 
     try {
       const crumbs = routesChain
-        .map((route) => {
+        .map((route, index, array) => {
           const params = matchPath(location.pathname, { path: route.path });
           const path = generatePath(route.path, params.params);
-          const title = route.title instanceof Function ? route.title() : route.title;
+          const originalTitle = route.title instanceof Function ? route.title() : route.title;
+          const isLastItem = index === array.length - 1;
+          
+          // 只对最后一项（当前页面）应用"一级菜单 > 二级菜单"格式
+          // 使用 location.pathname 而不是 route.path 来匹配，确保匹配当前实际路径
+          const title = isLastItem ? getBreadcrumbTitle(location.pathname, originalTitle) : originalTitle;
           const key = route.component?.displayName ?? route.key ?? path;
 
           return { path, title, key };

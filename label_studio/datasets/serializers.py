@@ -2,6 +2,7 @@
 """
 from rest_framework import serializers
 from .models import Dataset, DatasetTask
+from .utils import count_files_in_selected_items
 
 
 class DatasetTaskSerializer(serializers.ModelSerializer):
@@ -18,6 +19,10 @@ class DatasetSerializer(serializers.ModelSerializer):
     
     data_source = serializers.SerializerMethodField()
     data_source_name = serializers.SerializerMethodField()
+    data_source_category = serializers.SerializerMethodField()
+    data_source_storage_type = serializers.SerializerMethodField()
+    data_source_connection_url = serializers.SerializerMethodField()
+    data_source_data_count = serializers.SerializerMethodField()
     data_standard = serializers.SerializerMethodField()
     data_standard_name = serializers.SerializerMethodField()
     group_display = serializers.CharField(source='get_group_display', read_only=True)
@@ -34,12 +39,17 @@ class DatasetSerializer(serializers.ModelSerializer):
             'data_source_id',
             'data_source',
             'data_source_name',
+            'data_source_category',
+            'data_source_storage_type',
+            'data_source_connection_url',
+            'data_source_data_count',
             'data_standard_id',
             'data_standard',
             'data_standard_name',
             'group',
             'group_display',
             'data_count',
+            'selected_data_items',
             'tasks',
             'created_at',
             'updated_at',
@@ -59,6 +69,170 @@ class DatasetSerializer(serializers.ModelSerializer):
     def get_data_source_name(self, obj):
         """Get data source name"""
         return obj.data_source.name if obj.data_source else None
+    
+    def get_data_source_category(self, obj):
+        """Get data source category display name"""
+        if not obj.data_source:
+            return None
+        category = obj.data_source.category
+        category_map = {
+            'image': '图像',
+            'text': '文本',
+            'audio': '音频',
+            'video': '视频',
+            'table': '表格',
+            'point_cloud': '点云',
+        }
+        return category_map.get(category, category)
+    
+    def get_data_source_storage_type(self, obj):
+        """Get data source storage type display name"""
+        if not obj.data_source:
+            return None
+        storage_type = obj.data_source.storage_type
+        storage_type_map = {
+            'local': '服务器文件存储',
+            'minio': 'MinIO 对象存储',
+            's3': 'AWS S3',
+            'oss': '阿里云 OSS',
+            'cos': '腾讯云 COS',
+            'sftp': 'SFTP',
+            'ftp': 'FTP',
+            'webdav': 'WebDAV',
+            'mysql': 'MySQL',
+            'postgresql': 'PostgreSQL',
+            'client': '客户端上传',
+        }
+        return storage_type_map.get(storage_type, storage_type)
+    
+    def get_data_source_connection_url(self, obj):
+        """Get data source connection URL/address"""
+        if not obj.data_source:
+            return None
+        try:
+            connection_config = obj.data_source.get_decrypted_config() or {}
+            storage_type = obj.data_source.storage_type
+            
+            if storage_type == 'minio' or storage_type == 's3':
+                endpoint = connection_config.get('endpoint', '') or ''
+                bucket = connection_config.get('bucket', '') or ''
+                if endpoint and bucket:
+                    return f"{endpoint}/{bucket}"
+                elif endpoint:
+                    return endpoint
+                elif bucket:
+                    return f"bucket: {bucket}"
+                return f"{storage_type.upper()}存储"
+            elif storage_type == 'oss':
+                endpoint = connection_config.get('endpoint', '') or ''
+                bucket = connection_config.get('bucket', '') or ''
+                if endpoint and bucket:
+                    return f"{endpoint}/{bucket}"
+                elif endpoint:
+                    return endpoint
+                elif bucket:
+                    return f"bucket: {bucket}"
+                return "阿里云OSS"
+            elif storage_type == 'cos':
+                region = connection_config.get('region', '') or ''
+                bucket = connection_config.get('bucket', '') or ''
+                if region and bucket:
+                    return f"cos://{bucket}.cos.{region}.myqcloud.com"
+                elif bucket:
+                    return f"bucket: {bucket}"
+                elif region:
+                    return f"region: {region}"
+                return "腾讯云COS"
+            elif storage_type == 'mysql':
+                host = connection_config.get('host', '') or ''
+                port = connection_config.get('port', '') or ''
+                database = connection_config.get('database', '') or ''
+                if host:
+                    port_str = f":{port}" if port else ""
+                    db_str = f"/{database}" if database else ""
+                    return f"{host}{port_str}{db_str}"
+                return "MySQL数据库"
+            elif storage_type == 'postgresql':
+                host = connection_config.get('host', '') or ''
+                port = connection_config.get('port', '') or ''
+                database = connection_config.get('database', '') or ''
+                if host:
+                    port_str = f":{port}" if port else ""
+                    db_str = f"/{database}" if database else ""
+                    return f"{host}{port_str}{db_str}"
+                return "PostgreSQL数据库"
+            elif storage_type == 'sftp':
+                host = connection_config.get('host', '') or ''
+                port = connection_config.get('port', '') or ''
+                if host:
+                    port_str = f":{port}" if port else ""
+                    return f"sftp://{host}{port_str}"
+                return "SFTP服务器"
+            elif storage_type == 'ftp':
+                host = connection_config.get('host', '') or ''
+                port = connection_config.get('port', '') or ''
+                if host:
+                    port_str = f":{port}" if port else ""
+                    return f"ftp://{host}{port_str}"
+                return "FTP服务器"
+            elif storage_type == 'local':
+                path = connection_config.get('server_path', '') or connection_config.get('path', '') or ''
+                if path:
+                    return path
+                return "服务器本地存储"
+            elif storage_type == 'webdav':
+                url = connection_config.get('url', '') or ''
+                if url:
+                    return url
+                return "WebDAV服务器"
+            elif storage_type == 'client':
+                return "客户端上传"
+            
+            if connection_config:
+                for field in ['url', 'endpoint', 'host', 'path', 'connection_string', 'address']:
+                    value = connection_config.get(field, '') or ''
+                    if value:
+                        return str(value)
+            
+            storage_type_display_map = {
+                'minio': 'MinIO对象存储',
+                's3': 'AWS S3',
+                'oss': '阿里云OSS',
+                'cos': '腾讯云COS',
+                'mysql': 'MySQL数据库',
+                'postgresql': 'PostgreSQL数据库',
+                'sftp': 'SFTP服务器',
+                'ftp': 'FTP服务器',
+                'local': '服务器本地存储',
+                'webdav': 'WebDAV服务器',
+                'client': '客户端上传',
+            }
+            return storage_type_display_map.get(storage_type, f'{storage_type}存储')
+        except Exception:
+            try:
+                storage_type = obj.data_source.storage_type
+                storage_type_display_map = {
+                    'minio': 'MinIO对象存储',
+                    's3': 'AWS S3',
+                    'oss': '阿里云OSS',
+                    'cos': '腾讯云COS',
+                    'mysql': 'MySQL数据库',
+                    'postgresql': 'PostgreSQL数据库',
+                    'sftp': 'SFTP服务器',
+                    'ftp': 'FTP服务器',
+                    'local': '服务器本地存储',
+                    'webdav': 'WebDAV服务器',
+                    'client': '客户端上传',
+                }
+                return storage_type_display_map.get(storage_type, f'{storage_type}存储')
+            except:
+                return None
+    
+    def get_data_source_data_count(self, obj):
+        """Get data source data count"""
+        if not obj.data_source:
+            return None
+        return obj.data_source.data_count
     
     def get_data_standard(self, obj):
         """Get data standard object"""
@@ -92,10 +266,12 @@ class DatasetSerializer(serializers.ModelSerializer):
         data_source_id = self.initial_data.get('data_source_id')
         data_standard_id = self.initial_data.get('data_standard_id')
         
+        data_source = None
         if data_source_id:
             from data_sources.models import DataSource
             try:
-                validated_data['data_source'] = DataSource.objects.get(id=data_source_id)
+                data_source = DataSource.objects.get(id=data_source_id)
+                validated_data['data_source'] = data_source
             except DataSource.DoesNotExist:
                 raise serializers.ValidationError({'data_source_id': 'Data source not found'})
         
@@ -105,6 +281,17 @@ class DatasetSerializer(serializers.ModelSerializer):
                 validated_data['data_standard'] = DataStandard.objects.get(id=data_standard_id)
             except DataStandard.DoesNotExist:
                 raise serializers.ValidationError({'data_standard_id': 'Data standard not found'})
+        
+        # Calculate data_count based on selected_data_items
+        selected_data_items = validated_data.get('selected_data_items', [])
+        if selected_data_items and len(selected_data_items) > 0:
+            # 如果选择了具体的数据条目，计算实际文件数量（处理目录遍历）
+            validated_data['data_count'] = count_files_in_selected_items(selected_data_items, data_source)
+        elif data_source:
+            # 如果没有选择具体条目（全选），使用数据源的数据量
+            validated_data['data_count'] = data_source.data_count if data_source.data_count else 0
+        else:
+            validated_data['data_count'] = 0
         
         # Handle tasks if provided
         tasks_data = self.initial_data.get('tasks', [])
@@ -130,10 +317,12 @@ class DatasetSerializer(serializers.ModelSerializer):
         data_source_id = self.initial_data.get('data_source_id')
         data_standard_id = self.initial_data.get('data_standard_id')
         
+        data_source = instance.data_source
         if data_source_id is not None:
             from data_sources.models import DataSource
             try:
-                validated_data['data_source'] = DataSource.objects.get(id=data_source_id)
+                data_source = DataSource.objects.get(id=data_source_id)
+                validated_data['data_source'] = data_source
             except DataSource.DoesNotExist:
                 raise serializers.ValidationError({'data_source_id': 'Data source not found'})
         
@@ -143,6 +332,18 @@ class DatasetSerializer(serializers.ModelSerializer):
                 validated_data['data_standard'] = DataStandard.objects.get(id=data_standard_id)
             except DataStandard.DoesNotExist:
                 raise serializers.ValidationError({'data_standard_id': 'Data standard not found'})
+        
+        # Calculate data_count based on selected_data_items
+        selected_data_items = validated_data.get('selected_data_items')
+        if selected_data_items is not None:
+            if selected_data_items and len(selected_data_items) > 0:
+                # 如果选择了具体的数据条目，计算实际文件数量（处理目录遍历）
+                validated_data['data_count'] = count_files_in_selected_items(selected_data_items, data_source)
+            elif data_source:
+                # 如果没有选择具体条目（全选），使用数据源的数据量
+                validated_data['data_count'] = data_source.data_count if data_source.data_count else 0
+            else:
+                validated_data['data_count'] = 0
         
         # Handle tasks if provided
         tasks_data = self.initial_data.get('tasks', None)
@@ -173,6 +374,7 @@ class DatasetListSerializer(serializers.ModelSerializer):
     data_source_category = serializers.SerializerMethodField()
     data_source_storage_type = serializers.SerializerMethodField()
     data_source_connection_url = serializers.SerializerMethodField()
+    data_source_connection_status = serializers.SerializerMethodField()
     data_source_data_count = serializers.SerializerMethodField()
     data_standard_name = serializers.SerializerMethodField()
     group_display = serializers.CharField(source='get_group_display', read_only=True)
@@ -189,12 +391,14 @@ class DatasetListSerializer(serializers.ModelSerializer):
             'data_source_category',
             'data_source_storage_type',
             'data_source_connection_url',
+            'data_source_connection_status',
             'data_source_data_count',
             'data_standard_id',
             'data_standard_name',
             'group',
             'group_display',
             'data_count',
+            'selected_data_items',
             'tasks',
             'created_at',
             'updated_at',
@@ -373,6 +577,12 @@ class DatasetListSerializer(serializers.ModelSerializer):
                 return storage_type_display_map.get(storage_type, f'{storage_type}存储')
             except:
                 return None
+    
+    def get_data_source_connection_status(self, obj):
+        """Get data source connection status"""
+        if not obj.data_source:
+            return None
+        return obj.data_source.connection_status
     
     def get_data_source_data_count(self, obj):
         """Get data source data count"""

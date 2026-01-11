@@ -103,6 +103,28 @@
     max-width: 300px;
   }
 
+  &__connection-status-badge {
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 13px;
+    display: inline-block;
+    
+    &_connected {
+      background: #e8f5e9 !important; // 淡绿底
+      color: #2e7d32 !important; // 绿色文字
+    }
+    
+    &_disconnected {
+      background: #f5f5f5 !important; // 灰底
+      color: #c62828 !important; // 红色文字
+    }
+
+    &_not-tested {
+      background: #f5f5f5 !important; // 灰底
+      color: #666666 !important; // 灰色文字
+    }
+  }
+
   &__footer {
     display: flex;
     justify-content: flex-end;

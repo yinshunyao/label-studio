@@ -5,7 +5,7 @@ import { Pagination } from "../../components";
 import { cn } from "../../utils/bem";
 import { TaskCard } from "./TaskCard";
 
-export const TasksList = ({ tasks, currentPage, totalItems, loadNextPage, pageSize, userRole }) => {
+export const TasksList = ({ tasks, currentPage, totalItems, loadNextPage, pageSize, userRole, onConfigTask, onTaskStart }) => {
   if (process.env.NODE_ENV === "development") {
     console.log("[TasksList] Rendering with tasks:", tasks);
     console.log("[TasksList] tasks.length:", tasks?.length);
@@ -15,7 +15,7 @@ export const TasksList = ({ tasks, currentPage, totalItems, loadNextPage, pageSi
     <>
       <div className={cn("tasks-center-page").elem("list").toClassName()}>
         {tasks.map((task) => (
-          <TaskCard key={task.id} task={task} userRole={userRole} />
+          <TaskCard key={task.id} task={task} userRole={userRole} onConfigTask={onConfigTask} onTaskStart={onTaskStart} />
         ))}
       </div>
       <div className={cn("tasks-center-page").elem("pages").toClassName()}>

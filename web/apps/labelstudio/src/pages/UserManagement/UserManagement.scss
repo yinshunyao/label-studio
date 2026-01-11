@@ -80,6 +80,22 @@
     gap: 8px;
   }
 
+  &__reset-password-btn {
+    background: transparent;
+    color: #000000;
+    border: 1px solid #000000;
+    
+    &:hover {
+      background: rgba(0, 0, 0, 0.05);
+      color: #000000;
+      border-color: #000000;
+    }
+    
+    &:active {
+      background: rgba(0, 0, 0, 0.1);
+    }
+  }
+
   &__current-user-label {
     color: var(--color-neutral-content-subtler);
     font-style: italic;

@@ -7,8 +7,8 @@ import { useAbortController, useUpdatePageTitle } from "@humansignal/core";
 import { cn } from "../../utils/bem";
 import { Input } from "../../components/Form";
 import { TasksList, EmptyTasksList } from "./TasksList";
-import { PagePath } from "../../components/PagePath/PagePath";
 import { TaskConfigWizard } from "./TaskConfigWizard";
+import { AnnotationTaskPage } from "./AnnotationTaskPage";
 import "./TasksCenter.scss";
 
 const getCurrentPage = () => {
@@ -28,6 +28,8 @@ export const TasksCenterPage = () => {
   const [userRole, setUserRole] = useState("admin");
   const [statusFilters, setStatusFilters] = useState({});
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [configTaskId, setConfigTaskId] = useState(null); // 要配置的任务ID，null表示创建新任务
+  const [configReadOnly, setConfigReadOnly] = useState(false); // 配置是否为只读模式
   const defaultPageSize = Number.parseInt(localStorage.getItem("pages:tasks-center-list") ?? 30);
 
   useUpdatePageTitle("任务中心");
@@ -135,6 +137,51 @@ export const TasksCenterPage = () => {
     console.log("[TasksCenter] Render - totalItems:", totalItems);
   }
 
+  // 处理创建任务
+  const handleCreateTask = () => {
+    setConfigTaskId(null);
+    setConfigReadOnly(false);
+    setWizardOpen(true);
+  };
+
+  // 处理配置任务
+  const handleConfigTask = (taskId, readOnly = false) => {
+    setConfigTaskId(taskId);
+    setConfigReadOnly(readOnly);
+    setWizardOpen(true);
+  };
+
+  // 处理关闭配置向导
+  const handleCloseWizard = () => {
+    setWizardOpen(false);
+    setConfigTaskId(null);
+    setConfigReadOnly(false);
+  };
+
+  // 处理配置成功
+  const handleConfigSuccess = () => {
+    setWizardOpen(false);
+    setConfigTaskId(null);
+    setConfigReadOnly(false);
+    fetchTasks();
+  };
+
+
+  // 如果打开了配置向导，显示配置向导而不是任务列表
+  if (wizardOpen) {
+    return (
+      <div className={cn("tasks-center-page").toClassName()}>
+        <TaskConfigWizard
+          open={true}
+          onClose={handleCloseWizard}
+          taskId={configTaskId}
+          onSuccess={handleConfigSuccess}
+          readOnly={configReadOnly}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={cn("tasks-center-page").toClassName()}>
       <Oneof value={networkState}>
@@ -142,13 +189,6 @@ export const TasksCenterPage = () => {
           <Spinner size={64} />
         </div>
         <div className={cn("tasks-center-page").elem("content").toClassName()} case="loaded">
-          {/* 创建任务按钮 - 通过 CSS 定位到面包屑行 */}
-          <div className={cn("tasks-center-page").elem("header").toClassName()}>
-            <Button onClick={() => setWizardOpen(true)} size="small" className={cn("tasks-center-page").elem("create-btn").toClassName()}>
-              创建任务
-            </Button>
-          </div>
-
           {/* 筛选和搜索区域 */}
           <div className={cn("tasks-center-page").elem("filters").toClassName()}>
             <div className={cn("tasks-center-page").elem("filter-group").toClassName()}>
@@ -164,15 +204,31 @@ export const TasksCenterPage = () => {
             </div>
             <div className={cn("tasks-center-page").elem("filter-group").toClassName()}>
               <Input
-                placeholder="搜索任务名称/ID"
+                placeholder={userRole === 'annotator' ? "搜索任务名称" : "搜索任务名称/ID"}
                 value={searchValue}
                 onChange={(e) => setSearchValue(e.target.value)}
                 onKeyPress={handleSearchKeyPress}
                 style={{ width: 300 }}
               />
-              <Button onClick={handleSearch} style={{ marginLeft: 8 }}>
+              <Button 
+                onClick={handleSearch} 
+                variant="primary"
+                look="outlined"
+                size="small"
+                style={{ marginLeft: 8 }}
+              >
                 搜索
               </Button>
+              {userRole !== 'annotator' && (
+                <Button 
+                  onClick={handleCreateTask} 
+                  variant="primary"
+                  size="small" 
+                  style={{ marginLeft: 8 }}
+                >
+                  创建任务
+                </Button>
+              )}
             </div>
             {/* 任务数量显示 - 放在最右侧 */}
             <div className={cn("tasks-center-page").elem("count").toClassName()}>
@@ -191,6 +247,12 @@ export const TasksCenterPage = () => {
               loadNextPage={loadNextPage}
               pageSize={defaultPageSize}
               userRole={userRole}
+              onConfigTask={handleConfigTask}
+              onTaskStart={(taskId) => {
+                // 启动任务后，重置到第一页并刷新列表
+                setCurrentPage(1);
+                fetchTasks(1, defaultPageSize);
+              }}
             />
           ) : (
             <EmptyTasksList />
@@ -202,15 +264,6 @@ export const TasksCenterPage = () => {
           </Typography>
         </div>
       </Oneof>
-      
-      <TaskConfigWizard
-        open={wizardOpen}
-        onClose={() => setWizardOpen(false)}
-        onSuccess={() => {
-          setWizardOpen(false);
-          fetchTasks();
-        }}
-      />
     </div>
   );
 };
@@ -218,4 +271,14 @@ export const TasksCenterPage = () => {
 TasksCenterPage.title = "任务中心";
 TasksCenterPage.path = "/tasks-center";
 TasksCenterPage.exact = true;
+TasksCenterPage.routes = ({ store }) => [
+  {
+    title: () => store.task?.title || "标注任务",
+    path: "/:id(\\d+)",
+    exact: false,
+    pages: {
+      AnnotationTaskPage,
+    },
+  },
+];
 

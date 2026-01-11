@@ -30,4 +30,49 @@
       margin-left: var(--sidebar-width, var(--menu-sidebar-width));
     }
   }
+
+  &__page-header {
+    display: flex;
+    flex-direction: column;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--color-neutral-border);
+    background: var(--color-neutral-background);
+    position: relative;
+  }
+
+  &__breadcrumb {
+    display: flex;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+
+  &__breadcrumb-text {
+    font-size: 13px;
+    color: var(--color-neutral-content-subtle);
+    font-weight: 400;
+    user-select: none;
+    cursor: default;
+    margin-right: 12px;
+  }
+
+  &__page-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__page-icon {
+    flex-shrink: 0;
+    color: var(--color-neutral-content);
+    width: 20px;
+    height: 20px;
+  }
+
+  &__page-title {
+    font-size: 20px;
+    font-weight: 500;
+    color: var(--color-neutral-content);
+    margin: 0;
+    line-height: 1.2;
+  }
 }

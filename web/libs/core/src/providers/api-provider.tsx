@@ -25,10 +25,13 @@ export const errorFormatter = (result: ApiResponse): FormattedError => {
   const response = "response" in result ? result.response : null;
   const isShutdown = false;
 
+  // 优先使用后端返回的error字段，然后是detail字段，最后是result.error
+  const errorMessage = response?.error ?? response?.detail ?? result?.error ?? "发生未知错误";
+
   return {
     isShutdown,
     title: result.error ? "运行错误" : "服务器错误",
-    message: response?.detail ?? result?.error ?? "发生未知错误",
+    message: errorMessage,
     stacktrace: response?.exc_info ?? undefined,
     version: response?.version,
     validation: Object.entries<string[]>(response?.validation_errors ?? {}),

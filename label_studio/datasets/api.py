@@ -2,6 +2,7 @@
 """
 import logging
 from django.db.models import Q
+from django.http import Http404
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -58,6 +59,22 @@ class DatasetViewSet(viewsets.ModelViewSet):
         if group_filter:
             queryset = queryset.filter(group=group_filter)
         
+        # Filter by category (数据类型，从data_source中获取)
+        category_filter = self.request.query_params.get('category', '')
+        if category_filter:
+            # 将中文转换为英文（前端可能已经转换，但这里兼容两种情况）
+            category_map = {
+                '图像': 'image',
+                '文本': 'text',
+                '音频': 'audio',
+                '视频': 'video',
+                '表格': 'table',
+                '点云': 'point_cloud',
+            }
+            # 如果已经是英文，直接使用；如果是中文，转换为英文
+            category_value = category_map.get(category_filter, category_filter)
+            queryset = queryset.filter(data_source__category=category_value)
+        
         # Filter by quality
         quality_filter = self.request.query_params.get('quality', '')
         if quality_filter:
@@ -74,6 +91,19 @@ class DatasetViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(dataset_tasks__task_id=task_id).distinct()
         
         return queryset.order_by('-created_at')
+    
+    def retrieve(self, request, *args, **kwargs):
+        """Retrieve a dataset instance, return empty response if not found"""
+        try:
+            instance = self.get_object()
+            serializer = self.get_serializer(instance)
+            return Response(serializer.data)
+        except Http404:
+            # 数据集不存在时返回空响应
+            return Response({}, status=status.HTTP_200_OK)
+        except Exception:
+            # 其他异常（如权限错误）也返回空响应
+            return Response({}, status=status.HTTP_200_OK)
     
     def create(self, request, *args, **kwargs):
         """Create a new dataset"""

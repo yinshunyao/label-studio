@@ -100,13 +100,14 @@
     flex-wrap: nowrap !important;
     align-items: center !important;
     flex-shrink: 0 !important;
+    max-width: calc(100% - 500px); // 为品牌、搜索和用户区域预留空间
 
     button {
       appearance: none;
       border: 0;
       background: transparent;
       height: 34px;
-      padding: 0 12px;
+      padding: 0 14px;
       display: inline-flex;
       align-items: center;
       font-size: 12px;
@@ -114,6 +115,8 @@
       cursor: pointer;
       transition: background 0.2s ease, color 0.2s ease, transform 0.1s ease;
       white-space: nowrap;
+      min-width: fit-content;
+      border-radius: 999px;
 
       &:hover {
         background: rgba(255, 255, 255, 0.08);
@@ -129,6 +132,14 @@
         background: rgba(24, 144, 255, 0.35);
         color: #EAF4FF;
         font-weight: 700;
+      }
+
+      // 当只有一个按钮时（当前页面导航），让它始终显示为激活状态
+      &:only-child {
+        background: rgba(24, 144, 255, 0.35);
+        color: #EAF4FF;
+        font-weight: 700;
+        border-radius: 999px;
       }
     }
   }

@@ -21,21 +21,6 @@
     opacity: 1 !important;
     width: 100%;
     min-height: 400px;
-    position: relative; /* 为绝对定位的按钮提供定位上下文 */
-  }
-
-  &__header {
-    position: absolute;
-    top: -48px; /* 移动到面包屑行（面包屑高度约 48px） */
-    right: 24px;
-    z-index: 10;
-  }
-
-  &__create-btn {
-    /* 按钮样式调整 - 缩小一点 */
-    height: 28px;
-    padding: 4px 12px;
-    font-size: 13px;
   }
 
   &__title {

@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from "react";
-import { Button, DataTable, Typography, Select } from "@humansignal/ui";
+import { Button, DataTable, Typography, Select, useToast, ToastType } from "@humansignal/ui";
 import { ApiContext } from "../../providers/ApiProvider";
 import { useAbortController, useUpdatePageTitle } from "@humansignal/core";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { useHistory } from "react-router";
 import { cn } from "../../utils/bem";
+import { confirm } from "../../components/Modal/Modal";
 // import { PagePath } from "../../components/PagePath/PagePath"; // 已移除，面包屑在顶部显示
 // import { Input } from "../../components/Form"; // 使用原生input代替
 import "./UserManagement.scss";
@@ -16,6 +17,7 @@ export const UserManagementPage = () => {
   const { user: currentUser } = useAuth();
   const history = useHistory();
   const abortController = useAbortController();
+  const toast = useToast();
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [networkState, setNetworkState] = useState(null);
@@ -136,20 +138,71 @@ export const UserManagementPage = () => {
 
   // 删除用户
   const handleDeleteUser = async (userId) => {
-    if (!window.confirm("确定要删除该用户吗？")) {
-      return;
-    }
+    confirm({
+      title: "确认删除",
+      body: "确定要删除该用户吗？此操作不可恢复。",
+      okText: "确认",
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          await api.callApi("deleteUser", {
+            params: { pk: userId },
+          });
 
-    try {
-      await api.callApi("deleteUser", {
-        params: { pk: userId },
-      });
+          fetchUsers();
+          toast?.show({
+            message: "用户已删除",
+            type: ToastType.success,
+          });
+        } catch (error) {
+          console.error("Failed to delete user:", error);
+          toast?.show({
+            message: "删除用户失败，请稍后重试",
+            type: ToastType.error,
+          });
+        }
+      },
+    });
+  };
 
-      fetchUsers();
-    } catch (error) {
-      console.error("Failed to delete user:", error);
-      alert("删除用户失败，请稍后重试");
-    }
+  // 重置密码
+  const handleResetPassword = async (userId) => {
+    confirm({
+      title: "确认重置密码",
+      body: "确定要重置该用户的密码为ls123456吗？",
+      okText: "确认",
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          // 直接使用fetch API调用，避免API配置问题
+          const hostname = window.APP_SETTINGS?.hostname || window.location.origin;
+          const response = await fetch(`${hostname}/api/users/${userId}/reset-password/`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            credentials: "include",
+          });
+
+          if (response.ok) {
+            const result = await response.json().catch(() => ({}));
+            toast?.show({
+              message: "密码已重置为ls123456",
+              type: ToastType.success,
+            });
+          } else {
+            const errorData = await response.json().catch(() => ({}));
+            throw new Error(errorData.detail || errorData.error || `HTTP ${response.status}`);
+          }
+        } catch (error) {
+          console.error("Failed to reset password:", error);
+          toast?.show({
+            message: `重置密码失败：${error.message || "请稍后重试"}`,
+            type: ToastType.error,
+          });
+        }
+      },
+    });
   };
 
   // 获取用户全名
@@ -379,6 +432,16 @@ export const UserManagementPage = () => {
 
         return (
           <div className={rootClass.elem("actions-cell")}>
+            <Button
+              size="small"
+              className={rootClass.elem("reset-password-btn")}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleResetPassword(user.id);
+              }}
+            >
+              重置密码
+            </Button>
             <Button
               size="small"
               variant="negative"

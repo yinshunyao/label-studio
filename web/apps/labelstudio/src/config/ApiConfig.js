@@ -6,6 +6,7 @@ export const API_CONFIG = {
     createUser: "POST:/users",
     updateUser: "PATCH:/users/:pk",
     deleteUser: "DELETE:/users/:pk",
+    resetUserPassword: "POST:/users/:pk/reset-password/",
     updateUserAvatar: "POST:/users/:pk/avatar",
     deleteUserAvatar: "DELETE:/users/:pk/avatar",
     me: "/current-user/whoami",
@@ -35,6 +36,8 @@ export const API_CONFIG = {
     "tasks-center-config-create": "POST:/tasks-center/config",
     "tasks-center-config-update": "PATCH:/tasks-center/config/:pk",
     "tasks-center-config-retrieve": "/tasks-center/config/:pk/retrieve",
+    "tasks-center-start": "POST:/tasks-center/:pk/start",
+    "tasks-center-reset": "POST:/tasks-center/:pk/reset",
 
     // Roles and Permissions
     roles: "/roles",
