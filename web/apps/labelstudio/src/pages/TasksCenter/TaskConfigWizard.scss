@@ -908,20 +908,6 @@
     }
   }
 
-  &__review-actions {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-top: 24px;
-    padding-top: 16px;
-    border-top: 1px solid var(--color-neutral-border);
-    gap: 12px;
-
-    button {
-      flex: 1;
-    }
-  }
-
   // 紧凑布局：减少section间距（仅在第6步审核配置中应用）
   &__step-form {
     .task-config-wizard__section {

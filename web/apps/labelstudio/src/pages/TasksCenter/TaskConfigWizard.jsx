@@ -26,7 +26,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
   const [datasets, setDatasets] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [selectedTemplateCategory, setSelectedTemplateCategory] = useState("Computer Vision");
-  
+
   // 表单数据
   const [formData, setFormData] = useState({
     // 步骤1: 基本信息
@@ -36,11 +36,11 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     planned_start_time: null,
     planned_end_time: null,
     task_managers: [],
-    
+
     // 步骤2: 数据集和成员管理
     dataset_id: null,
     task_members: [], // [{user_id, role, username, first_name, last_name}]
-    
+
     // 步骤3: 标注配置（包含模板选择和标注配置）
     template_category: "Computer Vision",
     template_id: "",
@@ -49,7 +49,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     confidence_threshold: null,
     label_system_id: null,
     labels: [], // 标签列表 [{value, background, ...}]
-    
+
     // 步骤4: 质检配置
     // 1. 基础质量规则
     min_quality_score: 80,
@@ -71,7 +71,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     limit_annotator_workload: false,
     max_daily_tasks: null,
     auto_suspend_on_limit: false,
-    
+
     // 步骤5: 审核配置
     // 1. 审核基础规则
     review_mode: "sequential", // 'sequential' | 'parallel'
@@ -156,7 +156,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         }
         return;
       }
-      
+
       const response = await api.callApi("tasks-center-quality-checkers", {
         suppressError: true,
       });
@@ -288,7 +288,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     try {
       setLoading(true);
       const payload = { ...formData, save_as_draft: true };
-      
+
       if (taskId) {
         await api.callApi("tasks-center-config-update", {
           params: { pk: taskId },
@@ -299,7 +299,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
           body: payload,
         });
       }
-      
+
       onSuccess?.();
       onClose();
     } catch (error) {
@@ -314,11 +314,11 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     if (!validateCurrentStep()) {
       return;
     }
-    
+
     try {
       setLoading(true);
       const payload = { ...formData, save_as_draft: false };
-      
+
       if (taskId) {
         await api.callApi("tasks-center-config-update", {
           params: { pk: taskId },
@@ -329,7 +329,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
           body: payload,
         });
       }
-      
+
       onSuccess?.();
       onClose();
     } catch (error) {
@@ -342,7 +342,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
 
   const validateCurrentStep = () => {
     const step = currentStep;
-    
+
     if (step === 1) {
       if (!formData.task_name) {
         alert("请填写任务名称");
@@ -376,7 +376,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
       // 审核配置验证（根据新需求，可能不需要必填验证，或者验证逻辑待定）
       // 暂时不进行验证，允许保存
     }
-    
+
     return true;
   };
 
@@ -433,7 +433,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
                 {taskId ? (readOnly ? "查看任务配置" : "配置任务") : "创建任务"}
               </div>
             </div>
-            
+
             {/* 步骤内容 */}
             <div className={cn("task-config-wizard").elem("step-content").toClassName()}>
               <div className={cn("task-config-wizard").elem("step-header").toClassName()}>
@@ -454,7 +454,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
                   })}
                 </div>
               </div>
-              
+
               {loading && currentStep === 1 && taskId ? (
                 <div className={cn("task-config-wizard").elem("loading").toClassName()}>加载中...</div>
               ) : (
@@ -544,7 +544,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
 // 步骤1: 基本信息
 const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators }) => {
   const taskNameInputRef = useRef(null);
-  
+
   // 根据任务名称自动生成任务编号
   const generateTaskNumber = (taskName) => {
     if (!taskName) return "";
@@ -565,7 +565,7 @@ const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators }) =
     const value = e.target.value;
     // 保存光标位置
     const cursorPosition = e.target.selectionStart;
-    
+
     // 使用函数式更新来获取最新的formData状态，同时更新任务名称和任务编号
     // 注意：这里需要直接使用 setFormData，因为 updateFormData 可能无法访问到最新的状态
     setFormData((prev) => {
@@ -574,7 +574,7 @@ const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators }) =
       if (!prev.task_number_code || prev.task_number_code.match(/\d{4}$/)) {
         updated.task_number_code = generateTaskNumber(value);
       }
-      
+
       // 使用 setTimeout 恢复光标位置，避免状态更新导致光标跳转
       setTimeout(() => {
         if (taskNameInputRef.current) {
@@ -585,7 +585,7 @@ const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators }) =
           }
         }
       }, 0);
-      
+
       return updated;
     });
   };
@@ -655,7 +655,7 @@ const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators }) =
                   const isoString = date.getFullYear() + '-' +
                     String(date.getMonth() + 1).padStart(2, '0') + '-' +
                     String(date.getDate()).padStart(2, '0') + 'T00:00:00';
-                  
+
                   // 如果已设置的完成时间早于新的启动时间，清空完成时间
                   let shouldClearEndTime = false;
                   if (formData.planned_end_time) {
@@ -665,7 +665,7 @@ const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators }) =
                       alert("计划完成时间不能早于计划启动时间，已清空完成时间");
                     }
                   }
-                  
+
                   updateFormData("planned_start_time", isoString);
                   if (shouldClearEndTime) {
                     updateFormData("planned_end_time", null);
@@ -694,7 +694,7 @@ const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators }) =
                       return; // 阻止设置
                     }
                   }
-                  
+
                   // 设置为当天的开始时间（00:00:00），使用本地时区
                   const [year, month, day] = dateValue.split('-').map(Number);
                   const date = new Date(year, month - 1, day, 0, 0, 0, 0);
@@ -880,11 +880,11 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators }) =
             };
             params.category = categoryMap[datasetCategoryFilter] || datasetCategoryFilter;
           }
-          
+
           const response = await api.callApi("datasetsList", { params });
           const data = response?.response || response || {};
           setDatasetList(Array.isArray(data) ? data : (data.results || []));
-          
+
           // 初始化选中状态
           if (formData.dataset_id) {
             setSelectedDatasetId(formData.dataset_id);
@@ -953,17 +953,17 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators }) =
           // 不传搜索和角色过滤参数，获取所有用户
         },
       });
-      
+
       // 处理返回的数据
       let allUsersData = [];
       const data = response?.response || response || {};
-      
+
       if (Array.isArray(data)) {
         allUsersData = data;
       } else if (data.results && Array.isArray(data.results)) {
         allUsersData = data.results;
       }
-      
+
       setAllUsers(allUsersData);
     } catch (error) {
       console.error("Failed to load users:", error);
@@ -986,18 +986,18 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators }) =
   const handleSearch = async () => {
     setMemberSearchName(memberSearchInput);
     setCurrentPage(1); // 重置到第一页
-    
+
     // 调用后端接口进行搜索
     try {
       const params = {
         for_task_members: 'true',
       };
-      
+
       // 添加搜索条件
       if (memberSearchInput) {
         params.search = memberSearchInput;
       }
-      
+
       // 添加角色过滤条件
       if (memberRoleFilter) {
         // 将中文角色名称转换为角色代码
@@ -1011,22 +1011,22 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators }) =
           params.role_code = roleCode;
         }
       }
-      
+
       const response = await api.callApi("users", {
         suppressError: false,
         params: params,
       });
-      
+
       // 处理返回的数据
       let usersData = [];
       const data = response?.response || response || {};
-      
+
       if (Array.isArray(data)) {
         usersData = data;
       } else if (data.results && Array.isArray(data.results)) {
         usersData = data.results;
       }
-      
+
       // 更新用户列表
       setAllUsers(usersData);
     } catch (error) {
@@ -1065,8 +1065,8 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators }) =
 
   // 切换用户选择
   const handleToggleUser = (userId) => {
-    setSelectedUserIds(prev => 
-      prev.includes(userId) 
+    setSelectedUserIds(prev =>
+      prev.includes(userId)
         ? prev.filter(id => id !== userId)
         : [...prev, userId]
     );
@@ -1082,16 +1082,16 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators }) =
     const selectedUsers = allUsers.filter(u => selectedUserIds.includes(u.id));
     // 定义有效的任务角色列表
     const validTaskRoles = ["项目负责人", "标注员", "审核员", "质检员"];
-    
+
     const newMembers = selectedUsers.map(u => {
       // 获取用户的实际角色名称
       let userRole = u.role_name || u.role?.name;
-      
+
       // 如果用户角色不在有效任务角色列表中，使用"标注员"作为默认值
       if (!userRole || !validTaskRoles.includes(userRole)) {
         userRole = "标注员";
       }
-      
+
       return {
         user_id: u.id,
         username: u.username,
@@ -1100,19 +1100,19 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators }) =
         role: userRole, // 使用用户的实际角色
       };
     });
-    
+
     // 合并现有成员（排除已选中的用户，避免重复）
     const existingMembers = (formData.task_members || []).filter(
       m => !selectedUserIds.includes(m.user_id)
     );
-    
+
     updateFormData("task_members", [...existingMembers, ...newMembers]);
     setAddMemberModalOpen(false);
   };
 
   // 编辑成员角色
   const handleEditMemberRole = (memberId, newRole) => {
-    const updatedMembers = (formData.task_members || []).map(m => 
+    const updatedMembers = (formData.task_members || []).map(m =>
       m.user_id === memberId ? { ...m, role: newRole } : m
     );
     updateFormData("task_members", updatedMembers);
@@ -1438,7 +1438,7 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
     "#FFA39E", "#D4380D", "#FFC069", "#AD8B00", "#D3F261",
     "#389E0D", "#5CDBD3", "#096DD9", "#ADC6FF", "#9254DE", "#F759AB"
   ];
-  
+
   // 获取下一个标签颜色
   const getNextLabelColor = (() => {
     let index = 0;
@@ -1452,7 +1452,7 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
   // 从输入框添加标签
   const handleAddLabelsFromInput = () => {
     if (!labelInputValue.trim()) return;
-    
+
     const newLabels = labelInputValue
       .split("\n")
       .map((s) => s.trim())
@@ -1461,13 +1461,13 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
         value,
         background: getNextLabelColor(),
       }));
-    
+
     const currentLabels = formData.labels || [];
     const existingValues = new Set(currentLabels.map(l => l.value));
-    
+
     // 过滤掉已存在的标签
     const labelsToAdd = newLabels.filter(label => !existingValues.has(label.value));
-    
+
     if (labelsToAdd.length > 0) {
       updateFormData("labels", [...currentLabels, ...labelsToAdd]);
       setLabelInputValue("");
@@ -1497,18 +1497,18 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
       // 将标准条目转换为标签
       const currentLabels = formData.labels || [];
       const existingValues = new Set(currentLabels.map(l => l.value));
-      
+
       const newLabels = itemsList
         .filter(item => !existingValues.has(item.name)) // 过滤掉已存在的标签
         .map((item) => ({
           value: item.name,
           background: getNextLabelColor(),
         }));
-      
+
       if (newLabels.length > 0) {
         updateFormData("labels", [...currentLabels, ...newLabels]);
       }
-      
+
       setDataSeriesModalOpen(false);
     } catch (error) {
       console.error("Failed to fetch standard items:", error);
@@ -1541,15 +1541,25 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
     'Custom Template': '自定义模板',
   };
 
-  // 模板标题的中文映射（常用模板）
+  // 模板标题的中文映射（所有模板）
   const templateTitleToChinese = {
+    // 计算机视觉
     'Image Classification': '图像分类',
     'Object Detection with Bounding Boxes': '目标检测（边界框）',
     'Semantic Segmentation with Polygons': '语义分割（多边形）',
     'Semantic Segmentation with Masks': '语义分割（掩码）',
+    'Keypoint Labeling': '关键点标注',
     'Keypoints': '关键点标注',
     'Visual Question Answering': '视觉问答',
     'Optical Character Recognition': '光学字符识别',
+    'OCR Labeling for PDFs': 'PDF光学字符识别',
+    'Multi-page document annotation': '多页文档标注',
+    'Inventory Tracking': '库存跟踪',
+    'Image Captioning': '图像描述',
+    'Visual Genome': '视觉基因组',
+    'Medical Image Classification with Bounding Boxes': '医学图像分类（边界框）',
+
+    // 自然语言处理
     'Text Classification': '文本分类',
     'Named Entity Recognition': '命名实体识别',
     'Question Answering': '问答',
@@ -1558,32 +1568,84 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
     'Machine Translation': '机器翻译',
     'Content Moderation': '内容审核',
     'Taxonomy': '分类体系',
+
+    // 对话式人工智能
     'Intent Classification and Slot Filling': '意图分类与槽填充',
     'Response Generation': '回复生成',
     'Response Selection': '回复选择',
+    'Coreference Resolution & Entity Linking': '共指消解与实体链接',
     'Coreference Resolution and Entity Linking': '共指消解与实体链接',
-    'Speech Recognition': '语音识别',
+
+    // 音频/语音处理
+    'Automatic Speech Recognition': '自动语音识别',
+    'Automatic Speech Recognition using Segments': '分段自动语音识别',
+    'Speech Transcription': '语音转录',
     'Speaker Segmentation': '说话人分割',
-    'Audio Classification': '音频分类',
+    'Sound Event Detection': '声音事件检测',
+    'Signal Quality Detection': '信号质量检测',
+    'Intent Classification': '意图分类',
+    'Conversational Analysis': '对话分析',
+
+    // 视频
     'Video Classification': '视频分类',
     'Video Object Tracking': '视频目标跟踪',
     'Video Timeline Segmentation': '视频时间线分割',
     'Video Frame Classification': '视频帧分类',
+
+    // 结构化数据解析
     'Tabular Data': '表格数据',
     'PDF Classification': 'PDF分类',
     'HTML Entity Recognition': 'HTML实体识别',
     'Freeform Metadata': '自由格式元数据',
+
+    // 排名评分
+    'Document Retrieval': '文档检索',
+    'Content-based Image Retrieval': '基于内容的图像检索',
+    'ASR Hypotheses Selection': 'ASR假设选择',
+    'Pairwise classification': '成对分类',
+    'Pairwise regression': '成对回归',
+    'Search Page Ranking': '搜索结果页面排名',
+    'Text-to-Image Generation': '文本到图像生成',
+
+    // 时间序列分析
+    'Time Series Forecasting': '时间序列预测',
+    'Signal Quality': '信号质量',
+    'Outliers & Anomaly Detection': '异常值检测',
+    'Change Point Detection': '变化点检测',
+    'Activity Recognition': '活动识别',
+
+    // 生成式人工智能
+    'Visual Ranker': '视觉排序器',
+    'Supervised Language Model Fine-tuning': '监督式语言模型微调',
+    'LLM Response Grading': 'LLM响应评分',
+    'LLM Ranker': 'LLM排序器',
+    'Human Preference collection for RLHF': 'RLHF人类偏好收集',
+    'Chatbot Model Assessment': '聊天机器人模型评估',
+
+    // 对话评估
+    'Chatbot Evaluation': '聊天机器人评估',
+    'Evaluate Production Conversations for RLHF': 'RLHF生产对话评估',
+    'Red-Teaming in Chat': '聊天红队测试',
+    'Fine-Tune an Agent with an LLM': '使用LLM微调智能体',
+    'Fine-Tune an Agent without an LLM': '不使用LLM微调智能体',
+
+    // 社区贡献
+    'Two-Level Sentiment Analysis of X / Twitter posts': 'X/Twitter帖子两级情感分析',
+    'OCR Invoices Pre-NER BIO Format': '发票OCR预NER BIO格式',
+    'NER Tagging for Invoices (BIO Format)': '发票NER标注（BIO格式）',
+    'HTML NER Tagging': 'HTML NER标注',
+    'Breast Cancer Mammogram Classification': '乳腺癌乳腺X光片分类',
   };
 
   // 获取当前选中的数据集
   const selectedDataset = datasets.find((d) => d.id === formData.dataset_id);
-  
+
   // 根据数据源分类获取可用的模板类型
   const getAvailableTemplateGroups = () => {
     if (!selectedDataset || !selectedDataset.data_source_category) {
       return []; // 没有选择数据集时，不显示任何可用类型
     }
-    
+
     // 将中文分类转换为英文key
     const categoryMap = {
       '图像': 'image',
@@ -1593,15 +1655,15 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
       '表格': 'table',
       '点云': 'point_cloud',
     };
-    
+
     const categoryKey = categoryMap[selectedDataset.data_source_category] || 'image';
     return categoryToTemplateGroups[categoryKey] || [];
   };
 
-  // 获取可用的模板类型列表
+  // 获取可用的模板类型列表（推荐的模板类型）
   const availableGroups = getAvailableTemplateGroups();
-  
-  // 模板类型配置（包含所有类型，但根据可用性启用/禁用）
+
+  // 模板类型配置（包含所有类型）
   const allTemplateCategories = [
     { value: "Computer Vision", label: "计算机视觉", group: "Computer Vision" },
     { value: "Natural Language Processing", label: "自然语言处理", group: "Natural Language Processing" },
@@ -1615,16 +1677,36 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
     { value: "Custom Template", label: "自定义模板", group: "Custom Template" },
   ];
 
-  // 过滤出可用的模板类型（用于下拉选项）
-  const availableTemplateCategories = allTemplateCategories.filter(cat => {
-    // 对于"自定义模板"（点云），如果数据源分类是点云，则可用
-    if (cat.value === "Custom Template") {
-      const selectedDataset = datasets.find((d) => d.id === formData.dataset_id);
-      return selectedDataset?.data_source_category === '点云';
-    }
-    // 其他类型检查是否在可用列表中
-    return availableGroups.includes(cat.group);
-  });
+  // 获取所有模板类型，推荐的排在前面，其他类型也可见可以选择
+  const getSortedTemplateCategories = () => {
+    // 分离推荐的和其他类型
+    const recommended = [];
+    const others = [];
+
+    allTemplateCategories.forEach(cat => {
+      // 对于"自定义模板"（点云），如果数据源分类是点云，则作为推荐
+      if (cat.value === "Custom Template") {
+        const selectedDataset = datasets.find((d) => d.id === formData.dataset_id);
+        if (selectedDataset?.data_source_category === '点云') {
+          recommended.push(cat);
+        } else {
+          others.push(cat);
+        }
+      } else if (availableGroups.includes(cat.group)) {
+        // 推荐的模板类型
+        recommended.push(cat);
+      } else {
+        // 其他类型也可见可以选择
+        others.push(cat);
+      }
+    });
+
+    // 推荐的排在前面，其他的排在后面
+    return [...recommended, ...others];
+  };
+
+  // 获取排序后的模板类型列表（用于下拉选项）
+  const availableTemplateCategories = getSortedTemplateCategories();
 
   // 根据当前选中的模板类型过滤模板
   const getFilteredTemplates = (category) => {
@@ -1713,22 +1795,22 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
     }
   }, [formData.template_category]);
 
-  // 初始化：如果当前选中的类型不可用，自动选择第一个可用的类型
+  // 初始化：根据数据源分类推荐模板类型，默认选择到可选范围第1个
   React.useEffect(() => {
     const selectedDataset = datasets.find((d) => d.id === formData.dataset_id);
     const availableGroups = getAvailableTemplateGroups();
-    
-    if (availableGroups.length > 0 && !formData.template_id) {
-      // 如果没有选择模板，且formData中的分类不可用，选择第一个可用的分类
-      const formDataCategory = formData.template_category;
-      const formDataCategoryAvailable = formDataCategory && availableTemplateCategories.find(cat => cat.value === formDataCategory);
-      
-      if (!formDataCategoryAvailable) {
-        // 如果formData中的分类不可用，选择第一个可用的分类
-        const firstAvailable = availableTemplateCategories[0];
-        if (firstAvailable) {
-          onCategoryChange(firstAvailable.value);
-          updateFormData("template_category", firstAvailable.value);
+
+    // 如果选择了数据集且有推荐的模板类型，且还没有选择模板
+    if (selectedDataset && availableGroups.length > 0 && !formData.template_id) {
+      // 获取推荐的第一个模板类型（可选范围第1个）
+      const firstRecommended = availableGroups[0];
+
+      // 如果当前选中的分类不在推荐列表中，或者还没有选择分类，则选择推荐的第一个
+      const currentCategory = formData.template_category;
+      if (!currentCategory || !availableGroups.includes(currentCategory)) {
+        if (firstRecommended) {
+          onCategoryChange(firstRecommended);
+          updateFormData("template_category", firstRecommended);
         }
       }
     }
@@ -1902,7 +1984,7 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
                 <ul className={cn("task-config-wizard").elem("labels-list").toClassName()}>
                   {formData.labels.map((label, index) => (
                     <li key={index} className={cn("task-config-wizard").elem("label-item").toClassName()}>
-                      <span 
+                      <span
                         className={cn("task-config-wizard").elem("label-color").toClassName()}
                         style={{ backgroundColor: label.background || "#5AC8FA" }}
                       />
@@ -2000,7 +2082,7 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api }) => {
         });
         const data = response?.response || response || [];
         setStandardSeries(Array.isArray(data) ? data : []);
-        
+
         // 初始化质量权重（如果还没有设置）
         if (Object.keys(formData.quality_weights || {}).length === 0 && data.length > 0) {
           const initialWeights = {};
@@ -2344,7 +2426,6 @@ const Step5Review = ({ formData, updateFormData, reviewers, annotators, onSave }
       <div className={cn("task-config-wizard").elem("task-name-note").toClassName()}>
         {formData.task_name || "任务名称"}
       </div>
-
       {/* 1. 审核基础规则 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
         <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
@@ -2618,7 +2699,6 @@ const Step5Review = ({ formData, updateFormData, reviewers, annotators, onSave }
           </label>
         </div>
       </div>
-
       {/* 配置建议 */}
       <div className={cn("task-config-wizard").elem("config-suggestion").toClassName()}>
         <div className={cn("task-config-wizard").elem("config-suggestion-title").toClassName()}>
@@ -2628,22 +2708,6 @@ const Step5Review = ({ formData, updateFormData, reviewers, annotators, onSave }
           <li>顺序审核适合需要多轮严格把关的场景</li>
           <li>建议搭配"所有标注均通过审核"条件使用，确保每一轮质量</li>
         </ul>
-      </div>
-
-      {/* 操作栏按钮 */}
-      <div className={cn("task-config-wizard").elem("review-actions").toClassName()}>
-        <Button onClick={() => {}} disabled look="outlined">
-          导出
-        </Button>
-        <Button onClick={() => {}} disabled look="outlined">
-          导入
-        </Button>
-        <Button onClick={handleReset} look="outlined">
-          重置
-        </Button>
-        <Button onClick={onSave}>
-          保存
-        </Button>
       </div>
     </div>
   );
@@ -2762,7 +2826,7 @@ const DatasetSelectModal = ({
           </div>
           <Button onClick={onClose} look="ghost" size="small">×</Button>
         </div>
-        
+
         <div className={cn("task-config-wizard").elem("modal-content").toClassName()}>
           {/* 搜索和筛选 */}
           <div className={cn("task-config-wizard").elem("dataset-filter-row").toClassName()}>
@@ -2826,7 +2890,7 @@ const DatasetSelectModal = ({
                   {datasets.map((dataset) => {
                     const isSelected = dataset.id === selectedDatasetId;
                     const status = getStatusDisplay(dataset);
-                    
+
                     return (
                       <tr
                         key={dataset.id}
@@ -2869,7 +2933,7 @@ const DatasetSelectModal = ({
 
         <div className={cn("task-config-wizard").elem("modal-footer").toClassName()}>
           <Button onClick={onClose} look="outlined">取消</Button>
-          <Button 
+          <Button
             onClick={onConfirm}
             disabled={!selectedDatasetId}
           >
@@ -2921,7 +2985,7 @@ const AddMemberModal = ({
           </div>
           <Button onClick={onClose} look="ghost" size="small">×</Button>
         </div>
-        
+
         <div className={cn("task-config-wizard").elem("modal-content").toClassName()}>
           {/* 搜索栏 */}
           <div className={cn("task-config-wizard").elem("member-search-row").toClassName()}>
@@ -2944,11 +3008,11 @@ const AddMemberModal = ({
               placeholder="角色过滤"
               style={{ width: 120, marginLeft: 8 }}
             />
-            <Button 
-              onClick={onSearch} 
+            <Button
+              onClick={onSearch}
               variant="primary"
               look="outlined"
-              size="small" 
+              size="small"
               style={{ marginLeft: 8 }}
             >
               搜索
@@ -3007,7 +3071,7 @@ const AddMemberModal = ({
                     if (!role) {
                       role = isTaskManager ? "项目负责人" : "标注员";
                     }
-                    
+
                     return (
                       <tr key={user.id} style={isTaskManager ? { opacity: 0.6, backgroundColor: "#f5f5f5" } : {}}>
                         <td>
@@ -3097,7 +3161,7 @@ const TemplateSelectModal = ({
           </div>
           <Button onClick={onClose} look="ghost" size="small">×</Button>
         </div>
-        
+
         <div className={cn("task-config-wizard").elem("modal-content").toClassName()}>
           {category === "Custom Template" ? (
             <div className={cn("task-config-wizard").elem("template-empty").toClassName()}>
@@ -3113,7 +3177,7 @@ const TemplateSelectModal = ({
                 const isSelected = selectedTemplateId === template.title || selectedTemplateId === template.name;
                 const chineseName = getTemplateChineseName(template);
                 const templateKey = template.title || template.name;
-                
+
                 return (
                   <div
                     key={templateKey}

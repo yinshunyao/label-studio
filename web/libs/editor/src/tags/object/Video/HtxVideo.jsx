@@ -21,7 +21,7 @@ import { useFullscreen } from "../../../hooks/useFullscreen";
 import { useToggle } from "../../../hooks/useToggle";
 import { cn } from "../../../utils/bem";
 import ResizeObserver from "../../../utils/resize-observer";
-import { clamp, isDefined } from "../../../utils/utilities";
+import { clamp, isDefined, resolveLocalStorageURL } from "../../../utils/utilities";
 import "./Video.scss";
 import { VideoRegions } from "./VideoRegions";
 import { ff } from "@humansignal/core";
@@ -588,7 +588,7 @@ const HtxVideoView = ({ item, store }) => {
                 )}
                 <VideoCanvas
                   ref={item.ref}
-                  src={item._value}
+                  src={resolveLocalStorageURL(item._value)}
                   width={videoSize[0]}
                   height={videoSize[1]}
                   muted={item.muted}

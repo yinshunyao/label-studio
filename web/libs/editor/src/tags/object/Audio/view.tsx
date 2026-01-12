@@ -15,6 +15,7 @@ import { cn } from "../../../utils/bem";
 import { useSpectrogramControls as useSpectrogramControlsHook } from "../../../lib/AudioUltra/hooks/useSpectrogramControls";
 import { getCurrentTheme } from "@humansignal/ui";
 import { FF_AUDIO_SPECTROGRAMS, isFF } from "../../../utils/feature-flags";
+import { resolveLocalStorageURL } from "../../../utils/utilities";
 
 import "./view.scss";
 
@@ -40,7 +41,7 @@ const AudioView: FC<AudioProps> = observer(
     const isDarkMode = getCurrentTheme() === "Dark";
 
     const { waveform, ...controls } = useWaveform(rootRef, {
-      src: item._value,
+      src: resolveLocalStorageURL(item._value),
       autoLoad: false,
       waveColor: isDarkMode ? "rgba(150,150,150,0.8)" : "rgba(150,150,150,0.8)",
       gridColor: isDarkMode ? "rgba(150,150,150,0.8)" : "rgba(150,150,150,0.9)",

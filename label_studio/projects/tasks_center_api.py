@@ -269,6 +269,7 @@ def get_status_filters_for_role(role):
     elif role == 'admin' or role == 'super_admin':  # 管理员和超级管理员
         status_filters.update({
             'draft': '草稿',
+            'starting': '启动中',
             'annotating': '标注中',
             'correction': '整改中',
             'quality_checking': '质检中',
@@ -377,6 +378,7 @@ def filter_projects_by_status(queryset, status, role):
         # 管理员和超级管理员可以使用所有状态筛选
         state_mapping = {
             'draft': ProjectStateChoices.CREATED,
+            'starting': ProjectStateChoices.STARTING,
             'annotating': [ProjectStateChoices.IN_PROGRESS, ProjectStateChoices.ANNOTATING],
             'correction': ProjectStateChoices.CORRECTION,
             'quality_checking': ProjectStateChoices.QUALITY_CHECKING,
@@ -611,6 +613,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                 # 标注员看到真实的任务状态（和管理员相同的映射，但草稿状态对标注员不可见）
                 state_mapping = {
                     ProjectStateChoices.CREATED: '草稿',
+                    ProjectStateChoices.STARTING: '启动中',
                     ProjectStateChoices.IN_PROGRESS: '标注中',
                     ProjectStateChoices.ANNOTATING: '标注中',
                     ProjectStateChoices.CORRECTION: '整改中',
@@ -620,6 +623,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                     ProjectStateChoices.RECHECKING: '复核中',
                     ProjectStateChoices.COMPLETED: '已完成',
                     'CREATED': '草稿',
+                    'STARTING': '启动中',
                     'IN_PROGRESS': '标注中',
                     'ANNOTATING': '标注中',
                     'ANNOTATION_IN_PROGRESS': '标注中',
@@ -706,6 +710,7 @@ class TasksCenterListAPI(generics.ListAPIView):
             # 标注员看到真实的任务状态（和管理员相同的映射，但草稿状态对标注员不可见）
             state_mapping = {
                 ProjectStateChoices.CREATED: '草稿',
+                ProjectStateChoices.STARTING: '启动中',
                 ProjectStateChoices.IN_PROGRESS: '标注中',
                 ProjectStateChoices.ANNOTATING: '标注中',
                 ProjectStateChoices.CORRECTION: '整改中',
@@ -715,6 +720,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                 ProjectStateChoices.RECHECKING: '复核中',
                 ProjectStateChoices.COMPLETED: '已完成',
                 'CREATED': '草稿',
+                'STARTING': '启动中',
                 'IN_PROGRESS': '标注中',
                 'ANNOTATING': '标注中',
                 'ANNOTATION_IN_PROGRESS': '标注中',
@@ -1434,13 +1440,12 @@ class TaskStartAPI(generics.GenericAPIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
             
-            # 转换状态为ANNOTATING（标注中）（先转换状态，确保成功后再保存is_draft）
-            # 使用ANNOTATING作为启动后的初始工作状态，与IN_PROGRESS兼容
+            # 先转换状态为STARTING（启动中）
             try:
                 # 检查FSM是否启用
                 is_fsm_enabled = StateManager._is_fsm_enabled(user=request.user)
                 logger.info(
-                    f"Transitioning project state to ANNOTATING: project_id={project.id}, "
+                    f"Transitioning project state to STARTING: project_id={project.id}, "
                     f"is_fsm_enabled={is_fsm_enabled}, "
                     f"current_state={current_state}, "
                     f"user_id={request.user.id}, "
@@ -1453,33 +1458,33 @@ class TaskStartAPI(generics.GenericAPIView):
                     from fsm.state_models import ProjectState
                     ProjectState.objects.create(
                         project=project,
-                        state=ProjectStateChoices.ANNOTATING,
+                        state=ProjectStateChoices.STARTING,
                         previous_state=current_state,
-                        transition_name='task_started',
+                        transition_name='task_starting',
                         triggered_by=request.user,
                         context_data={},
-                        reason='管理员启动任务（FSM未启用）',
+                        reason='管理员启动任务，开始异步迁移文件（FSM未启用）',
                         organization_id=request.user.active_organization_id,
                         created_by_id=project.created_by_id if project.created_by_id else None,
                     )
-                    logger.info(f"State record created directly (FSM disabled) for project {project.id}, state=ANNOTATING")
+                    logger.info(f"State record created directly (FSM disabled) for project {project.id}, state=STARTING")
                 else:
                     # FSM已启用，使用transition_state
                     logger.info(f"FSM is enabled, using transition_state for project {project.id}")
                     success = StateManager.transition_state(
                         entity=project,
-                        new_state=ProjectStateChoices.ANNOTATING,  # 使用ANNOTATING表示标注中
-                        transition_name='task_started',
+                        new_state=ProjectStateChoices.STARTING,  # 使用STARTING表示启动中
+                        transition_name='task_starting',
                         user=request.user,
                         organization_id=request.user.active_organization_id,
-                        reason='管理员启动任务',
+                        reason='管理员启动任务，开始异步迁移文件',
                         force_state_record=True  # 强制创建状态记录
                     )
                     logger.info(f"transition_state returned: success={success} for project {project.id}")
                     
                     if not success:
                         logger.error(
-                            f"State transition to ANNOTATING failed: "
+                            f"State transition to STARTING failed: "
                             f"project_id={project.id}, "
                             f"is_fsm_enabled={is_fsm_enabled}"
                         )
@@ -1494,77 +1499,10 @@ class TaskStartAPI(generics.GenericAPIView):
                     fsm_cache = get_fsm_cache()
                     fsm_cache.delete(cache_key)
                     logger.info(f"Cache cleared for project {project.id}, cache_key={cache_key}")
-                    
-                    # 验证状态记录是否真的被创建（直接查询数据库）
-                    from fsm.state_models import ProjectState
-                    latest_state_record = ProjectState.objects.filter(
-                        project_id=project.id
-                    ).order_by('-id').first()
-                    
-                    logger.info(
-                        f"State record verification: project_id={project.id}, "
-                        f"record_exists={latest_state_record is not None}, "
-                        f"record_state={latest_state_record.state if latest_state_record else None}, "
-                        f"record_id={latest_state_record.id if latest_state_record else None}, "
-                        f"total_records={ProjectState.objects.filter(project_id=project.id).count()}"
-                    )
-                    
-                    if latest_state_record is None:
-                        logger.error(
-                            f"State record was not created in database after transition_state returned True: "
-                            f"project_id={project.id}, "
-                            f"is_fsm_enabled={is_fsm_enabled}, "
-                            f"transition_state_returned={success}, "
-                            f"target_state=ANNOTATING, "
-                            f"current_state={current_state}"
-                        )
-                        return Response(
-                            {'error': '启动任务失败，请稍后重试'},
-                            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                        )
-                    
-                    # 验证状态是否为ANNOTATING或IN_PROGRESS（两者都表示标注中）
-                    expected_states = [
-                        ProjectStateChoices.ANNOTATING,
-                        ProjectStateChoices.IN_PROGRESS,
-                        'ANNOTATING',
-                        'IN_PROGRESS'
-                    ]
-                    if latest_state_record.state not in expected_states:
-                        logger.error(
-                            f"State record created but with wrong state: "
-                            f"project_id={project.id}, "
-                            f"expected=ANNOTATING or IN_PROGRESS, "
-                            f"got={latest_state_record.state}, "
-                            f"record_id={latest_state_record.id}"
-                        )
-                        return Response(
-                            {'error': '启动任务失败，请稍后重试'},
-                            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                        )
-                    
-                    # 再次清除缓存并验证状态
-                    fsm_cache.delete(cache_key)
-                    final_state = StateManager.get_current_state_value(project)
-                    logger.info(
-                        f"Final state verification: project_id={project.id}, "
-                        f"final_state={final_state}, "
-                        f"db_state={latest_state_record.state}"
-                    )
-                    
-                    if final_state is not None and final_state not in expected_states:
-                        logger.warning(
-                            f"State record exists but get_current_state_value returned different state: "
-                            f"project_id={project.id}, "
-                            f"expected=ANNOTATING or IN_PROGRESS, "
-                            f"got={final_state}, "
-                            f"db_state={latest_state_record.state}"
-                        )
-                        # 不返回错误，因为状态记录已经正确创建，可能是缓存问题
                 
             except Exception as e:
                 logger.error(
-                    f"Failed to transition task state: "
+                    f"Failed to transition task state to STARTING: "
                     f"project_id={project.id}, "
                     f"error={str(e)}",
                     exc_info=True
@@ -1582,50 +1520,19 @@ class TaskStartAPI(generics.GenericAPIView):
                 project.task_config = project.task_config_draft
             project.save()
             
-            # 最终验证：再次从数据库查询状态，确保状态记录已创建
-            from fsm.state_models import ProjectState
-            final_state_record = ProjectState.objects.filter(
-                project_id=project.id
-            ).order_by('-id').first()
+            # 启动异步任务，从数据集迁移文件到项目的标注文件列表
+            from projects.tasks import sync_dataset_files_to_project_background
+            from core.redis import start_job_async_or_sync
             
-            logger.info(
-                f"Final state record check after save: project_id={project.id}, "
-                f"record_exists={final_state_record is not None}, "
-                f"record_state={final_state_record.state if final_state_record else None}, "
-                f"total_records={ProjectState.objects.filter(project_id=project.id).count()}"
+            logger.info(f"Starting async file sync for project {project.id}")
+            start_job_async_or_sync(
+                sync_dataset_files_to_project_background,
+                project.id,
+                request.user.id,
+                queue_name='high',
             )
-            
-            if final_state_record is None:
-                logger.error(
-                    f"CRITICAL: State record not found after task start: "
-                    f"project_id={project.id}, "
-                    f"is_fsm_enabled={StateManager._is_fsm_enabled(user=request.user)}"
-                )
-                return Response(
-                    {'error': '启动任务失败，状态记录未创建，请稍后重试'},
-                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                )
-            
-            # 验证状态是否为ANNOTATING或IN_PROGRESS
-            expected_states = [
-                ProjectStateChoices.ANNOTATING,
-                ProjectStateChoices.IN_PROGRESS,
-                'ANNOTATING',
-                'IN_PROGRESS'
-            ]
-            if final_state_record.state not in expected_states:
-                logger.error(
-                    f"CRITICAL: Final state record has wrong state: "
-                    f"project_id={project.id}, "
-                    f"expected=ANNOTATING or IN_PROGRESS, "
-                    f"got={final_state_record.state}"
-                )
-                return Response(
-                    {'error': '启动任务失败，状态不正确，请稍后重试'},
-                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                )
         
-        return Response({'message': '任务启动成功', 'id': project.id}, status=status.HTTP_200_OK)
+        return Response({'message': '任务启动中，正在异步同步标注文件...', 'id': project.id}, status=status.HTTP_200_OK)
 
 
 @extend_schema(
@@ -1684,6 +1591,22 @@ class TaskResetAPI(generics.GenericAPIView):
                 {'error': '任务已经是草稿状态，无需重置'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        
+        # 如果状态为STARTING，检查权限：只有管理员或创建者可以重置
+        if current_state == ProjectStateChoices.STARTING or current_state == 'STARTING':
+            # 检查用户是否是管理员或创建者
+            is_admin = request.user.is_staff or request.user.is_superuser
+            is_creator = project.created_by_id == request.user.id
+            
+            # 检查用户角色（通过role字段）
+            user_role = get_user_role(request.user)
+            is_admin_role = user_role in ['admin', 'super_admin']
+            
+            if not (is_admin or is_creator or is_admin_role):
+                return Response(
+                    {'error': '只有管理员或任务创建者可以重置启动中的任务'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
         
         # 如果状态为None，说明没有状态记录，直接创建CREATED状态
         if current_state is None:
@@ -1804,8 +1727,14 @@ class TaskResetAPI(generics.GenericAPIView):
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
                 )
             
-            # 状态转换成功后，再保存is_draft
+            # 状态转换成功后，再保存is_draft，并清空待标注文件列表（tasks）
             project.is_draft = True
+            
+            # 清空任务中的待标注文件列表
+            from tasks.models import Task
+            deleted_count, _ = Task.objects.filter(project=project).delete()
+            logger.info(f"Deleted {deleted_count} tasks for project {project.id} during reset")
+            
             project.save()
             
             # 最终验证：再次从数据库查询状态，确保状态记录已创建

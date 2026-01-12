@@ -1,6 +1,6 @@
 import { types, getParent } from "mobx-state-tree";
 import { FileLoader } from "../../../utils/FileLoader";
-import { clamp } from "../../../utils/utilities";
+import { clamp, resolveLocalStorageURL } from "../../../utils/utilities";
 import { FF_IMAGE_MEMORY_USAGE, isFF } from "../../../utils/feature-flags";
 
 const fileLoader = new FileLoader();
@@ -79,6 +79,9 @@ export const ImageEntity = types
     preload() {
       if (self.ensurePreloaded() || !self.src) return;
 
+      // Resolve local storage URL if needed
+      const resolvedSrc = resolveLocalStorageURL(self.src);
+
       if (isFF(FF_IMAGE_MEMORY_USAGE)) {
         self.setDownloading(true);
         new Promise((resolve) => {
@@ -87,7 +90,7 @@ export const ImageEntity = types
           const crossOrigin = self.imageCrossOrigin;
           if (crossOrigin) img.crossOrigin = crossOrigin;
           img.onload = () => {
-            self.setCurrentSrc(self.src);
+            self.setCurrentSrc(resolvedSrc);
             self.setDownloaded(true);
             self.setProgress(1);
             self.setDownloading(false);
@@ -99,14 +102,14 @@ export const ImageEntity = types
             self.setDownloading(false);
             resolve();
           };
-          img.src = self.src;
+          img.src = resolvedSrc;
         });
         return;
       }
 
       self.setDownloading(true);
       fileLoader
-        .download(self.src, (_t, _l, progress) => {
+        .download(resolvedSrc, (_t, _l, progress) => {
           self.setProgress(progress);
         })
         .then((url) => {

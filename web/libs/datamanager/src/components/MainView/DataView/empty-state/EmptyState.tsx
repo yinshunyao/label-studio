@@ -287,6 +287,21 @@ export const EmptyState: FC<EmptyStateProps> = ({
   }
 
   // Default case: show import functionality (existing behavior for Owners/Admins/Managers)
+  // But if there's no data, hide import functionality and show message about configuring from Tasks Center
+  const hasNoData = !_hasData;
+  
+  if (hasNoData) {
+    // When there's no data, hide import functionality and show message
+    return renderEmptyStateLayout({
+      icon: <IconInbox />,
+      title: "暂无标注文件",
+      description: '标注任务统一从"任务中心"配置数据源，请在任务中心启动任务后查看标注文件',
+      testId: "empty-state-label",
+      ariaLabelledBy: "dm-empty-title",
+      ariaDescribedBy: "dm-empty-desc",
+    });
+  }
+  
   return renderEmptyStateLayout({
     icon: <IconUpload />,
     title: "Import data to get your project started",

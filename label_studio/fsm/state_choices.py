@@ -63,6 +63,7 @@ class ProjectStateChoices(models.TextChoices):
 
     # Setup States
     CREATED = 'CREATED', _('Created')  # 草稿
+    STARTING = 'STARTING', _('Starting')  # 启动中
 
     # Work States
     IN_PROGRESS = 'IN_PROGRESS', _('In Progress')  # 标注中

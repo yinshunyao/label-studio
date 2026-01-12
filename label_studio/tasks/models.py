@@ -462,8 +462,42 @@ class Task(TaskMixin, FsmHistoryStateModel):
 
             # try resolve URLs via storage associated with that task
             for field in task_data:
+                value = task_data[field]
+                
+                # 处理服务器文件存储的特殊格式：local-storage://relative_path
+                if isinstance(value, str) and value.startswith('local-storage://'):
+                    # 提取相对路径
+                    relative_path = value.replace('local-storage://', '')
+                    # 转换为API URL，使用preview接口格式
+                    from django.urls import reverse
+                    from urllib.parse import quote
+                    api_path = reverse('data_sources:local-storage-preview') + f'?path={quote(relative_path)}'
+                    task_data[field] = urljoin(settings.HOSTNAME, api_path)
+                    continue
+                
+                # 检查是否是相对路径（不是URL，且不包含协议）
+                # 如果项目配置了数据集，且数据源是本地存储，则可能是服务器文件存储的相对路径
+                if isinstance(value, str) and not string_is_url(value) and not value.startswith('/'):
+                    # 检查项目是否配置了数据集，且数据源是本地存储
+                    config = project.task_config or project.task_config_draft or {}
+                    dataset_id = config.get('dataset_id') or config.get('data_source_id')
+                    if dataset_id:
+                        try:
+                            from datasets.models import Dataset
+                            dataset = Dataset.objects.get(id=dataset_id)
+                            if dataset.data_source and dataset.data_source.storage_type == 'local':
+                                # 这是服务器文件存储的相对路径，转换为API URL
+                                from django.urls import reverse
+                                from urllib.parse import quote
+                                api_path = reverse('data_sources:local-storage-preview') + f'?path={quote(value)}'
+                                task_data[field] = urljoin(settings.HOSTNAME, api_path)
+                                continue
+                        except Exception:
+                            # 如果获取数据集失败，继续后续处理
+                            pass
+                
                 # file saved in django file storage
-                prepared_filename = self.prepare_filename(task_data[field])
+                prepared_filename = self.prepare_filename(value)
                 if settings.CLOUD_FILE_STORAGE_ENABLED and self.is_upload_file(prepared_filename):
                     # permission check: resolve uploaded files to the project only
                     file_upload = fast_first(FileUpload.objects.filter(project=project, file=prepared_filename))
@@ -479,10 +513,10 @@ class Task(TaskMixin, FsmHistoryStateModel):
                 # TODO: to resolve nested lists and dicts we should improve get_storage_by_url(),
                 # Now always using get_storage_by_url to ensure the storage with the correct bucket is used
                 # As a last fallback we can use self.storage which is the storage the Task was imported from
-                storage = get_storage_by_url(task_data[field], storage_objects) or self.storage
+                storage = get_storage_by_url(value, storage_objects) or self.storage
                 if storage:
                     try:
-                        resolved_uri = storage.resolve_uri(task_data[field], self)
+                        resolved_uri = storage.resolve_uri(value, self)
                     except Exception as exc:
                         logger.debug(exc, exc_info=True)
                         resolved_uri = None
