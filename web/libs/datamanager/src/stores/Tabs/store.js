@@ -194,7 +194,7 @@ export const TabStore = types
         ...(existingTab ?? viewSnapshot ?? {}),
       };
       const lastView = self.views[self.views.length - 1];
-      const newTitle = snapshot.title ?? `New Tab ${self.views.length + 1}`;
+      const newTitle = snapshot.title ?? `新标签 ${self.views.length + 1}`;
       const newID = snapshot.id ?? (lastView?.id ? lastView.id + 1 : 0);
 
       const defaultHiddenColumns = self.defaultHidden

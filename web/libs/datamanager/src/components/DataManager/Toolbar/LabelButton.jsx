@@ -94,14 +94,13 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
             style={primaryStyle}
             onClick={onLabelAll}
           >
-            Label {selectedCount ? selectedCount : "All"} Task
-            {!selectedCount || selectedCount > 1 ? "s" : ""}
+            {selectedCount ? `标注 ${selectedCount} 个任务` : "标注所有任务"}
           </Button>
           <Dropdown.Trigger
             align="bottom-right"
             content={
               <Menu size="compact">
-                <Menu.Item onClick={onLabelVisible}>Label Tasks As Displayed</Menu.Item>
+                <Menu.Item onClick={onLabelVisible}>标注显示的任务</Menu.Item>
               </Menu>
             }
           >

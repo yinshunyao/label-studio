@@ -31,7 +31,7 @@ export const WebhookDeleteModal = ({ onDelete }) => {
             }}
             aria-label="Cancel webhook deletion"
           >
-            Cancel
+            取消
           </Button>
           <Button
             variant="negative"

@@ -64,7 +64,7 @@ export default inject("store")(
       const canSkip = taskAllowSkip || hasForceSkipPermission;
       const skipDisabled = disabled || !canSkip;
 
-      const skipTooltip = canSkip ? "Cancel (skip) task: [ Ctrl+Space ]" : "This task cannot be skipped";
+      const skipTooltip = canSkip ? "取消(跳过)任务[ Ctrl+Space ]" : "This task cannot be skipped";
 
       const showInfoIcon = !taskAllowSkip && hasForceSkipPermission;
 

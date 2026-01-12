@@ -196,7 +196,7 @@ export const ImportDialog = ({ open, onOpenChange, onImport }: ImportDialogProps
 
         <DialogFooter>
           <Button variant="neutral" onClick={handleCancel}>
-            Cancel
+            取消
           </Button>
           <Button onClick={handleImport} disabled={!importText.trim()}>
             Import Hotkeys

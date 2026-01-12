@@ -81,9 +81,9 @@ export const Inner = () => {
             look="outlined"
             waiting={waiting}
             onClick={onCancel}
-            aria-label="Cancel import"
+            aria-label="取消导入"
           >
-            Cancel
+            取消
           </Button>
           <Button
             size="small"

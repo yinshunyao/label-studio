@@ -57,7 +57,7 @@ export const AcceptButton = memo(
     return (
       <Button
         key="accept"
-        tooltip="Accept annotation: [ Ctrl+Enter ]"
+        tooltip="接受标注: [ Ctrl+Enter ]"
         aria-label="accept-annotation"
         disabled={disabled}
         onClick={async () => {
@@ -66,7 +66,7 @@ export const AcceptButton = memo(
           store.acceptAnnotation();
         }}
       >
-        {hasChanges ? "Fix + Accept" : "Accept"}
+        {hasChanges ? "修正并接受" : "接受"}
       </Button>
     );
   }),
@@ -106,20 +106,20 @@ export const SkipButton = memo(
     const canSkip = taskAllowSkip || hasForceSkipPermission;
     const isDisabled = disabled || !canSkip;
 
-    const tooltip: string = canSkip ? "Cancel (skip) task [ Ctrl+Space ]" : "This task cannot be skipped";
+    const tooltip: string = canSkip ? "取消(跳过)任务[ Ctrl+Space ]" : "这个任务不能被跳过";
 
     const showInfoIcon = !taskAllowSkip && hasForceSkipPermission;
 
     return (
       <>
         {showInfoIcon && (
-          <Tooltip title="Annotators and Reviewers will not be able to skip this task">
+          <Tooltip title="标注人员和审核人员将无法跳过此任务">
             <IconInfoOutline width={20} height={20} className="text-neutral-content ml-auto cursor-pointer" />
           </Tooltip>
         )}
         <Button
           key="skip"
-          aria-label="skip-task"
+          aria-label="跳过任务"
           disabled={isDisabled}
           look="outlined"
           tooltip={tooltip}
@@ -148,8 +148,8 @@ export const UnskipButton = memo(
     return (
       <Button
         key="cancel-skip"
-        tooltip="Cancel skip: []"
-        aria-label="cancel-skip"
+        tooltip="取消跳过: []"
+        aria-label="取消"
         look="outlined"
         disabled={disabled}
         onClick={async () => {
@@ -160,7 +160,7 @@ export const UnskipButton = memo(
           store.unskipTask();
         }}
       >
-        Cancel skip
+        取消跳过
       </Button>
     );
   }),

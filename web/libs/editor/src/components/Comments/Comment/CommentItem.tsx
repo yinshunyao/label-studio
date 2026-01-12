@@ -220,7 +220,7 @@ export const CommentItem: FC<CommentItemProps> = observer(
                   >
                     Yes
                   </Button>
-                  <Button onClick={() => setConfirmMode(false)} size="small" aria-label="Cancel delete">
+                  <Button onClick={() => setConfirmMode(false)} size="small" aria-label="取消删除">
                     No
                   </Button>
                 </div>
@@ -268,7 +268,7 @@ export const CommentItem: FC<CommentItemProps> = observer(
                             }
                           }}
                         >
-                          {isEditMode ? "Cancel edit" : "Edit"}
+                          {isEditMode ? "取消" : "编辑"}
                         </Menu.Item>
                         <Menu.Item onClick={toggleLink}>{regionRef?.region ? "Unlink" : "Link to..."}</Menu.Item>
                         {!isConfirmDelete && (

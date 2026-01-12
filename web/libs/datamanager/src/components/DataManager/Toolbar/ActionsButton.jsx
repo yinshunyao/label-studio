@@ -162,34 +162,34 @@ const invokeAction = (action, destructive, store, formRef) => {
     if (destructive && !title) {
       // Extract object type from action ID and title
       const objectMap = {
-        delete_tasks: "tasks",
-        delete_annotations: "annotations",
-        delete_predictions: "predictions",
-        delete_reviews: "reviews",
-        delete_reviewers: "review assignments",
-        delete_annotators: "annotator assignments",
-        delete_ground_truths: "ground truths",
+        delete_tasks: "任务",
+        delete_annotations: "标注结果",
+        delete_predictions: "预测结果",
+        delete_reviews: "审核记录",
+        delete_reviewers: "审核人员分配",
+        delete_annotators: "标注人员分配",
+        delete_ground_truths: "真值数",
       };
 
-      const objectType = objectMap[action.id] || action.title.toLowerCase().replace("delete ", "");
-      dialogTitle = `Delete selected ${objectType}?`;
+      const objectType = objectMap[action.id] || action.title.toLowerCase().replace("删除", "");
+      dialogTitle = `删除选择${objectType}?`;
 
       // Convert to title case for button text
       const titleCaseObject = objectType
         .split(" ")
         .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
         .join(" ");
-      okButtonText = `Delete ${titleCaseObject}`;
+      okButtonText = `删除${titleCaseObject}`;
     }
 
     if (destructive && !form) {
       // Use standardized warning message for simple delete actions
-      const objectType = dialogTitle ? dialogTitle.replace("Delete selected ", "").replace("?", "") : "items";
-      dialogText = `You are about to delete the selected ${objectType}.\n\nThis can't be undone.`;
+      const objectType = dialogTitle ? dialogTitle.replace("删除选择", "").replace("?", "") : "items";
+      dialogText = `您即将删除选中的${objectType}。\n\n该操作不可恢复。`;
     }
 
     dialog({
-      title: dialogTitle ? dialogTitle : destructive ? "Destructive action" : "Confirm action",
+      title: dialogTitle ? dialogTitle : destructive ? "Destructive action" : "确认操作",
       body: <DialogContent text={dialogText} form={form} formRef={formRef} store={store} action={action} />,
       buttonLook: destructive ? "negative" : "primary",
       okText: destructive ? okButtonText : undefined,
@@ -228,7 +228,7 @@ export const ActionsButton = injector(
     const actionButtons = actions.map((action) => (
       <ActionButton key={action.id} action={action} parentRef={formRef} store={store} formRef={formRef} />
     ));
-    const recordTypeLabel = isFFLOPSE3 && store.SDK.type === "DE" ? "Record" : "Task";
+    const recordTypeLabel = isFFLOPSE3 && store.SDK.type === "DE" ? "记录" : "任务";
 
     return (
       <Dropdown.Trigger
@@ -256,7 +256,7 @@ export const ActionsButton = injector(
           aria-label="Tasks Actions"
           {...rest}
         >
-          {selectedCount > 0 ? `${selectedCount} ${recordTypeLabel}${selectedCount > 1 ? "s" : ""}` : "Actions"}
+          {selectedCount > 0 ? `${selectedCount} ${recordTypeLabel}` : "操作"}
         </Button>
       </Dropdown.Trigger>
     );

@@ -103,13 +103,12 @@ actions: list[DataManagerAction] = [
     {
         'entry_point': predictions_to_annotations,
         'permission': all_permissions.tasks_change,
-        'title': 'Create Annotations From Predictions',
+        'title': '从预测结果创建标注',
         'order': 91,
         'dialog': {
-            'title': 'Create Annotations From Predictions',
-            'text': 'Create annotations from predictions using selected predictions set '
-            'for each selected task. '
-            'Your account will be assigned as an owner to those annotations. ',
+            'title': '从预测结果创建标注',
+            'text': '为每个选中的任务，使用所选的预测集生成标注。'
+                '这些标注的所有者将被设置为您的账户。',
             'type': 'confirm',
             'form': predictions_to_annotations_form,
         },

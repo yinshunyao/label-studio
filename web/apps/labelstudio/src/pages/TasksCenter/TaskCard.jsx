@@ -73,8 +73,12 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
             {/* 执行按钮：标注中或整改中状态显示 */}
             {canExecute && (
               <Button
-                as={NavLink}
-                to={`/tasks-center/${task.id}/execute`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  // 打开新窗口跳转到 Projects 页面
+                  window.open(`/projects/${task.id}/data`, '_blank');
+                }}
                 size="small"
                 variant="primary"
                 className={cn("task-card").elem("action-btn").toClassName()}

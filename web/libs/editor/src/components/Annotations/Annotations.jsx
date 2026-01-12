@@ -155,7 +155,7 @@ const Annotation = observer(({ item, store }) => {
               onConfirm={confirm}
               okText="Delete"
               okType="danger"
-              cancelText="Cancel"
+              cancelText="取消"
             >
               <Button size="small" look="string" variant="negative" aria-label="Delete selected annotation">
                 <DeleteOutlined />

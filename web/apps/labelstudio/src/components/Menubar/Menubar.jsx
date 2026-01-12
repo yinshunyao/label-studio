@@ -101,7 +101,10 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
 
   const config = useConfig();
   // 恢复侧边栏展开/收起功能
-  const [sidebarOpened, setSidebarOpened] = useState(defaultOpened !== false);
+  // 如果是项目页面（从任务中心跳转过来的），默认收起
+  const isProjectPage = location.pathname.match(/^\/projects\/\d+\//);
+  const defaultSidebarOpened = isProjectPage ? false : (defaultOpened !== false);
+  const [sidebarOpened, setSidebarOpened] = useState(defaultSidebarOpened);
   const [PageContext, setPageContext] = useState({
     Component: null,
     props: {},

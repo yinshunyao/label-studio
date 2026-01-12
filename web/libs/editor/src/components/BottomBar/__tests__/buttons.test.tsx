@@ -198,7 +198,7 @@ describe("SkipButton", () => {
 
     const button = getByTestId("skip-button");
     expect(button).not.toBeDisabled();
-    expect(button).toHaveAttribute("title", "Cancel (skip) task [ Ctrl+Space ]");
+    expect(button).toHaveAttribute("title", "取消(跳过)任务[ Ctrl+Space ]");
     // Check that info icon is shown for managers when task is unskippable
     expect(getByTestId("info-icon")).toBeInTheDocument();
   });
@@ -218,7 +218,7 @@ describe("SkipButton", () => {
 
     const button = getByTestId("skip-button");
     expect(button).not.toBeDisabled();
-    expect(button).toHaveAttribute("title", "Cancel (skip) task [ Ctrl+Space ]");
+    expect(button).toHaveAttribute("title", "取消(跳过)任务[ Ctrl+Space ]");
     // Check that info icon is shown for managers when task is unskippable
     expect(getByTestId("info-icon")).toBeInTheDocument();
   });
@@ -238,7 +238,7 @@ describe("SkipButton", () => {
 
     const button = getByTestId("skip-button");
     expect(button).not.toBeDisabled();
-    expect(button).toHaveAttribute("title", "Cancel (skip) task [ Ctrl+Space ]");
+    expect(button).toHaveAttribute("title", "取消(跳过)任务[ Ctrl+Space ]");
     // Check that info icon is shown for managers when task is unskippable
     expect(getByTestId("info-icon")).toBeInTheDocument();
   });
@@ -315,7 +315,7 @@ describe("SkipButton", () => {
     const button = getByTestId("skip-button");
     expect(button).not.toBeDisabled();
     // When task allows skip, show normal tooltip even if user is manager
-    expect(button).toHaveAttribute("title", "Cancel (skip) task [ Ctrl+Space ]");
+    expect(button).toHaveAttribute("title", "取消(跳过)任务[ Ctrl+Space ]");
     // Info icon should not be shown when task allows skip
     expect(queryByTestId("info-icon")).not.toBeInTheDocument();
   });

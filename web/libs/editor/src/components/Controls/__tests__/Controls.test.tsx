@@ -101,7 +101,7 @@ describe("Controls", () => {
 
     const skipButton = getByText(/Skip/i).closest("button");
     expect(skipButton).not.toBeDisabled();
-    expect(skipButton).toHaveAttribute("title", "Cancel (skip) task: [ Ctrl+Space ]");
+    expect(skipButton).toHaveAttribute("title", "取消(跳过)任务[ Ctrl+Space ]");
   });
 
   test("Skip button onClick is undefined when allow_skip=false", () => {
@@ -172,7 +172,7 @@ describe("Controls", () => {
 
     const skipButton = getByText(/Skip/i).closest("button");
     expect(skipButton).not.toBeDisabled();
-    expect(skipButton).toHaveAttribute("title", "Cancel (skip) task: [ Ctrl+Space ]");
+    expect(skipButton).toHaveAttribute("title", "取消(跳过)任务[ Ctrl+Space ]");
   });
 
   test("Skip button enabled when allow_skip=false but user is Manager (MA)", () => {

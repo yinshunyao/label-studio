@@ -74,7 +74,7 @@ export const Filters = injector(({ views, currentView, filters }) => {
           onClick={() => currentView.createFilter()}
           leading={<IconPlus className="!h-3 !w-3" />}
         >
-          Add {filters.length ? "Another Filter" : "Filter"}
+          增加{filters.length ? "其他过滤条件" : "过滤条件"}
         </Button>
 
         {!sidebarEnabled ? (

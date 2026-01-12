@@ -8,7 +8,6 @@ import { cn } from "../../utils/bem";
 import { Input } from "../../components/Form";
 import { TasksList, EmptyTasksList } from "./TasksList";
 import { TaskConfigWizard } from "./TaskConfigWizard";
-import { AnnotationTaskPage } from "./AnnotationTaskPage";
 import "./TasksCenter.scss";
 
 const getCurrentPage = () => {
@@ -271,14 +270,4 @@ export const TasksCenterPage = () => {
 TasksCenterPage.title = "任务中心";
 TasksCenterPage.path = "/tasks-center";
 TasksCenterPage.exact = true;
-TasksCenterPage.routes = ({ store }) => [
-  {
-    title: () => store.task?.title || "标注任务",
-    path: "/:id(\\d+)",
-    exact: false,
-    pages: {
-      AnnotationTaskPage,
-    },
-  },
-];
 

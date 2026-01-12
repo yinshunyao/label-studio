@@ -126,7 +126,7 @@ export const Controls = controlsInjector(
         </div>,
       );
       buttons.push(
-        <ButtonTooltip key="cancel-skip" title="Cancel skip: []">
+        <ButtonTooltip key="cancel-skip" title="取消跳过: []">
           <Button
             aria-label="Cancel skip and return to annotation"
             disabled={disabled}
@@ -152,7 +152,7 @@ export const Controls = controlsInjector(
         const canSkip = taskAllowSkip || hasForceSkipPermission;
         const isDisabled = disabled || !canSkip;
 
-        const tooltip = canSkip ? "Cancel (skip) task: [ Ctrl+Space ]" : "This task cannot be skipped";
+        const tooltip = canSkip ? "取消(跳过)任务: [ Ctrl+Space ]" : "This task cannot be skipped";
 
         const showInfoIcon = !taskAllowSkip && hasForceSkipPermission;
 

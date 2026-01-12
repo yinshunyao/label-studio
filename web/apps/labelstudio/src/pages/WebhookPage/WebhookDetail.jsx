@@ -201,9 +201,9 @@ const WebhookForm = ({
           type="button"
           className="ml-auto"
           onClick={onBack}
-          aria-label="Cancel webhook edit"
+          aria-label="取消webhook修改"
         >
-          Cancel
+          取消
         </Button>
         <Button
           className={rootClass.elem("save-button")}

@@ -62,7 +62,7 @@ export const DangerZone = () => {
               onClick={() => ctrl?.hide()}
               data-testid="danger-zone-cancel-button"
             >
-              Cancel
+              取消
             </Button>
             <Button
               variant="negative"

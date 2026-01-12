@@ -585,13 +585,13 @@ class ProjectStateAPI(APIView):
                         value=[
                             {
                                 'id': 'predictions_to_annotations',
-                                'title': 'Create Annotations From Predictions',
+                                'title': '从预测结果创建标注',
                                 'order': 91,
                                 'permission': 'tasks.change',
                                 'experimental': False,
                                 'dialog': {
-                                    'title': 'Create Annotations From Predictions',
-                                    'text': 'Create annotations from predictions using selected predictions set for each selected task. Your account will be assigned as an owner to those annotations.',
+                                    'title': '从预测结果创建标注',
+                                    'text': '为每个所选任务，使用其选定的预测结果创建标注。这些标注的所有者将设置为您当前账户。',
                                     'type': 'confirm',
                                     'form': None,
                                 },

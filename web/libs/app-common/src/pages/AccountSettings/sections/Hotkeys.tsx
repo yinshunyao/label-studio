@@ -364,7 +364,7 @@ export const HotkeysManager = () => {
 
           <DialogFooter>
             <Button variant="neutral" onClick={handleCancelDuplicate}>
-              Cancel
+              取消
             </Button>
             <Button onClick={handleConfirmDuplicate}>Allow Duplicate</Button>
           </DialogFooter>

@@ -40,7 +40,20 @@ const getMenuConfig = () => [
 ];
 
 // 根据路径查找对应的"一级菜单 > 二级菜单"格式标题
-const getBreadcrumbTitle = (path, originalTitle) => {
+const getBreadcrumbTitle = (path, originalTitle, store) => {
+  // 如果是项目页面（从任务中心跳转过来的），显示为"任务管理 > 任务中心 > 任务名称"
+  const projectMatch = path.match(/^\/projects\/(\d+)(\/.*)?$/);
+  if (projectMatch) {
+    const projectId = projectMatch[1];
+    // 尝试从 store 获取项目信息
+    const project = store?.project;
+    if (project && project.id === +projectId && project.title) {
+      return `任务管理 > 任务中心 > ${project.title}`;
+    }
+    // 如果 store 中没有项目信息，返回原始标题（可能是项目名称）
+    return originalTitle ? `任务管理 > 任务中心 > ${originalTitle}` : originalTitle;
+  }
+  
   const MENU_CONFIG = getMenuConfig();
   
   // 遍历菜单配置，找到匹配当前路径的菜单项
@@ -141,6 +154,9 @@ export const RoutesProvider = ({ children }) => {
     setCurrentPath(lastRoute?.path);
 
     try {
+      // 检查是否是项目页面
+      const isProjectPage = location.pathname.match(/^\/projects\/(\d+)(\/.*)?$/);
+      
       const crumbs = routesChain
         .map((route, index, array) => {
           const params = matchPath(location.pathname, { path: route.path });
@@ -148,20 +164,33 @@ export const RoutesProvider = ({ children }) => {
           const originalTitle = route.title instanceof Function ? route.title() : route.title;
           const isLastItem = index === array.length - 1;
           
+          // 如果是项目页面，过滤掉"项目"和项目标题这两级
+          if (isProjectPage) {
+            // 过滤掉"项目"这一级
+            if (originalTitle === "项目") {
+              return null;
+            }
+            // 过滤掉项目标题（store.project?.title）这一级
+            const project = store?.project;
+            if (project && originalTitle === project.title) {
+              return null;
+            }
+          }
+          
           // 只对最后一项（当前页面）应用"一级菜单 > 二级菜单"格式
           // 使用 location.pathname 而不是 route.path 来匹配，确保匹配当前实际路径
-          const title = isLastItem ? getBreadcrumbTitle(location.pathname, originalTitle) : originalTitle;
+          const title = isLastItem ? getBreadcrumbTitle(location.pathname, originalTitle, store) : originalTitle;
           const key = route.component?.displayName ?? route.key ?? path;
 
           return { path, title, key };
         })
-        .filter((c) => !!c.title);
+        .filter((c) => !!c && !!c.title);
 
       setBreadcrumbs(crumbs);
     } catch (err) {
       console.log(err);
     }
-  }, [location, routesMap, currentContextProps, routesChain, lastRoute]);
+  }, [location, routesMap, currentContextProps, routesChain, lastRoute, store?.project]);
 
   return <RoutesContext.Provider value={contextValue}>{children}</RoutesContext.Provider>;
 };

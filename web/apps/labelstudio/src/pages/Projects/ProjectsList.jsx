@@ -22,7 +22,7 @@ export const ProjectsList = ({ projects, currentPage, totalItems, loadNextPage, 
       <div className={cn("projects-page").elem("pages").toClassName()}>
         <Pagination
           name="projects-list"
-          label="Projects"
+          label="项目"
           page={currentPage}
           totalItems={totalItems}
           urlParamName="page"
@@ -43,10 +43,10 @@ export const EmptyProjectsList = ({ openModal }) => {
         className={cn("empty-projects-page").elem("heidi").toClassName()}
         src={absoluteURL("/static/images/opossum_looking.png")}
       />
-      <h1 className={cn("empty-projects-page").elem("header").toClassName()}>Heidi doesn't see any projects here!</h1>
-      <p>Create one and start labeling your data.</p>
-      <Button onClick={openModal} className="my-8" aria-label="Create new project">
-        Create Project
+      <h1 className={cn("empty-projects-page").elem("header").toClassName()}>这里还没有项目！</h1>
+      <p>创建一个项目并开始标注您的数据。</p>
+      <Button onClick={openModal} className="my-8" aria-label="创建新项目">
+        创建项目
       </Button>
     </div>
   );
