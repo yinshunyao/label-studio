@@ -207,6 +207,12 @@
 </script>
 
 {% block app-js %}
+{% comment %}
+  Debug: Check FRONTEND_HOSTNAME
+  FRONTEND_HOSTNAME: {{settings.FRONTEND_HOSTNAME|default:"NOT SET"}}
+  HOSTNAME: {{settings.HOSTNAME|default:"NOT SET"}}
+{% endcomment %}
+{% if settings.FRONTEND_HOSTNAME %}
 <script src="{{settings.FRONTEND_HOSTNAME}}/react-app/runtime.js?v={{ versions.backend.commit }}"></script>
 {% comment %}
   NOTE: purposely setting this to not cache using backend commit as we do not intend this to change frequently.
@@ -214,6 +220,12 @@
 {% endcomment %}
 <script src="{{settings.FRONTEND_HOSTNAME}}/react-app/vendor.js?v=1"></script>
 <script src="{{settings.FRONTEND_HOSTNAME}}/react-app/main.js?v={{ versions.backend.commit }}"></script>
+{% else %}
+{# Fallback to relative paths if FRONTEND_HOSTNAME is not set #}
+<script src="/react-app/runtime.js?v={{ versions.backend.commit }}"></script>
+<script src="/react-app/vendor.js?v=1"></script>
+<script src="/react-app/main.js?v={{ versions.backend.commit }}"></script>
+{% endif %}
 {% endblock %}
 
 {% block bottomjs %}

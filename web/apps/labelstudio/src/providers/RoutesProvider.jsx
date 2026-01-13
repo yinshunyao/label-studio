@@ -111,13 +111,21 @@ export const RoutesProvider = ({ children }) => {
   const [currentContextProps, setCurrentContextProps] = useState(null);
 
   const routesMap = useMemo(() => {
+    // 调试信息（生产环境也输出）
+    console.log("[RoutesProvider] Initializing routes...");
+    console.log("[RoutesProvider] Pages:", Pages);
+    console.log("[RoutesProvider] Pages length:", Pages?.length);
+    console.log("[RoutesProvider] config:", config);
+    console.log("[RoutesProvider] store:", store);
+    
     const routes = pageSetToRoutes(Pages, { config, store });
-    if (process.env.NODE_ENV === "development") {
-      console.log("[RoutesProvider] Pages:", Pages);
-      console.log("[RoutesProvider] config:", config);
-      console.log("[RoutesProvider] routesMap:", routes);
-      console.log("[RoutesProvider] routesMap length:", routes?.length);
+    console.log("[RoutesProvider] routesMap:", routes);
+    console.log("[RoutesProvider] routesMap length:", routes?.length);
+    
+    if (!routes || routes.length === 0) {
+      console.error("[RoutesProvider] WARNING: routesMap is empty! This will cause blank page.");
     }
+    
     return routes;
   }, [location, config, store, history]);
 

@@ -6,12 +6,13 @@
   top: var(--header-height);
   height: calc(100vh - var(--header-height));
   width: var(--menu-sidebar-width);
-  background: var(--color-neutral-background);
-  border-right: 1px solid var(--color-neutral-border);
+  background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
+  border-right: none;
   transition: all 150ms ease-out;
   border-radius: 0;
   display: flex;
   flex-direction: column;
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.03);
 
   .icon {
     transition: transform 0.1s ease;
@@ -19,59 +20,22 @@
   }
 
   &_closed {
-    width: var(--menu-sidebar-collapsed-width, 48px);
-    
-    .sidebar__header {
-      justify-content: center;
-      border-bottom: none;
-    }
+    width: var(--menu-sidebar-collapsed-width, 32px);
     
     .sidebar__menu {
       display: none;
+    }
+
+    .sidebar__footer {
+      border-top: none;
     }
   }
 
   &_opened {
     width: var(--menu-sidebar-width);
     
-    .sidebar__header {
-      justify-content: flex-start;
-      border-bottom: 1px solid var(--color-neutral-border);
-    }
-    
     .sidebar__menu {
       display: block;
-    }
-  }
-
-  &__header {
-    display: flex;
-    align-items: center;
-    padding: 12px 8px;
-    min-height: 48px;
-    transition: all 150ms ease-out;
-    flex-shrink: 0;
-  }
-
-  &__toggle-button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border-radius: 4px;
-    color: var(--color-neutral-content);
-    transition: all 150ms ease-out;
-    flex-shrink: 0;
-
-    &:hover {
-      background-color: var(--color-neutral-emphasis-subtle);
-      color: var(--color-neutral-content-strong);
-    }
-
-    svg {
-      transition: transform 150ms ease-out;
     }
   }
 
@@ -80,6 +44,39 @@
     overflow-y: auto;
     overflow-x: hidden;
     min-height: 0;
+  }
+
+  &__footer {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 8px;
+    border-top: 1px solid #e8ecf0;
+    background: linear-gradient(180deg, #ffffff 0%, #fafbfc 100%);
+  }
+
+  &__toggle-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 4px;
+    color: #5a6c7d;
+    transition: all 150ms ease-out;
+    flex-shrink: 0;
+
+    &:hover {
+      background: linear-gradient(135deg, #e8f2ff 0%, #d6e8ff 100%);
+      color: #2c5282;
+      box-shadow: 0 1px 3px rgba(107, 138, 179, 0.2);
+    }
+
+    svg {
+      transition: transform 150ms ease-out;
+    }
   }
 
   &_floating {

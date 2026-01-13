@@ -15,6 +15,38 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
   const [starting, setStarting] = useState(false);
   const [resetting, setResetting] = useState(false);
   
+  // 任务类型英文到中文的映射（作为备用，后端应该已经返回中文）
+  const getTaskTypeDisplay = (taskType) => {
+    if (!taskType) return "标注任务";
+    
+    // 如果已经是中文，直接返回
+    const chineseTypes = [
+      '计算机视觉', '自然语言处理', '对话式人工智能', '音频/语音处理',
+      '视频', '结构化数据解析', '排名评分', '时间序列分析',
+      '生成式人工智能', '自定义模板', '标注任务'
+    ];
+    if (chineseTypes.includes(taskType)) {
+      return taskType;
+    }
+    
+    // 英文到中文的映射
+    const taskTypeMapping = {
+      'Computer Vision': '计算机视觉',
+      'Natural Language Processing': '自然语言处理',
+      'Conversational AI': '对话式人工智能',
+      'Audio/Speech Processing': '音频/语音处理',
+      'Videos': '视频',
+      'Structured Data Parsing': '结构化数据解析',
+      'Ranking & Scoring': '排名评分',
+      'Time Series Analysis': '时间序列分析',
+      'Generative AI': '生成式人工智能',
+      'Custom Template': '自定义模板',
+      'Chat': '对话式人工智能',
+    };
+    
+    return taskTypeMapping[taskType] || taskType || '标注任务';
+  };
+  
   // 调试信息
   if (process.env.NODE_ENV === "development") {
     console.log("[TaskCard] Rendering - task:", task);
@@ -50,7 +82,7 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
             </div>
             <div className={cn("task-card").elem("info-item").toClassName()}>
               <span className={cn("task-card").elem("label").toClassName()}>任务类型：</span>
-              <span>{task.task_type || "标注任务"}</span>
+              <span>{getTaskTypeDisplay(task.task_type)}</span>
             </div>
             <div className={cn("task-card").elem("info-item").toClassName()}>
               <span className={cn("task-card").elem("label").toClassName()}>关联数据集：</span>
@@ -281,7 +313,7 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
             </div>
             <div className={cn("task-card").elem("info-item").toClassName()}>
               <span className={cn("task-card").elem("label").toClassName()}>任务类型：</span>
-              <span>{task.task_type || "标注任务"}</span>
+              <span>{getTaskTypeDisplay(task.task_type)}</span>
             </div>
             <div className={cn("task-card").elem("info-item").toClassName()}>
               <span className={cn("task-card").elem("label").toClassName()}>关联数据集：</span>

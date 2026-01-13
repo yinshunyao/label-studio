@@ -286,7 +286,7 @@
   }
 
   &__step-section {
-    margin-bottom: 32px;
+    margin-bottom: 16px;
 
     &:last-child {
       margin-bottom: 0;
@@ -312,13 +312,13 @@
   &__section-title {
     font-size: 16px;
     font-weight: 600;
-    margin-bottom: 16px;
+    margin-bottom: 8px;
     color: var(--color-neutral-content-base, #333333);
   }
 
   // 表单样式
   &__form-group {
-    margin-bottom: 20px;
+    margin-bottom: 12px;
 
     &_half {
       flex: 1;
@@ -341,7 +341,7 @@
   &__form-row {
     display: flex;
     gap: 16px;
-    margin-bottom: 20px;
+    margin-bottom: 12px;
     
     // 确保各占50%
     > * {

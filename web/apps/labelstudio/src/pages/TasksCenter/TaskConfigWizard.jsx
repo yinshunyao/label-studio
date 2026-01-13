@@ -63,7 +63,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     benchmark_threshold: null,
     benchmark_fail_action: null, // 'suspend' or 'reduce_task'
     // 4. 质量权重配置
-    quality_weights: {}, // { series_id: weight }
+    quality_weights: {}, // { label_value: weight }
     // 5. 低质量任务处理
     low_quality_action: null, // 'reassign' or 'return' or 'manual_review'
     return_correction_count: 1, // 当low_quality_action为'return'时使用
@@ -1192,7 +1192,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators }) =
       {/* 数据集选择 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
         <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
-          数据集选择
+          1. 数据集选择
         </div>
         <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
           <label>
@@ -1284,7 +1284,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators }) =
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
           <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
-            任务成员列表
+            2. 任务成员列表
           </div>
           <Button onClick={handleOpenAddMemberModal} size="small">
             添加成员
@@ -2046,65 +2046,38 @@ const Step3Annotation = ({ formData, updateFormData, templates, datasets, select
 
 // 步骤4: 质检配置
 const Step4QualityCheck = ({ formData, updateFormData, datasets, api }) => {
-  const [standardSeries, setStandardSeries] = useState([]);
-  const [dataStandardId, setDataStandardId] = useState(null);
-
-  // 获取选中的数据集
-  const selectedDataset = datasets.find((d) => d.id === formData.dataset_id);
-
-  // 加载数据标准的标注序列
+  // 初始化质量权重（如果标签列表有变化，自动初始化新标签的权重）
   useEffect(() => {
-    const loadStandardSeries = async () => {
-      if (!selectedDataset) {
-        setStandardSeries([]);
-        setDataStandardId(null);
-        return;
-      }
-
-      // 获取数据标准ID（可能来自data_standard_id或data_standard对象）
-      let standardId = null;
-      if (selectedDataset.data_standard_id) {
-        standardId = selectedDataset.data_standard_id;
-      } else if (selectedDataset.data_standard && typeof selectedDataset.data_standard === 'object') {
-        standardId = selectedDataset.data_standard.id;
-      }
-
-      if (!standardId) {
-        setStandardSeries([]);
-        setDataStandardId(null);
-        return;
-      }
-
-      try {
-        setDataStandardId(standardId);
-        const response = await api.callApi("standardSeriesList", {
-          params: { standardId },
-        });
-        const data = response?.response || response || [];
-        setStandardSeries(Array.isArray(data) ? data : []);
-
-        // 初始化质量权重（如果还没有设置）
-        if (Object.keys(formData.quality_weights || {}).length === 0 && data.length > 0) {
-          const initialWeights = {};
-          data.forEach((series) => {
-            initialWeights[series.id] = formData.quality_weights?.[series.id] || 80;
-          });
-          updateFormData("quality_weights", initialWeights);
+    const labels = formData.labels || [];
+    if (labels.length > 0) {
+      const weights = { ...(formData.quality_weights || {}) };
+      let hasNewLabel = false;
+      
+      labels.forEach((label) => {
+        if (!(label.value in weights)) {
+          weights[label.value] = 0;
+          hasNewLabel = true;
         }
-      } catch (error) {
-        console.error("Failed to load standard series:", error);
-        setStandardSeries([]);
+      });
+      
+      // 移除已删除标签的权重
+      const labelValues = new Set(labels.map(l => l.value));
+      Object.keys(weights).forEach((key) => {
+        if (!labelValues.has(key)) {
+          delete weights[key];
+          hasNewLabel = true;
+        }
+      });
+      
+      if (hasNewLabel) {
+        updateFormData("quality_weights", weights);
       }
-    };
-
-    loadStandardSeries();
-  }, [selectedDataset?.id, selectedDataset?.data_standard_id, selectedDataset?.data_standard]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.labels]);
 
   return (
     <div className={cn("task-config-wizard").elem("step-form").toClassName()}>
-      <div className={cn("task-config-wizard").elem("hint").toClassName()}>
-        提示：当前质检规则基于您选择的数据标准自动生成，支持微调
-      </div>
 
       {/* 1. 基础质量规则 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
@@ -2260,21 +2233,25 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api }) => {
         <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
           设置各标注维度的质量评分权重
         </div>
-        {standardSeries.length > 0 ? (
+        {formData.labels && formData.labels.length > 0 ? (
           <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
             <div className={cn("task-config-wizard").elem("weights-grid").toClassName()}>
-              {standardSeries.map((series) => (
-                <div key={series.id} className={cn("task-config-wizard").elem("form-col").toClassName()}>
-                  <label>{series.chinese_name || series.english_name}</label>
+              {formData.labels.map((label) => (
+                <div key={label.value} className={cn("task-config-wizard").elem("form-col").toClassName()}>
+                  <label>{label.value}</label>
                   <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
                     <Input
                       type="number"
                       min={0}
                       max={100}
-                      value={formData.quality_weights?.[series.id] ?? 80}
+                      step={1}
+                      value={formData.quality_weights?.[label.value] ?? 0}
                       onChange={(e) => {
                         const weights = { ...(formData.quality_weights || {}) };
-                        weights[series.id] = e.target.value ? parseInt(e.target.value) : 80;
+                        const value = e.target.value ? parseInt(e.target.value) : 0;
+                        // 确保值在0-100范围内
+                        const clampedValue = Math.max(0, Math.min(100, value));
+                        weights[label.value] = clampedValue;
                         updateFormData("quality_weights", weights);
                       }}
                       placeholder="0-100"
@@ -2288,7 +2265,7 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api }) => {
           </div>
         ) : (
           <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
-            请先选择数据集，系统将自动加载关联的数据标准标注序列
+            请先在"标注配置"步骤中配置标签列表
           </div>
         )}
       </div>

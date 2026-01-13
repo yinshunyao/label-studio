@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <title>高质量数据集建设系统</title>
-  <base href="/" />
+  <base href="/react-app/" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/jpeg" href="./favicon.jpg" />
@@ -17,5 +17,67 @@
   <main class="main">
   </main>
 </template>
+
+<!-- 调试脚本：确保在页面加载时执行 -->
+<script>
+  // 这个脚本会在页面加载时立即执行，不会被webpack处理
+  console.log("[index.html] HTML loaded");
+  console.log("[index.html] document.readyState:", document.readyState);
+  console.log("[index.html] .app-wrapper exists:", !!document.querySelector('.app-wrapper'));
+  console.log("[index.html] #main-content exists:", !!document.querySelector('#main-content'));
+  
+  // 检查脚本标签
+  function checkScripts() {
+    const scripts = document.querySelectorAll('script[src]');
+    console.log("[index.html] Found", scripts.length, "script tags with src");
+    scripts.forEach((script, index) => {
+      console.log("[index.html] Script", index + 1, ":", script.src);
+      script.addEventListener('load', function() {
+        console.log("[index.html] Script loaded:", script.src);
+      });
+      script.addEventListener('error', function() {
+        console.error("[index.html] Script failed to load:", script.src);
+      });
+    });
+  }
+  
+  // 监听所有脚本加载
+  window.addEventListener('load', function() {
+    console.log("[index.html] Window loaded event fired");
+    console.log("[index.html] All scripts should be loaded by now");
+    checkScripts();
+    
+    // 检查是否有 main.js 等文件
+    setTimeout(function() {
+      console.log("[index.html] Checking if main.js executed...");
+      console.log("[index.html] window.APP_SETTINGS:", window.APP_SETTINGS);
+      if (!window.APP_SETTINGS) {
+        console.error("[index.html] WARNING: APP_SETTINGS not set, JavaScript may not have executed!");
+      }
+    }, 1000);
+  });
+  
+  // 监听DOMContentLoaded
+  document.addEventListener('DOMContentLoaded', function() {
+    console.log("[index.html] DOMContentLoaded fired");
+    checkScripts();
+  });
+  
+  // 立即检查
+  checkScripts();
+  
+  // 监听全局错误
+  window.addEventListener('error', function(event) {
+    console.error("[index.html] Global error:", event.error);
+    console.error("[index.html] Error message:", event.message);
+    console.error("[index.html] Error filename:", event.filename);
+    console.error("[index.html] Error lineno:", event.lineno);
+  });
+  
+  // 监听未处理的 Promise 拒绝
+  window.addEventListener('unhandledrejection', function(event) {
+    console.error("[index.html] Unhandled promise rejection:", event.reason);
+  });
+</script>
 </body>
 </html>

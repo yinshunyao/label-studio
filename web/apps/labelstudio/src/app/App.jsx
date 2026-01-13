@@ -1,6 +1,10 @@
 /* global Sentry */
 
+// 在文件最开始就输出调试信息
+console.log("[App.jsx] File is being executed");
+
 import { createBrowserHistory } from "history";
+console.log("[App.jsx] Imports started");
 import { createRoot } from "react-dom/client";
 import { Router } from "react-router-dom";
 import { LEAVE_BLOCKER_KEY, leaveBlockerCallback } from "../components/LeaveBlocker/LeaveBlocker";
@@ -28,15 +32,23 @@ import { AuthProvider } from "@humansignal/core/providers/AuthProvider";
 import logoImg from "../assets/images/logo.jpg";
 
 // 确保 APP_SETTINGS 存在
+console.log("[App.jsx] Setting up APP_SETTINGS...");
 if (typeof window !== "undefined") {
+  console.log("[App.jsx] window is defined");
   if (!window.APP_SETTINGS) {
+    console.log("[App.jsx] Creating new APP_SETTINGS");
     window.APP_SETTINGS = {
       hostname: location.origin,
       feature_flags: {},
     };
+  } else {
+    console.log("[App.jsx] APP_SETTINGS already exists:", window.APP_SETTINGS);
   }
   // 设置基础页面标题
   window.APP_SETTINGS.page_title = "高质量数据集建设系统";
+  console.log("[App.jsx] APP_SETTINGS configured:", window.APP_SETTINGS);
+} else {
+  console.error("[App.jsx] window is undefined!");
 }
 
 // 设置页面标题和 favicon
@@ -136,13 +148,13 @@ const App = ({ content }) => {
 const rootElement = document.querySelector(".app-wrapper");
 const content = document.querySelector("#main-content");
 
-// 调试信息
-if (process.env.NODE_ENV === "development") {
-  console.log("[App] rootElement:", rootElement);
-  console.log("[App] content:", content);
-  console.log("[App] content.innerHTML:", content?.innerHTML);
-  console.log("[App] APP_SETTINGS:", window.APP_SETTINGS);
-}
+// 调试信息（生产环境也输出，方便排查问题）
+console.log("[App] Initializing application...");
+console.log("[App] rootElement:", rootElement);
+console.log("[App] content:", content);
+console.log("[App] content.innerHTML:", content?.innerHTML);
+console.log("[App] APP_SETTINGS:", window.APP_SETTINGS);
+console.log("[App] document.readyState:", document.readyState);
 
 if (!rootElement) {
   console.error("[App] .app-wrapper element not found!");

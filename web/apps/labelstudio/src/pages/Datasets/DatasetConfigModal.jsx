@@ -10,7 +10,7 @@ import "./DatasetConfigModal.scss";
 
 const rootClass = cn("dataset-config-modal");
 
-export const DatasetConfigModal = ({ dataset, onClose, onSave }) => {
+export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) => {
   const api = React.useContext(ApiContext);
   const isEditMode = !!dataset;
   const [formData, setFormData] = useState({
@@ -230,134 +230,149 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave }) => {
   //   }
   // };
 
+  if (!open) {
+    return null;
+  }
+
   return (
     <>
-      <div className={rootClass.elem("overlay")}>
-        <div className={rootClass.elem("modal")}>
-          {/* 头部 */}
-          <div className={rootClass.elem("header")}>
-            <Typography variant="h3">
-              {isEditMode ? "数据集配置" : "数据集创建"}
-            </Typography>
-            <Button variant="ghost" size="small" onClick={onClose}>
-              ×
-            </Button>
-          </div>
-
-          {/* 备注 */}
-          <div className={rootClass.elem("note")}>
-            <Typography variant="body2">
-              填写数据集信息（*为必填项）
-            </Typography>
-          </div>
-
-          {/* 内容 */}
-          <div className={rootClass.elem("content")}>
-            {/* 1. 基本信息 */}
-            <div className={rootClass.elem("section")}>
-              <Typography variant="h4" className={rootClass.elem("section-title")}>
-                1. 基本信息
-              </Typography>
-              <div className={rootClass.elem("form-row")}>
-                <div className={rootClass.elem("form-group")}>
-                  <label className={rootClass.elem("form-label")}>
-                    数据集名称<span className={rootClass.elem("required")}>*</span>
-                  </label>
-                  <Input
-                    value={formData.name}
-                    onChange={(e) => handleFieldChange("name", e.target.value)}
-                    placeholder="请输入数据集名称"
-                    className={errors.name ? rootClass.elem("form-input-error") : ""}
-                  />
-                  {errors.name && (
-                    <div className={rootClass.elem("error-message")}>{errors.name}</div>
-                  )}
+      <div className={rootClass.mod({ open, embedded: true }).toClassName()}>
+        <div className={rootClass.elem("container").toClassName()}>
+          <div className={rootClass.elem("main-wrapper").toClassName()}>
+            {/* 左侧主要内容区域 */}
+            <div className={rootClass.elem("main-content").toClassName()}>
+              <div className={rootClass.elem("header").toClassName()}>
+                <div className={rootClass.elem("title").toClassName()}>
+                  {isEditMode ? "数据集配置" : "数据集创建"}
                 </div>
-                <div className={rootClass.elem("form-group")}>
-                  <label className={rootClass.elem("form-label")}>
-                    质量评分<span className={rootClass.elem("required")}>*</span>
-                  </label>
-                  <Input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={formData.quality_score}
-                    onChange={(e) => handleFieldChange("quality_score", parseInt(e.target.value) || 0)}
-                    placeholder="请输入质量评分（0-100）"
-                    className={errors.quality_score ? rootClass.elem("form-input-error") : ""}
-                  />
-                  {errors.quality_score && (
-                    <div className={rootClass.elem("error-message")}>{errors.quality_score}</div>
-                  )}
+                <Button 
+                  onClick={onClose} 
+                  look="outlined" 
+                  size="small" 
+                  className={rootClass.elem("back-btn")}
+                >
+                  返回数据集列表
+                </Button>
+              </div>
+
+              {/* 步骤内容 */}
+              <div className={rootClass.elem("step-content").toClassName()}>
+                <div className={rootClass.elem("step-header").toClassName()}>
+                  <Typography variant="h4" className={rootClass.elem("step-header-title")}>
+                    填写数据集信息
+                  </Typography>
+                  <Typography variant="body2" className={rootClass.elem("step-description")}>
+                    完成数据集基础信息录入，明确数据集定位（*为必填项）
+                  </Typography>
+                </div>
+
+                <div className={rootClass.elem("step-form")}>
+                  {/* 1. 基本信息 */}
+                  <div className={rootClass.elem("section")}>
+                    <Typography variant="h5" className={rootClass.elem("section-title")}>
+                      1. 基本信息
+                    </Typography>
+                    <div className={rootClass.elem("form-row")}>
+                      <div className={rootClass.elem("form-group")}>
+                        <label className={rootClass.elem("form-label")}>
+                          数据集名称<span className={rootClass.elem("required")}>*</span>
+                        </label>
+                        <Input
+                          value={formData.name}
+                          onChange={(e) => handleFieldChange("name", e.target.value)}
+                          placeholder="请输入数据集名称"
+                          className={errors.name ? rootClass.elem("form-input-error") : ""}
+                        />
+                        {errors.name && (
+                          <div className={rootClass.elem("error-message")}>{errors.name}</div>
+                        )}
+                      </div>
+                      <div className={rootClass.elem("form-group")}>
+                        <label className={rootClass.elem("form-label")}>
+                          质量评分<span className={rootClass.elem("required")}>*</span>
+                        </label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={formData.quality_score}
+                          onChange={(e) => handleFieldChange("quality_score", parseInt(e.target.value) || 0)}
+                          placeholder="请输入质量评分（0-100）"
+                          className={errors.quality_score ? rootClass.elem("form-input-error") : ""}
+                        />
+                        {errors.quality_score && (
+                          <div className={rootClass.elem("error-message")}>{errors.quality_score}</div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2. 数据源选择 */}
+                  <div className={rootClass.elem("section")}>
+                    <Typography variant="h5" className={rootClass.elem("section-title")}>
+                      2. 数据源选择
+                    </Typography>
+                    <div className={rootClass.elem("form-group")}>
+                      <Button
+                        variant="ghost"
+                        size="small"
+                        onClick={() => setShowDataSourceModal(true)}
+                        className={rootClass.elem("select-btn")}
+                      >
+                        数据源选择
+                      </Button>
+                      {formData.data_source && formData.data_source.id && (
+                        <div className={rootClass.elem("selected-item")}>
+                          已选择：{typeof formData.data_source === 'object' ? (formData.data_source.name || formData.data_source.name_display || "-") : formData.data_source}
+                        </div>
+                      )}
+                      {!formData.data_source && (
+                        <div className={rootClass.elem("selected-item")} style={{ color: '#999999' }}>
+                          未选择
+                        </div>
+                      )}
+                      {errors.data_source && (
+                        <div className={rootClass.elem("error-message")}>{errors.data_source}</div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 3. 数据标准选择 - v1版本暂时隐藏 */}
+                  {/* <div className={rootClass.elem("section")}>
+                    <Typography variant="h5" className={rootClass.elem("section-title")}>
+                      3. 数据标准选择
+                    </Typography>
+                    <div className={rootClass.elem("form-group")}>
+                      <Button
+                        variant="ghost"
+                        size="small"
+                        onClick={() => setShowDataStandardModal(true)}
+                        className={rootClass.elem("select-btn")}
+                      >
+                        数据标准选择
+                      </Button>
+                      {formData.data_standard && (
+                        <div className={rootClass.elem("selected-item")}>
+                          已选择：{typeof formData.data_standard === 'object' ? (formData.data_standard.name || "-") : formData.data_standard}
+                        </div>
+                      )}
+                      {errors.data_standard && (
+                        <div className={rootClass.elem("error-message")}>{errors.data_standard}</div>
+                      )}
+                    </div>
+                  </div> */}
                 </div>
               </div>
-            </div>
 
-            {/* 2. 数据源选择 */}
-            <div className={rootClass.elem("section")}>
-              <Typography variant="h4" className={rootClass.elem("section-title")}>
-                2. 数据源选择
-              </Typography>
-              <div className={rootClass.elem("form-group")}>
-                <Button
-                  variant="ghost"
-                  size="small"
-                  onClick={() => setShowDataSourceModal(true)}
-                  className={rootClass.elem("select-btn")}
-                >
-                  数据源选择
+              {/* 底部按钮 */}
+              <div className={rootClass.elem("footer").toClassName()}>
+                <Button variant="ghost" onClick={onClose}>
+                  取消
                 </Button>
-                {formData.data_source && formData.data_source.id && (
-                  <div className={rootClass.elem("selected-item")}>
-                    已选择：{typeof formData.data_source === 'object' ? (formData.data_source.name || formData.data_source.name_display || "-") : formData.data_source}
-                  </div>
-                )}
-                {!formData.data_source && (
-                  <div className={rootClass.elem("selected-item")} style={{ color: '#999999' }}>
-                    未选择
-                  </div>
-                )}
-                {errors.data_source && (
-                  <div className={rootClass.elem("error-message")}>{errors.data_source}</div>
-                )}
-              </div>
-            </div>
-
-            {/* 3. 数据标准选择 - v1版本暂时隐藏 */}
-            {/* <div className={rootClass.elem("section")}>
-              <Typography variant="h4" className={rootClass.elem("section-title")}>
-                3. 数据标准选择
-              </Typography>
-              <div className={rootClass.elem("form-group")}>
-                <Button
-                  variant="ghost"
-                  size="small"
-                  onClick={() => setShowDataStandardModal(true)}
-                  className={rootClass.elem("select-btn")}
-                >
-                  数据标准选择
+                <Button variant="primary" onClick={handleSave} disabled={saving}>
+                  {saving ? "保存中..." : "保存"}
                 </Button>
-                {formData.data_standard && (
-                  <div className={rootClass.elem("selected-item")}>
-                    已选择：{typeof formData.data_standard === 'object' ? (formData.data_standard.name || "-") : formData.data_standard}
-                  </div>
-                )}
-                {errors.data_standard && (
-                  <div className={rootClass.elem("error-message")}>{errors.data_standard}</div>
-                )}
               </div>
-            </div> */}
-          </div>
-
-          {/* 底部 */}
-          <div className={rootClass.elem("footer")}>
-            <div className={rootClass.elem("footer-right")}>
-              <Button variant="ghost" onClick={onClose}>
-                取消
-              </Button>
-              <Button variant="primary" onClick={handleSave} disabled={saving}>
-                {saving ? "保存中..." : "保存"}
-              </Button>
             </div>
           </div>
         </div>

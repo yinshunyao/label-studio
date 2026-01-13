@@ -430,8 +430,22 @@ export const DatasetsPage = () => {
     return conditions.join(" | ");
   };
 
+  // 如果打开了配置页面，显示配置页面而不是数据集列表
+  if (showConfigModal) {
+    return (
+      <div className={rootClass.toClassName()}>
+        <DatasetConfigModal
+          dataset={editingDataset}
+          onClose={handleCloseConfigModal}
+          onSave={handleSaveDataset}
+          open={true}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className={rootClass.toClassName()} style={{ display: 'block', width: '100%', visibility: 'visible', opacity: 1 }}>
+    <>
       {/* 搜索操作栏 */}
       <div className={rootClass.elem("search-bar")}>
         <div className={rootClass.elem("search-left")}>
@@ -525,15 +539,6 @@ export const DatasetsPage = () => {
         )}
       </div>
 
-      {/* 数据集配置弹窗 */}
-      {showConfigModal && (
-        <DatasetConfigModal
-          dataset={editingDataset}
-          onClose={handleCloseConfigModal}
-          onSave={handleSaveDataset}
-        />
-      )}
-
       {/* 任务列表弹窗 */}
       {showTaskListModal && (
         <TaskListModal
@@ -549,7 +554,7 @@ export const DatasetsPage = () => {
           onSelect={handleTaskSelect}
         />
       )}
-    </div>
+    </>
   );
 };
 

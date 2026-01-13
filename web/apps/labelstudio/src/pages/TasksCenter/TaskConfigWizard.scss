@@ -191,7 +191,7 @@
     &_clickable {
       &:hover {
         opacity: 0.8;
-        
+
         .task-config-wizard__step-number {
           transform: scale(1.05);
         }
@@ -298,14 +298,14 @@
   &__step-form {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 8px;
   }
 
   &__section {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px;
+//     gap: 2px;
+//     padding: 16px;
     background: var(--color-neutral-background-subtle);
     border-radius: 8px;
   }
@@ -314,14 +314,19 @@
     font-size: 15px;
     font-weight: 500;
     color: var(--color-neutral-content);
-    margin-bottom: 8px;
+//     margin-bottom: 8px;
   }
 
   &__form-row {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 2px;
     width: 100%;
+//     margin-bottom: 8px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
 
     label {
       font-size: 13px;
@@ -354,9 +359,9 @@
 
   &__form-row-inline {
     display: flex;
-    gap: 16px;
+    gap: 2px;
     width: 100%;
-    margin-bottom: 16px;
+//     margin-bottom: 8px;
   }
 
   &__form-col {
@@ -615,7 +620,7 @@
     &_disabled {
       opacity: 0.5;
       cursor: not-allowed !important;
-      
+
       &:hover {
         background: var(--color-neutral-background) !important;
       }
@@ -803,7 +808,7 @@
 
   &__select-narrow {
     width: 80px !important;
-    
+
     :global(.selectTrigger),
     :global(button[data-state]) {
       width: 80px !important;
@@ -817,7 +822,7 @@
     width: 30% !important;
     min-width: 200px;
     max-width: 300px;
-    
+
     :global(.selectTrigger),
     :global(button[data-state]) {
       width: 100% !important;
@@ -908,16 +913,16 @@
     }
   }
 
-  // 紧凑布局：减少section间距（仅在第6步审核配置中应用）
+  // 紧凑布局：减少section间距（应用到所有步骤）
   &__step-form {
     .task-config-wizard__section {
-      margin-bottom: 12px;
-      padding: 12px;
-      gap: 8px;
+      margin-bottom: 0;
+      padding: 4px;
+      gap: 4px;
     }
 
     .task-config-wizard__form-row {
-      margin-bottom: 8px;
+      margin-bottom: 4px;
     }
   }
 
@@ -1100,7 +1105,7 @@
     gap: 8px;
     margin-bottom: 16px;
     align-items: center;
-    
+
     input {
       width: 200px !important;
       min-width: 200px !important;

@@ -232,7 +232,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
                 onClickMethod();
               }}
             >
-              {`${isUpdate ? "Update" : "Submit"} and exit`}
+              {`${isUpdate ? "更新" : "提交"}和退出`}
             </Button>
           </div>
         );
@@ -246,7 +246,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
             <div className={cn("controls").elem("tooltip-wrapper").toClassName()}>
               <ButtonGroup>
                 <Button
-                  aria-label="Submit current annotation"
+                  aria-label="提交当前标注"
                   name="submit"
                   className="w-[150px]"
                   disabled={isDisabled}
@@ -259,7 +259,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
                     store.submitAnnotation();
                   }}
                 >
-                  Submit
+                  提交
                 </Button>
                 {useExitOption ? (
                   <Dropdown.Trigger

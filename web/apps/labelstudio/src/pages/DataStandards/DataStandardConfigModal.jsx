@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Button, Typography, Select, DataTable } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
-import { Input, TextArea } from "../../components/Form";
+import { Input } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { StandardSeriesForm } from "./StandardSeriesForm";
@@ -10,7 +10,7 @@ import "./DataStandardConfigModal.scss";
 
 const rootClass = cn("data-standard-config-modal");
 
-export const DataStandardConfigModal = ({ standard, onClose, onSave }) => {
+export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true }) => {
   const api = React.useContext(ApiContext);
   const { user: currentUser } = useAuth();
   const isEditMode = !!standard;
@@ -278,138 +278,158 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave }) => {
     },
   ];
 
+  if (!open) {
+    return null;
+  }
+
   return (
-    <div className={rootClass.elem("overlay")}>
-      <div className={rootClass.elem("modal")}>
-        {/* 头部 */}
-        <div className={rootClass.elem("header")}>
-          <Typography variant="h3">
-            {isEditMode ? "数据标准配置" : "数据标准创建"}
-          </Typography>
-          <Button variant="ghost" size="small" onClick={onClose}>
-            ×
-          </Button>
-        </div>
-
-        {/* 备注 */}
-        <div className={rootClass.elem("note")}>
-          <Typography variant="body2">
-            填写数据标准信息，明确其业务含义和数据类型（*为必填项）
-          </Typography>
-        </div>
-
-        {/* 内容 */}
-        <div className={rootClass.elem("content")}>
-          {/* 1. 基本信息 */}
-          <div className={rootClass.elem("section")}>
-            <Typography variant="h4" className={rootClass.elem("section-title")}>
-              1. 基本信息
-            </Typography>
-            <div className={rootClass.elem("form-row")}>
-              <div className={rootClass.elem("form-group")}>
-                <label className={rootClass.elem("form-label")}>
-                  标准名称<span className={rootClass.elem("required")}>*</span>
-                </label>
-                <Input
-                  value={formData.name}
-                  onChange={(e) => handleFieldChange("name", e.target.value)}
-                  placeholder="请输入标准名称"
-                  className={errors.name ? rootClass.elem("form-input-error") : ""}
-                />
-                {errors.name && (
-                  <div className={rootClass.elem("error-message")}>{errors.name}</div>
-                )}
+    <>
+      <div className={rootClass.mod({ open, embedded: true }).toClassName()}>
+        <div className={rootClass.elem("container").toClassName()}>
+          <div className={rootClass.elem("main-wrapper").toClassName()}>
+            {/* 左侧主要内容区域 */}
+            <div className={rootClass.elem("main-content").toClassName()}>
+              <div className={rootClass.elem("header").toClassName()}>
+                <div className={rootClass.elem("title").toClassName()}>
+                  {isEditMode ? "数据标准配置" : "数据标准创建"}
+                </div>
+                <Button 
+                  onClick={onClose} 
+                  look="outlined" 
+                  size="small" 
+                  className={rootClass.elem("back-btn")}
+                >
+                  返回数据标准列表
+                </Button>
               </div>
-              <div className={rootClass.elem("form-group")}>
-                <label className={rootClass.elem("form-label")}>
-                  分类<span className={rootClass.elem("required")}>*</span>
-                </label>
-                <Select
-                  value={formData.category}
-                  onChange={(value) => handleFieldChange("category", value)}
-                  options={[
-                    { value: "business", label: "业务类" },
-                    { value: "technical", label: "技术类" },
-                  ]}
-                />
-                {errors.category && (
-                  <div className={rootClass.elem("error-message")}>{errors.category}</div>
-                )}
+
+              {/* 步骤内容 */}
+              <div className={rootClass.elem("step-content").toClassName()}>
+                <div className={rootClass.elem("step-header").toClassName()}>
+                  <Typography variant="h4" className={rootClass.elem("step-header-title")}>
+                    填写数据标准信息
+                  </Typography>
+                  <Typography variant="body2" className={rootClass.elem("step-description")}>
+                    完成数据标准基础信息录入，明确其业务含义和数据类型（*为必填项）
+                  </Typography>
+                </div>
+
+                <div className={rootClass.elem("step-form")}>
+                  {/* 1. 基本信息 */}
+                  <div className={rootClass.elem("section")}>
+                    <Typography variant="h4" className={rootClass.elem("section-title")}>
+                      1. 基本信息
+                    </Typography>
+                    <div className={rootClass.elem("form-row")}>
+                      <div className={rootClass.elem("form-group")}>
+                        <label className={rootClass.elem("form-label")}>
+                          标准名称<span className={rootClass.elem("required")}>*</span>
+                        </label>
+                        <Input
+                          value={formData.name}
+                          onChange={(e) => handleFieldChange("name", e.target.value)}
+                          placeholder="请输入标准名称"
+                          className={errors.name ? rootClass.elem("form-input-error") : ""}
+                        />
+                        {errors.name && (
+                          <div className={rootClass.elem("error-message")}>{errors.name}</div>
+                        )}
+                      </div>
+                      <div className={rootClass.elem("form-group")}>
+                        <label className={rootClass.elem("form-label")}>
+                          分类<span className={rootClass.elem("required")}>*</span>
+                        </label>
+                        <Select
+                          value={formData.category}
+                          onChange={(value) => handleFieldChange("category", value)}
+                          options={[
+                            { value: "business", label: "业务类" },
+                            { value: "technical", label: "技术类" },
+                          ]}
+                        />
+                        {errors.category && (
+                          <div className={rootClass.elem("error-message")}>{errors.category}</div>
+                        )}
+                      </div>
+                    </div>
+                    <div className={rootClass.elem("form-group")}>
+                      <label className={rootClass.elem("form-label")}>
+                        版本<span className={rootClass.elem("required")}>*</span>
+                      </label>
+                      <Input
+                        value={formData.version}
+                        onChange={(e) => handleFieldChange("version", e.target.value)}
+                        placeholder="请输入版本"
+                        className={errors.version ? rootClass.elem("form-input-error") : ""}
+                      />
+                      {errors.version && (
+                        <div className={rootClass.elem("error-message")}>{errors.version}</div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 2. 标准系列 */}
+                  <div className={rootClass.elem("section")}>
+                    <div className={rootClass.elem("section-header")}>
+                      <Typography variant="h4" className={rootClass.elem("section-title")}>
+                        2. 标准系列
+                      </Typography>
+                      <Button variant="primary" size="small" onClick={handleAddSeries}>
+                        新增标准系列
+                      </Button>
+                    </div>
+                    {formData.series.length > 0 ? (
+                      <DataTable
+                        data={formData.series}
+                        columns={seriesColumns}
+                        emptyState={{
+                          title: "暂无标准系列",
+                          description: '点击"新增标准系列"按钮添加',
+                        }}
+                      />
+                    ) : (
+                      <div className={rootClass.elem("empty-state")}>
+                        <Typography variant="body2">暂无标准系列，点击&quot;新增标准系列&quot;按钮添加</Typography>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. 其他信息 */}
+                  <div className={rootClass.elem("section")}>
+                    <Typography variant="h4" className={rootClass.elem("section-title")}>
+                      3. 其他信息
+                    </Typography>
+                    <div className={rootClass.elem("form-group")}>
+                      <label className={rootClass.elem("form-label")}>
+                        状态<span className={rootClass.elem("required")}>*</span>
+                      </label>
+                      <Select
+                        value={formData.status}
+                        onChange={(value) => handleFieldChange("status", value)}
+                        options={[
+                          { value: "draft", label: "草案" },
+                          { value: "active", label: "已生效" },
+                          { value: "deprecated", label: "已废止" },
+                        ]}
+                      />
+                      {errors.status && (
+                        <div className={rootClass.elem("error-message")}>{errors.status}</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 底部按钮 */}
+              <div className={rootClass.elem("footer").toClassName()}>
+                <Button variant="ghost" onClick={onClose}>
+                  取消
+                </Button>
+                <Button variant="primary" onClick={() => handleSave(false)} disabled={saving}>
+                  {saving ? "保存中..." : "保存"}
+                </Button>
               </div>
             </div>
-            <div className={rootClass.elem("form-group")}>
-              <label className={rootClass.elem("form-label")}>
-                版本<span className={rootClass.elem("required")}>*</span>
-              </label>
-              <Input
-                value={formData.version}
-                onChange={(e) => handleFieldChange("version", e.target.value)}
-                placeholder="请输入版本"
-                className={errors.version ? rootClass.elem("form-input-error") : ""}
-              />
-              {errors.version && (
-                <div className={rootClass.elem("error-message")}>{errors.version}</div>
-              )}
-            </div>
-          </div>
-
-          {/* 2. 标准系列 */}
-          <div className={rootClass.elem("section")}>
-            <div className={rootClass.elem("section-header")}>
-              <Typography variant="h4" className={rootClass.elem("section-title")}>
-                2. 标准系列
-              </Typography>
-              <Button variant="primary" size="small" onClick={handleAddSeries}>
-                新增标准系列
-              </Button>
-            </div>
-            {formData.series.length > 0 ? (
-              <DataTable
-                data={formData.series}
-                columns={seriesColumns}
-                emptyState={{
-                  title: "暂无标准系列",
-                  description: '点击"新增标准系列"按钮添加',
-                }}
-              />
-            ) : (
-              <div className={rootClass.elem("empty-state")}>
-                <Typography variant="body2">暂无标准系列，点击&quot;新增标准系列&quot;按钮添加</Typography>
-              </div>
-            )}
-          </div>
-
-          {/* 3. 其他信息 */}
-          <div className={rootClass.elem("section")}>
-            <Typography variant="h4" className={rootClass.elem("section-title")}>
-              3. 其他信息
-            </Typography>
-            <div className={rootClass.elem("form-group")}>
-              <label className={rootClass.elem("form-label")}>
-                状态<span className={rootClass.elem("required")}>*</span>
-              </label>
-              <Select
-                value={formData.status}
-                onChange={(value) => handleFieldChange("status", value)}
-                options={[
-                  { value: "draft", label: "草案" },
-                  { value: "active", label: "已生效" },
-                  { value: "deprecated", label: "已废止" },
-                ]}
-              />
-              {errors.status && (
-                <div className={rootClass.elem("error-message")}>{errors.status}</div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* 底部按钮 */}
-        <div className={rootClass.elem("footer")}>
-          <div className={rootClass.elem("footer-center")}>
-            <Button variant="primary" onClick={() => handleSave(false)} disabled={saving}>
-              {saving ? "保存中..." : "保存"}
-            </Button>
           </div>
         </div>
       </div>
@@ -445,7 +465,7 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave }) => {
           }}
         />
       )}
-    </div>
+    </>
   );
 };
 

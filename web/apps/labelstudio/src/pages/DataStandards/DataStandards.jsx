@@ -435,6 +435,20 @@ export const DataStandardsPage = () => {
     return conditions.join("，");
   };
 
+  // 如果打开了配置页面，显示配置页面而不是数据标准列表
+  if (showConfigModal) {
+    return (
+      <div className={rootClass.toClassName()}>
+        <DataStandardConfigModal
+          standard={editingStandard}
+          onClose={handleCloseConfigModal}
+          onSave={handleSaveStandard}
+          open={true}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={rootClass.toClassName()} style={{ display: 'block', width: '100%', visibility: 'visible', opacity: 1 }}>
       {/* 搜索操作栏 */}
@@ -528,15 +542,6 @@ export const DataStandardsPage = () => {
           />
         )}
       </div>
-
-      {/* 数据标准配置弹窗 */}
-      {showConfigModal && (
-        <DataStandardConfigModal
-          standard={editingStandard}
-          onClose={handleCloseConfigModal}
-          onSave={handleSaveStandard}
-        />
-      )}
     </div>
   );
 };

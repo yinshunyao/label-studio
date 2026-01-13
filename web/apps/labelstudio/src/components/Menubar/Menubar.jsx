@@ -14,6 +14,16 @@ import {
   IconSlack,
   IconChevronLeft,
   IconChevronRight,
+  IconClipboardCheck,
+  IconDatasets,
+  IconStar,
+  IconGear,
+  IconCloudCustom,
+  IconConfig,
+  IconFolderOpen,
+  IconDocument,
+  IconUserEdit,
+  IconUserAdd,
 } from "@humansignal/icons";
 import { LSLogo } from "../../assets/images";
 import { Button, Userpic, ThemeToggle, DropdownTrigger } from "@humansignal/ui";
@@ -60,35 +70,35 @@ const RightContextMenu = ({ className, ...props }) => {
 const getMenuConfig = () => [
   {
     title: "任务管理",
-    icon: IconTerminal,
+    icon: IconClipboardCheck, // 任务清单图标
     children: [
-      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" },
+      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage", icon: IconTerminal }, // 终端/任务中心图标
     ],
   },
   {
     title: "数据资产",
-    icon: IconFolder,
+    icon: IconDatasets, // 数据集图标
     children: [
-      { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage" },
-      { title: "数据标准管理", path: "/data-standards", page: "DataStandardsPage" },
-      { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },
+      { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage", icon: IconCloudCustom }, // 云/数据源图标
+      { title: "数据标准管理", path: "/data-standards", page: "DataStandardsPage", icon: IconConfig }, // 配置/标准图标
+      { title: "数据集管理", path: "/datasets", page: "DatasetsPage", icon: IconFolderOpen }, // 打开的文件夹图标
     ],
   },
   {
     title: "高质量数据集",
-    icon: IconFolder,
+    icon: IconStar, // 星标/高质量图标
     children: [
-      { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
-      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
+      { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage", icon: IconStar }, // 星标图标
+      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage", icon: IconDocument }, // 文档/申请图标
     ],
   },
   {
     title: "系统设置",
-    icon: IconPeople,
+    icon: IconGear, // 齿轮/设置图标
     children: [
-      { title: "角色管理", path: "/roles", page: "RoleManagementPage" },
-      { title: "用户管理", path: "/user-management", page: "UserManagementPage" },
-      { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage" },
+      { title: "角色管理", path: "/roles", page: "RoleManagementPage", icon: IconUserEdit }, // 用户编辑/角色图标
+      { title: "用户管理", path: "/user-management", page: "UserManagementPage", icon: IconUserAdd }, // 用户添加图标
+      { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage", icon: IconBook }, // 书籍/基准图标
     ],
   },
 ];
@@ -314,21 +324,6 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
 
       {/* 左侧菜单侧边栏，支持展开/收起 */}
       <div className={sidebarClass.mod({ opened: sidebarOpened, closed: !sidebarOpened }).toClassName()}>
-        <div className={sidebarClass.elem("header").toClassName()}>
-          <Button
-            look="string"
-            onClick={sidebarToggle}
-            tooltip={sidebarOpened ? "收起菜单" : "展开菜单"}
-            aria-label={sidebarOpened ? "收起菜单" : "展开菜单"}
-            className={sidebarClass.elem("toggle-button").toClassName()}
-          >
-            {sidebarOpened ? (
-              <IconChevronLeft width={20} height={20} />
-            ) : (
-              <IconChevronRight width={20} height={20} />
-            )}
-          </Button>
-        </div>
         <div className={sidebarClass.elem("menu").toClassName()}>
           {sidebarOpened && (
             <Menu>
@@ -347,7 +342,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
                       key={itemIndex}
                       to={item.path}
                       exact={item.path === "/tasks-center"}
-                      icon={group.icon ? <group.icon /> : undefined}
+                      icon={item.icon ? <item.icon /> : (group.icon ? <group.icon /> : undefined)}
                     >
                       {item.title}
                     </Menu.Item>
@@ -356,6 +351,21 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
               ))}
             </Menu>
           )}
+        </div>
+        <div className={sidebarClass.elem("footer").toClassName()}>
+          <Button
+            look="string"
+            onClick={sidebarToggle}
+            tooltip={sidebarOpened ? "收起菜单" : "展开菜单"}
+            aria-label={sidebarOpened ? "收起菜单" : "展开菜单"}
+            className={sidebarClass.elem("toggle-button").toClassName()}
+          >
+            {sidebarOpened ? (
+              <IconChevronLeft width={18} height={18} />
+            ) : (
+              <IconChevronRight width={18} height={18} />
+            )}
+          </Button>
         </div>
       </div>
 

@@ -824,10 +824,34 @@ if DEBUG:
         'http://localhost:8010',
         'http://127.0.0.1:8080',
         'http://localhost:8080',
+        'http://127.0.0.1:48080',
+        'http://localhost:48080',
+        'http://0.0.0.0:48080',
     ]
     for origin in default_local_origins:
         if origin not in CSRF_TRUSTED_ORIGINS:
             CSRF_TRUSTED_ORIGINS.append(origin)
+
+# Automatically add HOSTNAME to CSRF_TRUSTED_ORIGINS if set
+if HOSTNAME and HOSTNAME not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(HOSTNAME)
+    # If HOSTNAME has a different port, also add the same host with port 48080
+    # This handles cases where nginx listens on a different port
+    if ':48080' not in HOSTNAME:
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(HOSTNAME)
+            origin_with_port = f"{parsed.scheme}://{parsed.hostname}:48080"
+            if origin_with_port not in CSRF_TRUSTED_ORIGINS:
+                CSRF_TRUSTED_ORIGINS.append(origin_with_port)
+        except Exception:
+            pass
+
+# Allow additional CSRF trusted origins via environment variable
+additional_csrf_origins = get_env_list('LABEL_STUDIO_CSRF_ADDITIONAL_ORIGINS', default=[])
+for origin in additional_csrf_origins:
+    if origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(origin)
 
 # Custom S3 endpoints on these domains will get detailed error reporting
 S3_TRUSTED_STORAGE_DOMAINS = get_env_list(

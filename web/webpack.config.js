@@ -53,6 +53,12 @@ const optimizer = () => {
     result.minimizer.push(
       new TerserPlugin({
         parallel: true,
+        terserOptions: {
+          compress: {
+            // 保留 console 输出，方便调试
+            drop_console: false,
+          },
+        },
       }),
       new CssMinimizerPlugin({
         parallel: true,
@@ -99,7 +105,7 @@ module.exports = composePlugins(
             ? `${FRONTEND_HOSTNAME}/react-app/`
             : process.env.MODE === "standalone-playground"
               ? "/playground-assets/"
-              : "auto",
+              : "/react-app/",
         scriptType: "text/javascript",
       };
 

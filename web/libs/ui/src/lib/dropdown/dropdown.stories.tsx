@@ -118,7 +118,7 @@ export const WithCustomContent: Story = {
               placeholder="Search..."
               className="w-full px-base py-tight border border-neutral-border rounded-base bg-primary-background text-primary-foreground"
             />
-            <Button className="w-full">Submit</Button>
+            <Button className="w-full">提交</Button>
           </div>
         </div>
       }

@@ -4,7 +4,7 @@ export const DEFAULT_HOTKEYS = [
     id: 100,
     section: "annotation",
     element: "annotation:submit",
-    label: "Submit Annotation",
+    label: "提交标注",
     key: "ctrl+enter",
     description: "Submit the current annotation",
     active: true,

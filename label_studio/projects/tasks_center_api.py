@@ -25,6 +25,40 @@ from users.models import User
 logger = logging.getLogger(__name__)
 
 
+def get_task_type_display(task_type):
+    """
+    将任务类型（template_category）从英文转换为中文显示
+    
+    Args:
+        task_type: 任务类型（英文），如 "Computer Vision", "Natural Language Processing" 等
+    
+    Returns:
+        str: 中文显示名称，如果找不到映射则返回原值
+    """
+    task_type_mapping = {
+        'Computer Vision': '计算机视觉',
+        'Natural Language Processing': '自然语言处理',
+        'Conversational AI': '对话式人工智能',
+        'Audio/Speech Processing': '音频/语音处理',
+        'Videos': '视频',
+        'Structured Data Parsing': '结构化数据解析',
+        'Ranking & Scoring': '排名评分',
+        'Time Series Analysis': '时间序列分析',
+        'Generative AI': '生成式人工智能',
+        'Custom Template': '自定义模板',
+        # 兼容可能的其他值
+        'Chat': '对话式人工智能',
+        '标注任务': '标注任务',  # 如果已经是中文，直接返回
+    }
+    
+    # 如果已经是中文，直接返回
+    if task_type in task_type_mapping.values():
+        return task_type
+    
+    # 返回映射后的中文，如果找不到映射则返回原值
+    return task_type_mapping.get(task_type, task_type or '标注任务')
+
+
 def get_template_config_by_id(template_id):
     """
     根据模板ID获取模板配置XML
@@ -583,7 +617,9 @@ class TasksCenterListAPI(generics.ListAPIView):
                 dataset_name = datasets_dict.get(dataset_id, '未关联') if dataset_id else '未关联'
                 
                 # 获取任务类型（从模板分类或模板ID推断）
-                task_type = config.get('template_category') or config.get('template_id') or '标注任务'
+                task_type_raw = config.get('template_category') or config.get('template_id') or '标注任务'
+                # 将任务类型转换为中文显示
+                task_type = get_task_type_display(task_type_raw)
                 
                 # 获取任务状态显示名称
                 from fsm.state_manager import StateManager
@@ -666,7 +702,9 @@ class TasksCenterListAPI(generics.ListAPIView):
             dataset_name = datasets_dict.get(dataset_id, '未关联') if dataset_id else '未关联'
             
             # 获取任务类型
-            task_type = config.get('template_category') or config.get('template_id') or '标注任务'
+            task_type_raw = config.get('template_category') or config.get('template_id') or '标注任务'
+            # 将任务类型转换为中文显示
+            task_type = get_task_type_display(task_type_raw)
             
             # 获取任务状态显示名称
             from fsm.state_manager import StateManager, get_fsm_cache
@@ -963,11 +1001,22 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
         instance.planned_start_time = data.get('planned_start_time', instance.planned_start_time)
         instance.planned_end_time = data.get('planned_end_time', instance.planned_end_time)
         
+        # 获取现有配置（优先使用 task_config，如果没有则使用 task_config_draft）
+        existing_config = instance.task_config or instance.task_config_draft or {}
+        
+        # 检查验证后的数据中是否包含特定字段（用于判断是否使用新值）
+        # 注意：对于 task_members，我们同时检查 request.data 和 validated_data
+        # 因为序列化器可能在某些情况下不包含该字段，但前端确实发送了
+        data_has_field = lambda field: field in data
+        request_has_field = lambda field: field in request.data
+        
         # 构建任务配置对象
         # 兼容旧字段data_source_id，优先使用dataset_id
-        dataset_id = data.get('dataset_id') or data.get('data_source_id')
-        template_id = data.get('template_id') or (instance.task_config or {}).get('template_id')
-        labels = data.get('labels', [])
+        dataset_id = data.get('dataset_id') or data.get('data_source_id') or existing_config.get('dataset_id') or existing_config.get('data_source_id')
+        template_id = data.get('template_id') or existing_config.get('template_id')
+        labels = data.get('labels')
+        if labels is None:
+            labels = existing_config.get('labels', [])
         
         # 处理label_config：将标签合并到模板配置中
         label_config = None
@@ -979,35 +1028,52 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
                 # 如果找不到模板，但仍然有标签，记录警告
                 logger.warning(f"Template {template_id} not found, cannot merge labels")
         
+        # 处理 task_members：优先使用 validated_data，如果不存在则从 request.data 获取
+        # 这样可以确保即使序列化器没有包含该字段，我们也能正确保存
+        task_members = existing_config.get('task_members', [])
+        if data_has_field('task_members'):
+            task_members = data['task_members']
+        elif request_has_field('task_members'):
+            # 如果 validated_data 中没有，但从 request.data 中有，使用 request.data 中的值
+            raw_task_members = request.data.get('task_members')
+            if raw_task_members is not None:
+                # 确保是列表格式
+                if isinstance(raw_task_members, list):
+                    task_members = raw_task_members
+                else:
+                    logger.warning(f"Invalid task_members format: {type(raw_task_members)}, expected list")
+        
+        # 合并现有配置和新数据，确保 task_members 等字段不会丢失
+        # 如果验证后的数据中包含字段，使用新值；否则保留现有值
         task_config = {
             'dataset_id': dataset_id,
             'data_source_id': dataset_id,  # 保持兼容
-            'task_members': data.get('task_members', []),
-            'template_category': data.get('template_category'),
+            'task_members': task_members,  # 使用处理后的 task_members
+            'template_category': data.get('template_category') if data_has_field('template_category') else existing_config.get('template_category'),
             'template_id': template_id,
-            'preannotation_enabled': data.get('preannotation_enabled', False),
-            'preannotation_model_id': data.get('preannotation_model_id'),
-            'confidence_threshold': data.get('confidence_threshold'),
-            'label_system_id': data.get('label_system_id'),
+            'preannotation_enabled': data.get('preannotation_enabled', False) if data_has_field('preannotation_enabled') else existing_config.get('preannotation_enabled', False),
+            'preannotation_model_id': data.get('preannotation_model_id') if data_has_field('preannotation_model_id') else existing_config.get('preannotation_model_id'),
+            'confidence_threshold': data.get('confidence_threshold') if data_has_field('confidence_threshold') else existing_config.get('confidence_threshold'),
+            'label_system_id': data.get('label_system_id') if data_has_field('label_system_id') else existing_config.get('label_system_id'),
             'labels': labels,
-            'quality_check_items': data.get('quality_check_items', []),
-            'manual_check_percentage': data.get('manual_check_percentage'),
-            'quality_checkers': data.get('quality_checkers', []),
+            'quality_check_items': data.get('quality_check_items', []) if data_has_field('quality_check_items') else existing_config.get('quality_check_items', []),
+            'manual_check_percentage': data.get('manual_check_percentage') if data_has_field('manual_check_percentage') else existing_config.get('manual_check_percentage'),
+            'quality_checkers': data.get('quality_checkers', []) if data_has_field('quality_checkers') else existing_config.get('quality_checkers', []),
             # 步骤6: 审核配置
-            'review_mode': data.get('review_mode'),
-            'min_reviewers': data.get('min_reviewers'),
-            'require_manager_approval': data.get('require_manager_approval', True),
-            'auto_assign_reviewers': data.get('auto_assign_reviewers', True),
-            'review_completion_condition': data.get('review_completion_condition'),
-            'sampling_review_percentage': data.get('sampling_review_percentage'),
-            'reject_action': data.get('reject_action'),
-            'correction_limit': data.get('correction_limit'),
-            'require_reject_reason': data.get('require_reject_reason', True),
-            'review_manual_only': data.get('review_manual_only', False),
-            'review_completed_only': data.get('review_completed_only', True),
-            'review_sort_mode': data.get('review_sort_mode'),
-            'show_consistency_diff': data.get('show_consistency_diff', True),
-            'show_standard_ref': data.get('show_standard_ref', True),
+            'review_mode': data.get('review_mode') if data_has_field('review_mode') else existing_config.get('review_mode'),
+            'min_reviewers': data.get('min_reviewers') if data_has_field('min_reviewers') else existing_config.get('min_reviewers'),
+            'require_manager_approval': data.get('require_manager_approval', True) if data_has_field('require_manager_approval') else existing_config.get('require_manager_approval', True),
+            'auto_assign_reviewers': data.get('auto_assign_reviewers', True) if data_has_field('auto_assign_reviewers') else existing_config.get('auto_assign_reviewers', True),
+            'review_completion_condition': data.get('review_completion_condition') if data_has_field('review_completion_condition') else existing_config.get('review_completion_condition'),
+            'sampling_review_percentage': data.get('sampling_review_percentage') if data_has_field('sampling_review_percentage') else existing_config.get('sampling_review_percentage'),
+            'reject_action': data.get('reject_action') if data_has_field('reject_action') else existing_config.get('reject_action'),
+            'correction_limit': data.get('correction_limit') if data_has_field('correction_limit') else existing_config.get('correction_limit'),
+            'require_reject_reason': data.get('require_reject_reason', True) if data_has_field('require_reject_reason') else existing_config.get('require_reject_reason', True),
+            'review_manual_only': data.get('review_manual_only', False) if data_has_field('review_manual_only') else existing_config.get('review_manual_only', False),
+            'review_completed_only': data.get('review_completed_only', True) if data_has_field('review_completed_only') else existing_config.get('review_completed_only', True),
+            'review_sort_mode': data.get('review_sort_mode') if data_has_field('review_sort_mode') else existing_config.get('review_sort_mode'),
+            'show_consistency_diff': data.get('show_consistency_diff', True) if data_has_field('show_consistency_diff') else existing_config.get('show_consistency_diff', True),
+            'show_standard_ref': data.get('show_standard_ref', True) if data_has_field('show_standard_ref') else existing_config.get('show_standard_ref', True),
         }
         
         if is_draft:
@@ -1090,7 +1156,11 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
         instance = self.get_object()
         
         # 从task_config或task_config_draft中获取配置
-        config = instance.task_config or instance.task_config_draft or {}
+        # 如果是草稿状态，优先读取task_config_draft；否则优先读取task_config
+        if instance.is_draft and instance.task_config_draft:
+            config = instance.task_config_draft
+        else:
+            config = instance.task_config or instance.task_config_draft or {}
         
         # 获取任务负责人ID列表（从ProjectMember获取）
         task_managers = list(instance.members.values_list('user__id', flat=True))
@@ -1518,6 +1588,20 @@ class TaskStartAPI(generics.GenericAPIView):
             # 如果任务配置在task_config_draft中，复制到task_config
             if project.task_config_draft and not project.task_config:
                 project.task_config = project.task_config_draft
+            
+            # 根据task_config中的labels重新生成label_config，确保标签列表正确生效
+            if project.task_config:
+                task_config = project.task_config
+                template_id = task_config.get('template_id')
+                labels = task_config.get('labels', [])
+                if template_id and labels:
+                    template_config = get_template_config_by_id(template_id)
+                    if template_config:
+                        label_config = merge_labels_into_config(template_config, labels)
+                        project.label_config = label_config
+                    elif labels:
+                        logger.warning(f"Template {template_id} not found when starting task, cannot merge labels")
+            
             project.save()
             
             # 启动异步任务，从数据集迁移文件到项目的标注文件列表

@@ -113,6 +113,8 @@ class ProjectSerializer(FlexFieldsModelSerializer):
 
     @staticmethod
     def get_config_suitable_for_bulk_annotation(project) -> bool:
+        if project.label_config is None:
+            return False
         li = LabelInterface(project.label_config)
 
         # List of tags that should not be present
