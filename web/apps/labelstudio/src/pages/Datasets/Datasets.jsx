@@ -4,7 +4,6 @@ import { ApiContext } from "../../providers/ApiProvider";
 import { useAbortController, useUpdatePageTitle } from "@humansignal/core";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { cn } from "../../utils/bem";
-import { Input } from "../../components/Form";
 import { confirm } from "../../components/Modal/Modal";
 import { DatasetConfigModal } from "./DatasetConfigModal";
 import { TaskListModal } from "./TaskListModal";
@@ -78,15 +77,15 @@ export const DatasetsPage = () => {
 
     try {
       const params = {};
-      
+
       if (groupFilter !== "all") {
         params.group = groupFilter;
       }
-      
+
       if (qualityFilter !== "all") {
         params.quality = qualityFilter;
       }
-      
+
       if (taskFilter !== "all" && selectedTask) {
         params.task_id = selectedTask.id;
       }
@@ -107,7 +106,7 @@ export const DatasetsPage = () => {
         },
       });
 
-      if (data && typeof data === 'object') {
+      if (data && typeof data === "object") {
         setDatasets(data.results || (Array.isArray(data) ? data : []));
       } else {
         setDatasets([]);
@@ -225,7 +224,7 @@ export const DatasetsPage = () => {
 
   // 处理删除数据集
   const handleDeleteDatasets = async () => {
-    const selectedIds = Object.keys(selectedRows).filter(key => selectedRows[key]);
+    const selectedIds = Object.keys(selectedRows).filter((key) => selectedRows[key]);
     if (selectedIds.length === 0) {
       toast?.show({
         message: "请先选择要删除的数据集",
@@ -242,7 +241,7 @@ export const DatasetsPage = () => {
     if (result) {
       try {
         await api.callApi("datasetsBatchDelete", {
-          body: { ids: selectedIds.map(id => parseInt(id)) },
+          body: { ids: selectedIds.map((id) => Number.parseInt(id)) },
         });
         setSelectedRows({});
         fetchDatasets();
@@ -274,7 +273,7 @@ export const DatasetsPage = () => {
   // 格式化数据量
   const formatDataCount = (count) => {
     if (!count) return "0";
-    return count.toLocaleString('zh-CN');
+    return count.toLocaleString("zh-CN");
   };
 
   // 表格列定义
@@ -285,21 +284,17 @@ export const DatasetsPage = () => {
       cell: ({ row }) => {
         const dataset = row.original;
         if (!dataset) return null;
-        
+
         // 使用数据集的数据量（根据选择的数据条目数量决定）
-        const dataCount = dataset.data_count !== undefined && dataset.data_count !== null
-          ? dataset.data_count
-          : 0;
-        
+        const dataCount = dataset.data_count !== undefined && dataset.data_count !== null ? dataset.data_count : 0;
+
         return (
           <div className={rootClass.elem("name-cell")}>
             <Typography variant="body1" className={rootClass.elem("name-text")}>
               {dataset.name || "-"}
             </Typography>
             {dataCount !== undefined && dataCount !== null && (
-              <div className={rootClass.elem("data-count")}>
-                数据量：{formatDataCount(dataCount)}条
-              </div>
+              <div className={rootClass.elem("data-count")}>数据量：{formatDataCount(dataCount)}条</div>
             )}
           </div>
         );
@@ -311,13 +306,9 @@ export const DatasetsPage = () => {
       cell: ({ row }) => {
         const dataset = row.original;
         if (!dataset) return null;
-        
+
         const group = dataset.group_display || dataset.group || "-";
-        return (
-          <div className={rootClass.elem("group-badge")}>
-            {group}
-          </div>
-        );
+        return <div className={rootClass.elem("group-badge")}>{group}</div>;
       },
     },
     {
@@ -326,16 +317,19 @@ export const DatasetsPage = () => {
       cell: ({ row }) => {
         const dataset = row.original;
         if (!dataset) return null;
-        
+
         const score = dataset.quality_score || 0;
         const qualityInfo = getQualityInfo(score);
-        
+
         return (
           <div className={rootClass.elem("quality-cell")}>
             <span className={rootClass.elem("quality-score")} style={{ color: qualityInfo.color }}>
               {score}分
             </span>
-            <span className={rootClass.elem("quality-level")} style={{ color: qualityInfo.color, backgroundColor: qualityInfo.bgColor }}>
+            <span
+              className={rootClass.elem("quality-level")}
+              style={{ color: qualityInfo.color, backgroundColor: qualityInfo.bgColor }}
+            >
               {qualityInfo.level}
             </span>
           </div>
@@ -348,15 +342,15 @@ export const DatasetsPage = () => {
       cell: ({ row }) => {
         const dataset = row.original;
         if (!dataset) return null;
-        
+
         const tasks = dataset.tasks || [];
         if (tasks.length === 0) {
           return <span>-</span>;
         }
-        
+
         const displayTasks = tasks.slice(0, 2);
         const remainingCount = tasks.length - 2;
-        
+
         return (
           <div className={rootClass.elem("tasks-cell")}>
             {displayTasks.map((task, index) => (
@@ -387,7 +381,7 @@ export const DatasetsPage = () => {
       cell: ({ row }) => {
         const dataset = row.original;
         if (!dataset) return null;
-        
+
         return (
           <div className={rootClass.elem("actions-cell")}>
             <span
@@ -417,11 +411,11 @@ export const DatasetsPage = () => {
   const getSearchConditionsText = () => {
     const conditions = [];
     if (groupFilter !== "all") {
-      const groupLabel = groupFilterOptions.find(opt => opt.value === groupFilter)?.label;
+      const groupLabel = groupFilterOptions.find((opt) => opt.value === groupFilter)?.label;
       conditions.push(`分组: ${groupLabel}`);
     }
     if (qualityFilter !== "all") {
-      const qualityLabel = qualityFilterOptions.find(opt => opt.value === qualityFilter)?.label;
+      const qualityLabel = qualityFilterOptions.find((opt) => opt.value === qualityFilter)?.label;
       conditions.push(`质量: ${qualityLabel}`);
     }
     if (taskFilter !== "all" && selectedTask) {
@@ -450,21 +444,13 @@ export const DatasetsPage = () => {
       <div className={rootClass.elem("search-bar")}>
         <div className={rootClass.elem("search-left")}>
           <div className={rootClass.elem("filter-select")}>
-            <Select
-              value={groupFilter}
-              onChange={handleGroupFilterChange}
-              options={groupFilterOptions}
-            />
+            <Select value={groupFilter} onChange={handleGroupFilterChange} options={groupFilterOptions} />
           </div>
-          
+
           <div className={rootClass.elem("filter-select")}>
-            <Select
-              value={qualityFilter}
-              onChange={handleQualityFilterChange}
-              options={qualityFilterOptions}
-            />
+            <Select value={qualityFilter} onChange={handleQualityFilterChange} options={qualityFilterOptions} />
           </div>
-          
+
           <div className={rootClass.elem("filter-select")}>
             <Button
               variant="ghost"
@@ -472,10 +458,10 @@ export const DatasetsPage = () => {
               onClick={handleTaskFilterClick}
               className={rootClass.elem("task-filter-btn")}
             >
-              {selectedTask ? (selectedTask.name || selectedTask.task_name || "已选择任务") : "全部任务"}
+              {selectedTask ? selectedTask.name || selectedTask.task_name || "已选择任务" : "全部任务"}
             </Button>
           </div>
-          
+
           {hasSearchConditions && (
             <Button
               variant="ghost"
@@ -487,20 +473,12 @@ export const DatasetsPage = () => {
             </Button>
           )}
         </div>
-        
+
         <div className={rootClass.elem("search-right")}>
-          <Button
-            variant="primary"
-            size="small"
-            onClick={handleCreateDataset}
-          >
+          <Button variant="primary" size="small" onClick={handleCreateDataset}>
             新增数据集
           </Button>
-          <Button
-            variant="ghost"
-            size="small"
-            onClick={handleDeleteDatasets}
-          >
+          <Button variant="ghost" size="small" onClick={handleDeleteDatasets}>
             删除
           </Button>
         </div>
@@ -509,20 +487,14 @@ export const DatasetsPage = () => {
       {/* 搜索条件展示行 */}
       {hasSearchConditions && (
         <div className={rootClass.elem("search-conditions")}>
-          <Typography variant="body2">
-            {getSearchConditionsText()}
-          </Typography>
+          <Typography variant="body2">{getSearchConditionsText()}</Typography>
         </div>
       )}
 
       {/* 数据集列表 */}
       <div className={rootClass.elem("content")}>
-        {networkState === "loading" && (
-          <div className={rootClass.elem("loading")}>加载中...</div>
-        )}
-        {networkState === "error" && (
-          <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>
-        )}
+        {networkState === "loading" && <div className={rootClass.elem("loading")}>加载中...</div>}
+        {networkState === "error" && <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>}
         {(networkState === "loaded" || networkState === null) && (
           <DataTable
             data={datasets}
@@ -562,4 +534,3 @@ export const DatasetsPage = () => {
 DatasetsPage.title = "数据集管理";
 DatasetsPage.path = "/datasets";
 DatasetsPage.exact = true;
-

@@ -6,7 +6,7 @@ body {
   --menu-animation-curve: cubic-bezier(0.21, 1.04, 0.68, 1);
   --menu-animation-start: -10px;
   --menu-sidebar-width: 240px;
-  --menu-sidebar-collapsed-width: 32px;
+  --menu-sidebar-collapsed-width: 64px;
 
   margin: 0;
   padding: 0;
@@ -24,8 +24,8 @@ body {
   min-height: 100vh;
   display: block;
   position: relative;
-  background-color: var(--color-neutral-background, #ffffff);
-  color: var(--color-neutral-content, #000000);
+  background-color: var(--color-neutral-background, #fff);
+  color: var(--color-neutral-content, #000);
 }
 
 .global-error {

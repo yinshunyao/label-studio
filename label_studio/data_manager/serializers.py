@@ -12,6 +12,7 @@ from drf_spectacular.utils import extend_schema_field
 from fsm.serializer_fields import FSMStateField
 from projects.models import Project
 from rest_framework import serializers
+from tasks.choices import TaskStatusChoices
 from tasks.models import Task
 from tasks.serializers import (
     AnnotationDraftSerializer,
@@ -460,6 +461,11 @@ class DataManagerTaskSerializer(TaskSerializer):
     draft_exists = serializers.BooleanField(required=False)
     updated_by = UpdatedByDMFieldSerializer(required=False, read_only=True)
     state = FSMStateField(read_only=True)  # FSM state - automatically uses annotation if present
+    # 标注状态和质检状态字段
+    annotation_status = serializers.JSONField(required=False, read_only=True)
+    quality_status = serializers.JSONField(required=False, read_only=True)
+    # task_status
+    task_status = serializers.CharField(required=False, read_only=True)
 
     CHAR_LIMITS = 500
 
@@ -487,6 +493,71 @@ class DataManagerTaskSerializer(TaskSerializer):
         # This is important for frontend logic that checks allow_skip !== false
         if 'allow_skip' not in ret:
             ret['allow_skip'] = obj.allow_skip
+        
+        # 添加项目状态（子任务状态）：标注中、整改中、质检中、复检中、审核中、复核中、已完成
+        # 状态值现在直接使用中文，不需要映射
+        try:
+            from fsm.state_choices import ProjectStateChoices
+            from fsm.state_models import ProjectState
+            from fsm.state_manager import StateManager
+            
+            # 获取项目状态
+            project = obj.project
+            
+            # 直接使用 project_status 字段（已经是中文值，不需要映射）
+            project_status = project.project_status if hasattr(project, 'project_status') and project.project_status else None
+            ret['project_status'] = project_status
+        except Exception as e:
+            # 如果获取项目状态失败，不添加字段，避免影响其他功能
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.warning(f"Failed to get project state for task {obj.id}: {e}")
+            ret['project_status'] = None
+        
+        # task_status 直接从 task 表的 task_status 字段获取
+        # 状态值现在直接使用中文，不需要映射
+        try:
+            # 直接从 task 表的 task_status 字段获取（已经是中文值）
+            task_status_value = obj.task_status
+            if task_status_value:
+                # 返回中文状态值，直接使用
+                ret['task_status'] = task_status_value
+            else:
+                ret['task_status'] = None
+        except Exception as e:
+            # 如果获取 task_status 失败，设置为 None
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.warning(f"Failed to get task_status for task {obj.id}: {e}")
+            ret['task_status'] = None
+        
+        # 添加质检人字段：从quality_status中获取
+        try:
+            quality_status = obj.quality_status or {}
+            checked_by_id = quality_status.get('checked_by')
+            
+            if checked_by_id:
+                from django.contrib.auth import get_user_model
+                User = get_user_model()
+                try:
+                    quality_inspector_user = User.objects.get(id=checked_by_id)
+                    # 返回用户显示名称（优先使用first_name + last_name，否则使用username或email）
+                    if quality_inspector_user.first_name or quality_inspector_user.last_name:
+                        inspector_name = f"{quality_inspector_user.first_name or ''}{quality_inspector_user.last_name or ''}".strip()
+                    else:
+                        inspector_name = quality_inspector_user.username or quality_inspector_user.email or str(quality_inspector_user.id)
+                    ret['quality_inspector'] = inspector_name
+                except User.DoesNotExist:
+                    ret['quality_inspector'] = None
+            else:
+                ret['quality_inspector'] = None
+        except Exception as e:
+            # 如果获取质检人失败，不添加字段
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.warning(f"Failed to get quality inspector for task {obj.id}: {e}")
+            ret['quality_inspector'] = None
+        
         return ret
 
     def _pretty_results(self, task, field, unique=False):

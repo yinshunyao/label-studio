@@ -26,7 +26,7 @@ const cellFn = (control: ControlTag, render: RendererType) => (props: { row: Row
   ) : (
     (render?.(results, control) ?? (
       <span className="inline-flex items-center px-2 py-0.5 rounded-4 bg-neutral-surface-subtle text-xs font-medium">
-        {results.length} result{results.length > 1 ? "s" : ""}
+        {results.length} 个结果
       </span>
     ))
   );
@@ -52,14 +52,14 @@ export const LabelingSummary = ({ hideInfo, annotations: all, controls, onSelect
   const annotations: AnnotationSummary[] = all.map((annotation) => ({
     id: annotation.pk,
     type: annotation.type,
-    user: hideInfo ? { email: currentUser?.id === annotation.user?.id ? "Me" : "User" } : annotation.user,
+    user: hideInfo ? { email: currentUser?.id === annotation.user?.id ? "我" : "用户" } : annotation.user,
     createdBy:
       annotation.type === "prediction"
         ? annotation.createdBy
         : hideInfo
           ? currentUser?.id === annotation.user?.id
-            ? "Me"
-            : "User"
+            ? "我"
+            : "用户"
           : userDisplayName(annotation.user as Record<string, string>),
     results:
       annotation.type === "prediction"
@@ -93,7 +93,7 @@ export const LabelingSummary = ({ hideInfo, annotations: all, controls, onSelect
         header: () => (
           <div>
             <span className="font-semibold text-sm pb-small">{control.name}</span>
-            <Chip prefix={control.per_region ? "per-region " : ""} className="px-small ml-2">
+            <Chip prefix={control.per_region ? "每区域 " : ""} className="px-small ml-2">
               {control.type}
             </Chip>
           </div>
@@ -105,7 +105,7 @@ export const LabelingSummary = ({ hideInfo, annotations: all, controls, onSelect
       }),
     );
     columns.unshift({
-      header: "Annotator",
+      header: "标注者",
       accessorKey: "id",
       size: columnWidths.id || 180,
       minSize: 150,

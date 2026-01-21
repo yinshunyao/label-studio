@@ -144,7 +144,7 @@ BASE_DATA_DIR = get_env('BASE_DATA_DIR')
 if BASE_DATA_DIR is None:
     BASE_DATA_DIR = get_data_dir()
 os.makedirs(BASE_DATA_DIR, exist_ok=True)
-logger.info('=> Database and media directory: %s', BASE_DATA_DIR)
+logger.warning('=> Database and media directory: %s', BASE_DATA_DIR)
 
 # Data root directory for local storage data sources
 # This is the top-level directory that all local storage data sources must be under
@@ -400,7 +400,7 @@ RQ_FAILED_JOB_TTL = int(get_env('RQ_FAILED_JOB_TTL', 30 * 24 * 60 * 60))
 
 # drf-spectacular settings for OpenAPI 3.0 schema generation
 SPECTACULAR_SETTINGS = {
-    'TITLE': 'Label Studio API',
+    'TITLE': '高质量数据集建设系统API',
     'DESCRIPTION': 'Label Studio API for data annotation and labeling',
     'VERSION': '',
     'SERVE_INCLUDE_SCHEMA': False,
@@ -418,7 +418,7 @@ SPECTACULAR_SETTINGS = {
     'SERVERS': [
         {
             'url': HOSTNAME,
-            'description': 'Label Studio',
+            'description': '高质量数据集建设系统',
         },
     ],
     'CONTACT': {'url': 'https://labelstud.io'},

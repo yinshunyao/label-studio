@@ -41,7 +41,7 @@ from fsm.models import FsmHistoryStateModel
 from fsm.queryset_mixins import FSMStateQuerySetMixin
 from label_studio_sdk.label_interface.objects import PredictionValue
 from rest_framework.exceptions import ValidationError
-from tasks.choices import ActionType
+from tasks.choices import ActionType, TaskStatusChoices
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +173,36 @@ class Task(TaskMixin, FsmHistoryStateModel):
         null=True,
         db_index=True,
         help_text='When the last comment was updated',
+    )
+    
+    # 标注状态：JSONField存储每个标注员的标注状态
+    # 格式: {"user_id": "status", ...}，status可以是: "pending", "annotating", "completed"
+    # 文件级标注状态：当所有标注员都完成时，文件级状态为"completed"
+    annotation_status = models.JSONField(
+        _('annotation status'),
+        null=True,
+        blank=True,
+        default=dict,
+        help_text='标注状态，记录每个标注员的标注状态和文件级的标注状态',
+    )
+    
+    # 质检状态：JSONField存储质检信息
+    # 格式: {"status": "pending|passed|rejected", "checked_by": user_id, "checked_at": timestamp}
+    quality_status = models.JSONField(
+        _('quality status'),
+        null=True,
+        blank=True,
+        default=dict,
+        help_text='质检状态，记录质检结果',
+    )
+
+    # 任务状态，支持标注中、整改中、质检中、复检中、审核中、复核中、已完成
+    task_status = models.CharField(
+        _('task status'),
+        max_length=50,
+        choices=TaskStatusChoices.choices,
+        default=TaskStatusChoices.ANNOTATING,
+        help_text='任务状态',
     )
 
     objects = TaskManager()  # task manager by default
@@ -357,9 +387,38 @@ class Task(TaskMixin, FsmHistoryStateModel):
         return self.locks.filter(expire_at__gt=now()).exclude(user=user).count()
 
     def get_storage_filename(self):
+        # 首先尝试从 IO_STORAGES_IMPORT_LINK_NAMES 获取（向后兼容）
         for link_name in settings.IO_STORAGES_IMPORT_LINK_NAMES:
             if hasattr(self, link_name):
                 return getattr(self, link_name).key
+        
+        # 如果上面没有找到，尝试从 data_file 字段中提取文件名称
+        if self.data and isinstance(self.data, dict):
+            data_file_value = self.data.get('data_file')
+            if data_file_value and isinstance(data_file_value, str):
+                # 处理 local-storage:// 格式
+                if data_file_value.startswith('local-storage://'):
+                    relative_path = data_file_value.replace('local-storage://', '')
+                    # 提取文件名称（路径的最后一部分）
+                    filename = os.path.basename(relative_path)
+                    if filename:
+                        return filename
+                
+                # 处理 API URL 格式: /api/data-sources/local-storage/preview/?path=time/ts_data_1.json
+                if '/api/data-sources/local-storage/preview' in data_file_value:
+                    from urllib.parse import urlparse, parse_qs
+                    try:
+                        parsed = urlparse(data_file_value)
+                        query_params = parse_qs(parsed.query)
+                        if 'path' in query_params:
+                            relative_path = query_params['path'][0]
+                            filename = os.path.basename(relative_path)
+                            if filename:
+                                return filename
+                    except Exception:
+                        pass
+        
+        return None
 
     def has_permission(self, user: 'User') -> bool:  # noqa: F821
         mixin_has_permission = cast(bool, super().has_permission(user))

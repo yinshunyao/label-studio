@@ -10,9 +10,7 @@ import { useConfig } from "./ConfigProvider";
 const getMenuConfig = () => [
   {
     title: "任务管理",
-    children: [
-      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" },
-    ],
+    children: [{ title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" }],
   },
   {
     title: "数据资产",
@@ -40,7 +38,13 @@ const getMenuConfig = () => [
 ];
 
 // 根据路径查找对应的"一级菜单 > 二级菜单"格式标题
+// 支持功能项标题，使用"|"分隔符：一级菜单 > 二级菜单 | 功能项标题
 const getBreadcrumbTitle = (path, originalTitle, store) => {
+  // 如果原始标题已经包含"|"，说明已经格式化过了，直接返回
+  if (originalTitle && typeof originalTitle === "string" && originalTitle.includes(" | ")) {
+    return originalTitle;
+  }
+
   // 如果是项目页面（从任务中心跳转过来的），显示为"任务管理 > 任务中心 > 任务名称"
   const projectMatch = path.match(/^\/projects\/(\d+)(\/.*)?$/);
   if (projectMatch) {
@@ -48,24 +52,69 @@ const getBreadcrumbTitle = (path, originalTitle, store) => {
     // 尝试从 store 获取项目信息
     const project = store?.project;
     if (project && project.id === +projectId && project.title) {
+      // 获取用户角色和URL参数
+      const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
+      const urlParams = new URLSearchParams(window.location.search);
+      const isQualityCheckMode = urlParams.get("quality_check") === "1";
+
+      // 根据角色或URL参数确定功能项标题
+      let actionTitle = null;
+      if (isQualityCheckMode) {
+        // URL参数优先：质检模式
+        actionTitle = "质检";
+      } else if (userRole === "annotator" || userRole === "AN") {
+        actionTitle = "标注";
+      } else if (userRole === "quality_inspector" || userRole === "quality_checker" || userRole === "qc") {
+        actionTitle = "质检";
+      } else if (userRole === "reviewer") {
+        actionTitle = "查看";
+      } else if (userRole === "admin" || userRole === "super_admin") {
+        actionTitle = "查看";
+      }
+
+      // 如果路径是/data（文件列表视图），显示功能项标题
+      const isDataView = path.includes("/data");
+      if (isDataView && actionTitle) {
+        return `任务管理 > 任务中心 > ${project.title}${actionTitle}`;
+      }
+
+      // 检查是否有功能项标题（如"标注"）
+      // 如果originalTitle与项目标题不同，且不是"项目"，则可能是功能项标题
+      if (originalTitle && originalTitle !== project.title && originalTitle !== "项目") {
+        return `任务管理 > 任务中心 > ${project.title} | ${originalTitle}`;
+      }
       return `任务管理 > 任务中心 > ${project.title}`;
     }
     // 如果 store 中没有项目信息，返回原始标题（可能是项目名称）
     return originalTitle ? `任务管理 > 任务中心 > ${originalTitle}` : originalTitle;
   }
-  
+
   const MENU_CONFIG = getMenuConfig();
-  
+
   // 遍历菜单配置，找到匹配当前路径的菜单项
   for (const group of MENU_CONFIG) {
     for (const child of group.children) {
       // 精确匹配或前缀匹配（确保匹配完整路径段）
-      if (path === child.path || (path.startsWith(child.path) && (path[child.path.length] === undefined || path[child.path.length] === '/'))) {
+      if (
+        path === child.path ||
+        (path.startsWith(child.path) && (path[child.path.length] === undefined || path[child.path.length] === "/"))
+      ) {
+        // 检查originalTitle是否与二级菜单标题不同
+        // 如果不同，且不是空字符串，则可能是功能项标题（如"任务配置"）
+        if (originalTitle && originalTitle !== child.title && originalTitle.trim() !== "") {
+          // 检查是否是常见的功能项标题
+          const commonActionTitles = ["任务配置", "配置任务", "创建任务", "标注", "质检", "审核"];
+          const isActionTitle = commonActionTitles.some((action) => originalTitle.includes(action));
+
+          if (isActionTitle || originalTitle !== group.title) {
+            return `${group.title} > ${child.title} | ${originalTitle}`;
+          }
+        }
         return `${group.title} > ${child.title}`;
       }
     }
   }
-  
+
   // 如果没有找到匹配的菜单项，返回原始标题
   return originalTitle;
 };
@@ -101,6 +150,19 @@ const findMacthingComponents = (path, routesMap, parentPath = "") => {
   return result;
 };
 
+// 将 useFixedLocation 移到 RoutesProvider 之前，避免初始化错误
+export const useFixedLocation = () => {
+  const location = useLocation();
+
+  location;
+
+  const result = useMemo(() => {
+    return location.location ?? location;
+  }, [location]);
+
+  return result;
+};
+
 export const RoutesProvider = ({ children }) => {
   const history = useHistory();
   const location = useFixedLocation();
@@ -117,15 +179,15 @@ export const RoutesProvider = ({ children }) => {
     console.log("[RoutesProvider] Pages length:", Pages?.length);
     console.log("[RoutesProvider] config:", config);
     console.log("[RoutesProvider] store:", store);
-    
+
     const routes = pageSetToRoutes(Pages, { config, store });
     console.log("[RoutesProvider] routesMap:", routes);
     console.log("[RoutesProvider] routesMap length:", routes?.length);
-    
+
     if (!routes || routes.length === 0) {
       console.error("[RoutesProvider] WARNING: routesMap is empty! This will cause blank page.");
     }
-    
+
     return routes;
   }, [location, config, store, history]);
 
@@ -164,14 +226,14 @@ export const RoutesProvider = ({ children }) => {
     try {
       // 检查是否是项目页面
       const isProjectPage = location.pathname.match(/^\/projects\/(\d+)(\/.*)?$/);
-      
+
       const crumbs = routesChain
         .map((route, index, array) => {
           const params = matchPath(location.pathname, { path: route.path });
           const path = generatePath(route.path, params.params);
           const originalTitle = route.title instanceof Function ? route.title() : route.title;
           const isLastItem = index === array.length - 1;
-          
+
           // 如果是项目页面，过滤掉"项目"和项目标题这两级
           if (isProjectPage) {
             // 过滤掉"项目"这一级
@@ -184,7 +246,7 @@ export const RoutesProvider = ({ children }) => {
               return null;
             }
           }
-          
+
           // 只对最后一项（当前页面）应用"一级菜单 > 二级菜单"格式
           // 使用 location.pathname 而不是 route.path 来匹配，确保匹配当前实际路径
           const title = isLastItem ? getBreadcrumbTitle(location.pathname, originalTitle, store) : originalTitle;
@@ -247,18 +309,6 @@ export const useContextComponent = () => {
   const { component: ContextComponent, props: contextProps } = ctx?.currentContext ?? {};
 
   return { ContextComponent, contextProps };
-};
-
-export const useFixedLocation = () => {
-  const location = useLocation();
-
-  location;
-
-  const result = useMemo(() => {
-    return location.location ?? location;
-  }, [location]);
-
-  return result;
 };
 
 export const useContextProps = () => {

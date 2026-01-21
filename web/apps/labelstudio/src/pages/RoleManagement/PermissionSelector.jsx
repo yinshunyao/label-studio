@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Button, Checkbox, Typography } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
 import "./RoleManagement.scss";
@@ -70,11 +70,7 @@ export const PermissionSelector = ({ role, allPermissions, onClose, onConfirm })
           <Button variant="ghost" onClick={onClose}>
             取消
           </Button>
-          <Button
-            variant="primary"
-            onClick={handleConfirm}
-            disabled={selectedIds.size === 0}
-          >
+          <Button variant="primary" onClick={handleConfirm} disabled={selectedIds.size === 0}>
             确认 ({selectedIds.size})
           </Button>
         </div>
@@ -82,4 +78,3 @@ export const PermissionSelector = ({ role, allPermissions, onClose, onConfirm })
     </div>
   );
 };
-

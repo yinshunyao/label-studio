@@ -33,9 +33,7 @@ export const AutoAcceptToggle = injector(
             <Space spread>
               {suggestions.size > 0 ? (
                 <Space size="small">
-                  <div className={cn("auto-accept").elem("info").toClassName()}>
-                    {suggestions.size} suggestion{suggestions.size > 0 && "s"}
-                  </div>
+                  <div className={cn("auto-accept").elem("info").toClassName()}>{suggestions.size} 个建议</div>
                   <Button
                     className={cn("auto-accept").elem("action").mod({ type: "reject" }).toClassName()}
                     onClick={() => annotation.rejectAllSuggestions()}
@@ -53,7 +51,7 @@ export const AutoAcceptToggle = injector(
                 <Toggle
                   checked={store.autoAcceptSuggestions}
                   onChange={(e) => store.setAutoAcceptSuggestions(e.target.checked)}
-                  label="Auto-Accept Suggestions"
+                  label="自动接受建议"
                 />
               )}
             </Space>

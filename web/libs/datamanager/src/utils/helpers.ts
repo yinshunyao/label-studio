@@ -59,6 +59,64 @@ export const filename = (string: string) => {
   }
 };
 
+/**
+ * Extract path parameter from data source preview URL
+ * @param {string} url - URL string like "/api/data-sources/local-storage/preview/?path=time/ts_data_10.json"
+ * @returns {string|null} - Extracted path value or null if not found
+ */
+export const extractPathFromPreviewURL = (url: string): string | null => {
+  if (!url || typeof url !== "string") return null;
+  
+  try {
+    // Handle both absolute and relative URLs
+    const urlObj = new URL(url, window.location.origin);
+    const pathParam = urlObj.searchParams.get("path");
+    return pathParam;
+  } catch (e) {
+    // If URL parsing fails, try regex extraction as fallback
+    const match = url.match(/[?&]path=([^&]+)/);
+    if (match) {
+      return decodeURIComponent(match[1]);
+    }
+    return null;
+  }
+};
+
+/**
+ * Extract filename from data_file field value
+ * Handles both formats:
+ * - local-storage://time/ts_data_1.json -> ts_data_1.json
+ * - /api/data-sources/local-storage/preview/?path=time/ts_data_1.json -> ts_data_1.json
+ * @param {string} value - data_file field value
+ * @returns {string|null} - Extracted filename or null if not found
+ */
+export const extractFilenameFromDataFile = (value: string): string | null => {
+  if (!value || typeof value !== "string") return null;
+  
+  let path: string | null = null;
+  
+  // Handle local-storage:// format
+  if (value.startsWith("local-storage://")) {
+    path = value.replace("local-storage://", "");
+  }
+  // Handle API URL format
+  else if (value.includes("/api/data-sources/local-storage/preview")) {
+    path = extractPathFromPreviewURL(value);
+  }
+  // If it's already a path, use it directly
+  else {
+    path = value;
+  }
+  
+  if (!path) return null;
+  
+  // Extract filename from path (last part after /)
+  const parts = path.split("/");
+  const filename = parts[parts.length - 1];
+  
+  return filename || null;
+};
+
 export const isEmptyString = (value: any) => {
   return typeof value === "string" && value.trim().length === 0;
 };

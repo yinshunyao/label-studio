@@ -36,7 +36,7 @@ export const TaskListModal = ({ mode = "filter", selectedTask, onClose, onSelect
         },
       });
 
-      if (data && typeof data === 'object') {
+      if (data && typeof data === "object") {
         setTasks(data.results || (Array.isArray(data) ? data : []));
       } else {
         setTasks([]);
@@ -104,9 +104,7 @@ export const TaskListModal = ({ mode = "filter", selectedTask, onClose, onSelect
     <div className={rootClass.elem("overlay")}>
       <div className={rootClass.elem("modal")}>
         <div className={rootClass.elem("header")}>
-          <Typography variant="h3">
-            {isFilterMode ? "任务列表" : "关联任务"}
-          </Typography>
+          <Typography variant="h3">{isFilterMode ? "任务列表" : "关联任务"}</Typography>
           <Button variant="ghost" size="small" onClick={onClose}>
             ×
           </Button>
@@ -145,4 +143,3 @@ export const TaskListModal = ({ mode = "filter", selectedTask, onClose, onSelect
     </div>
   );
 };
-

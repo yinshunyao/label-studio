@@ -11,6 +11,7 @@ _urlpatterns = [
     path('', views.project_list, name='project-index'),
     path('<int:pk>/settings/', views.project_settings, name='project-settings', kwargs={'sub_path': ''}),
     path('<int:pk>/settings/<sub_path>', views.project_settings, name='project-settings-anything'),
+    path('<int:pk>/quality-report/', views.project_quality_report, name='project-quality-report'),
 ]
 
 # reverse for projects:api:name
@@ -47,6 +48,12 @@ _api_urlpatterns = [
     path('<int:pk>/model-versions/', api.ProjectModelVersions.as_view(), name='project-model-versions'),
     # List all annotators for project
     path('<int:pk>/annotators/', api.ProjectAnnotatorsAPI.as_view(), name='project-annotators'),
+    # Quality report APIs
+    path('<int:pk>/quality-report/', api.ProjectQualityReportAPI.as_view(), name='project-quality-report'),
+    path('<int:pk>/quality-report/compliance/', api.ProjectQualityReportComplianceAPI.as_view(), name='project-quality-report-compliance'),
+    path('<int:pk>/quality-report/details/', api.ProjectQualityReportDetailsAPI.as_view(), name='project-quality-report-details'),
+    path('<int:pk>/quality-report/submit/', api.ProjectQualityReportSubmitAPI.as_view(), name='project-quality-report-submit'),
+    path('<int:pk>/quality-report/review/', api.ProjectQualityReportReviewAPI.as_view(), name='project-quality-report-review'),
 ]
 
 # 任务中心API路由
@@ -57,10 +64,17 @@ _api_urlpatterns_tasks_center = [
     path('config/<int:pk>/retrieve/', tasks_center_api.TaskConfigRetrieveAPI.as_view(), name='task-config-retrieve'),
     path('<int:pk>/start/', tasks_center_api.TaskStartAPI.as_view(), name='task-start'),
     path('<int:pk>/reset/', tasks_center_api.TaskResetAPI.as_view(), name='task-reset'),
+    path('<int:pk>/submit/', tasks_center_api.TaskSubmitAPI.as_view(), name='task-submit'),
     path('annotators/', tasks_center_api.AnnotatorsListAPI.as_view(), name='annotators-list'),
     path('reviewers/', tasks_center_api.ReviewersListAPI.as_view(), name='reviewers-list'),
     path('quality-checkers/', tasks_center_api.QualityCheckersListAPI.as_view(), name='quality-checkers-list'),
     path('all-users-for-members/', tasks_center_api.AllUsersForMembersAPI.as_view(), name='all-users-for-members'),
+    # 文件列表视图API
+    path('<int:project_id>/files/', tasks_center_api.TaskFileListAPI.as_view(), name='task-file-list'),
+    path('<int:project_id>/files/batch-annotate/', tasks_center_api.BatchAnnotateAPI.as_view(), name='batch-annotate'),
+    path('<int:project_id>/files/batch-quality-check/', tasks_center_api.BatchQualityCheckAPI.as_view(), name='batch-quality-check'),
+    path('<int:project_id>/files/<int:task_id>/quality-check/', tasks_center_api.TaskQualityCheckAPI.as_view(), name='task-quality-check'),
+    path('user-display-settings/', tasks_center_api.UserDisplaySettingsAPI.as_view(), name='user-display-settings'),
 ]
 
 _api_urlpatterns_templates = [

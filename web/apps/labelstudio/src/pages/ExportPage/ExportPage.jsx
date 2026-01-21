@@ -106,7 +106,7 @@ export const ExportPage = () => {
 
         history.replace(`${path}${search !== "?" ? search : ""}`);
       }}
-      title="Export data"
+      title="导出数据"
       style={{ width: 720 }}
       closeOnClickOutside={false}
       allowClose={!downloading}
@@ -129,9 +129,9 @@ export const ExportPage = () => {
             <div className={cn("export-page").elem("recent").toClassName()}>{/* {exportHistory} */}</div>
             <div className={cn("export-page").elem("actions").toClassName()}>
               <Space>
-                {downloadingMessage && "Files are being prepared. It might take some time."}
+                {downloadingMessage && "文件正在准备中，可能需要一些时间。"}
                 <Button className="w-[135px]" onClick={proceedExport} waiting={downloading} aria-label="Export data">
-                  Export
+                  导出
                 </Button>
               </Space>
             </div>
@@ -145,9 +145,7 @@ export const ExportPage = () => {
 const FormatInfo = ({ availableFormats, selected, onClick }) => {
   return (
     <div className={cn("formats").toClassName()}>
-      <div className={cn("formats").elem("info").toClassName()}>
-        You can export dataset in one of the following formats:
-      </div>
+      <div className={cn("formats").elem("info").toClassName()}>您可以以下列格式之一导出数据集：</div>
       <div className={cn("formats").elem("list").toClassName()}>
         {availableFormats.map((format) => (
           <div
@@ -180,21 +178,22 @@ const FormatInfo = ({ availableFormats, selected, onClick }) => {
         ))}
       </div>
       <div className={cn("formats").elem("feedback").toClassName()}>
-        Can't find an export format?
+        找不到导出格式？
         <br />
-        Please let us know in{" "}
+        请在{" "}
         <a className="no-go" href="https://slack.labelstud.io/?source=product-export" target="_blank" rel="noreferrer">
           Slack
         </a>{" "}
-        or submit an issue to the{" "}
+        中告诉我们，或向{" "}
         <a
           className="no-go"
           href="https://github.com/HumanSignal/label-studio-converter/issues"
           target="_blank"
           rel="noreferrer"
         >
-          Repository
+          仓库
         </a>
+        提交问题
       </div>
     </div>
   );

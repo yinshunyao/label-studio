@@ -1,19 +1,11 @@
-import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useHistory } from "react-router";
 import { StaticContent } from "../../app/StaticContent/StaticContent";
 import {
   IconBook,
-  IconFolder,
-  IconHome,
-  IconHotkeys,
-  IconPeople,
   IconPersonInCircle,
-  IconPin,
   IconTerminal,
   IconDoor,
-  IconGithub,
-  IconSlack,
-  IconChevronLeft,
-  IconChevronRight,
   IconClipboardCheck,
   IconDatasets,
   IconStar,
@@ -25,8 +17,7 @@ import {
   IconUserEdit,
   IconUserAdd,
 } from "@humansignal/icons";
-import { LSLogo } from "../../assets/images";
-import { Button, Userpic, ThemeToggle, DropdownTrigger } from "@humansignal/ui";
+import { Userpic, ThemeToggle, DropdownTrigger } from "@humansignal/ui";
 import { useConfig } from "../../providers/ConfigProvider";
 import { useContextComponent, useFixedLocation } from "../../providers/RoutesProvider";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
@@ -39,12 +30,7 @@ import { setPageTitle } from "@humansignal/core/hooks/usePageTitle";
 import "./Menubar.scss";
 import "./MenuContent.scss";
 import "./MenuSidebar.scss";
-import { FF_HOMEPAGE } from "../../utils/feature-flags";
-import { Pages } from "../../pages";
 import { pages } from "@humansignal/app-common";
-import { isFF } from "../../utils/feature-flags";
-import { ff } from "@humansignal/core";
-import { openHotkeyHelp } from "@humansignal/app-common/pages/AccountSettings/sections/Hotkeys/Help";
 
 export const MenubarContext = createContext();
 
@@ -106,14 +92,16 @@ const getMenuConfig = () => [
 export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSidebarToggle, onSidebarPin }) => {
   const menuDropdownRef = useRef();
   const useMenuRef = useRef();
+  const hoverTimeoutRef = useRef(null);
   const { user, isLoading } = useAuth();
   const location = useFixedLocation();
+  const history = useHistory();
 
   const config = useConfig();
   // 恢复侧边栏展开/收起功能
   // 如果是项目页面（从任务中心跳转过来的），默认收起
   const isProjectPage = location.pathname.match(/^\/projects\/\d+\//);
-  const defaultSidebarOpened = isProjectPage ? false : (defaultOpened !== false);
+  const defaultSidebarOpened = isProjectPage ? false : defaultOpened !== false;
   const [sidebarOpened, setSidebarOpened] = useState(defaultSidebarOpened);
   const [PageContext, setPageContext] = useState({
     Component: null,
@@ -174,6 +162,15 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     useMenuRef?.current?.close();
   }, [location]);
 
+  // 清理 timeout
+  useEffect(() => {
+    return () => {
+      if (hoverTimeoutRef.current) {
+        clearTimeout(hoverTimeoutRef.current);
+      }
+    };
+  }, []);
+
   // 根据当前路径确定展开的菜单组
   const [expandedGroups, setExpandedGroups] = useState(() => {
     const path = location.pathname;
@@ -186,12 +183,12 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     return expanded;
   });
 
-  // 当路径变化时，自动展开对应的菜单组（但保留用户手动展开的菜单组）
+  // 当路径变化时，自动展开对应的菜单组，同时关闭其他菜单组
   useEffect(() => {
     const path = location.pathname;
-    setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      // 确保当前路径对应的菜单组被展开
+    setExpandedGroups(() => {
+      const next = new Set();
+      // 找到当前路径对应的菜单组并展开
       MENU_CONFIG.forEach((group, index) => {
         if (group.children.some((item) => path.startsWith(item.path))) {
           next.add(index);
@@ -203,10 +200,8 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
 
   const toggleGroup = useCallback((index) => {
     setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(index)) {
-        next.delete(index);
-      } else {
+      const next = new Set();
+      if (!prev.has(index)) {
         next.add(index);
       }
       return next;
@@ -259,73 +254,35 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     }
   }, [location.pathname, getCurrentMenuItemInfo]);
 
+  // 悬停弹出菜单的状态
+  const [hoveredGroupIndex, setHoveredGroupIndex] = useState(null);
+  const [popupPosition, setPopupPosition] = useState({ top: 0, left: 0 });
+
+  // 处理品牌区域点击，回到首页（任务中心）
+  const handleBrandClick = useCallback(() => {
+    history.push("/tasks-center");
+  }, [history]);
+
   return (
     <div className={contentClass}>
-      <div className={menubarClass}>
-        <div className={menubarClass.elem("trigger")}>
-          <div className={menubarClass.elem("logo-container")}>
-            <LSLogo className={menubarClass.elem("logo")} alt="高质量数据集建设系统" />
-            <div className={menubarClass.elem("logo-text-container")}>
-              <span className={menubarClass.elem("logo-text")}>高质量数据集</span>
-              <span className={menubarClass.elem("logo-text")}>建设系统</span>
-            </div>
-          </div>
-        </div>
-
-        <div className={menubarContext}>
-          <div className={contextItem.mod({ left: true })}>
-            <LeftContextMenu className={contextItem} />
-          </div>
-
-          <div className={contextItem.mod({ right: true })}>
-            <RightContextMenu className={contextItem} />
-          </div>
-        </div>
-
-        <div className={menubarClass.elem("spacer")} />
-
-        {/* 隐藏快捷键帮助按钮 */}
-
-        <ThemeToggle />
-
-        <div className={menubarClass.elem("user")}>
-          <DropdownTrigger
-            ref={useMenuRef}
-            content={
-              <Menu>
-                <Menu.Item
-                  icon={<IconPersonInCircle />}
-                  label="账户设置"
-                  href={pages.AccountSettingsPage.path}
-                />
-                {/* 隐藏 API、Docs、GitHub、Slack Community */}
-                <Menu.Divider />
-                <Menu.Item
-                  icon={<IconDoor />}
-                  label="退出登录"
-                  href={absoluteURL("/logout")}
-                  data-external
-                  isDangerous
-                />
-              </Menu>
-            }
-          >
-            <Userpic
-              user={user}
-              size="medium"
-              showDropdown
-              style={{ cursor: "pointer" }}
-            >
-              {showNewsletterDot && <span className={menubarClass.elem("userpic-badge")} />}
-            </Userpic>
-          </DropdownTrigger>
-        </div>
-      </div>
-
-      {/* 左侧菜单侧边栏，支持展开/收起 */}
+      {/* 左侧菜单侧边栏，从最顶部开始，占据整个左边 */}
       <div className={sidebarClass.mod({ opened: sidebarOpened, closed: !sidebarOpened }).toClassName()}>
+        <div 
+          className={menubarClass.elem("logo-text-container")}
+          onClick={handleBrandClick}
+          style={{ cursor: "pointer" }}
+        >
+          <div className={menubarClass.elem("logo-text-wrapper")}>
+            <span className={menubarClass.elem("logo-text").mod({ line: "first" }).toClassName()}>
+              高质量数据集
+            </span>
+            <span className={menubarClass.elem("logo-text").mod({ line: "second" }).toClassName()}>
+              建设系统
+            </span>
+          </div>
+        </div>
         <div className={sidebarClass.elem("menu").toClassName()}>
-          {sidebarOpened && (
+          {sidebarOpened ? (
             <Menu>
               {MENU_CONFIG.map((group, groupIndex) => (
                 <Menu.GroupItem
@@ -342,7 +299,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
                       key={itemIndex}
                       to={item.path}
                       exact={item.path === "/tasks-center"}
-                      icon={item.icon ? <item.icon /> : (group.icon ? <group.icon /> : undefined)}
+                      icon={item.icon ? <item.icon /> : group.icon ? <group.icon /> : undefined}
                     >
                       {item.title}
                     </Menu.Item>
@@ -350,38 +307,158 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
                 </Menu.GroupItem>
               ))}
             </Menu>
+          ) : (
+            // 收起状态下显示图标菜单
+            <div className={sidebarClass.elem("icon-menu").toClassName()}>
+              {MENU_CONFIG.map((group, groupIndex) => (
+                <div
+                  key={groupIndex}
+                  className={sidebarClass.elem("icon-menu-item").toClassName()}
+                  onMouseEnter={(e) => {
+                    if (hoverTimeoutRef.current) {
+                      clearTimeout(hoverTimeoutRef.current);
+                      hoverTimeoutRef.current = null;
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setPopupPosition({
+                      top: rect.top,
+                      left: rect.right + 8,
+                    });
+                    setHoveredGroupIndex(groupIndex);
+                  }}
+                  onMouseLeave={() => {
+                    // 延迟关闭，允许鼠标移动到弹出菜单
+                    hoverTimeoutRef.current = setTimeout(() => {
+                      setHoveredGroupIndex(null);
+                    }, 100);
+                  }}
+                >
+                  <div className={sidebarClass.elem("icon-button").toClassName()}>
+                    {group.icon && <group.icon />}
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
-        <div className={sidebarClass.elem("footer").toClassName()}>
-          <Button
-            look="string"
-            onClick={sidebarToggle}
-            tooltip={sidebarOpened ? "收起菜单" : "展开菜单"}
-            aria-label={sidebarOpened ? "收起菜单" : "展开菜单"}
-            className={sidebarClass.elem("toggle-button").toClassName()}
-          >
-            {sidebarOpened ? (
-              <IconChevronLeft width={18} height={18} />
-            ) : (
-              <IconChevronRight width={18} height={18} />
-            )}
-          </Button>
-        </div>
-      </div>
-
-      <VersionProvider>
-        <MenubarContext.Provider value={providerValue}>
-          <div 
-            className={contentClass.elem("content").mod({ withSidebar: true, sidebarOpened: sidebarOpened }).toClassName()}
+        {/* 弹出菜单使用固定定位，渲染在菜单容器外部 */}
+        {!sidebarOpened && hoveredGroupIndex !== null && MENU_CONFIG[hoveredGroupIndex] && (
+          <div
+            className={sidebarClass.elem("popup-menu").toClassName()}
             style={{
-              "--sidebar-width": sidebarOpened ? "var(--menu-sidebar-width)" : "var(--menu-sidebar-collapsed-width)",
+              top: `${popupPosition.top}px`,
+              left: `${popupPosition.left}px`,
+            }}
+            onMouseEnter={() => {
+              if (hoverTimeoutRef.current) {
+                clearTimeout(hoverTimeoutRef.current);
+                hoverTimeoutRef.current = null;
+              }
+            }}
+            onMouseLeave={() => {
+              hoverTimeoutRef.current = setTimeout(() => {
+                setHoveredGroupIndex(null);
+              }, 100);
             }}
           >
-            {children}
+            <Menu>
+              {MENU_CONFIG[hoveredGroupIndex].children.map((item, itemIndex) => (
+                <Menu.Item
+                  key={itemIndex}
+                  to={item.path}
+                  exact={item.path === "/tasks-center"}
+                  icon={item.icon ? <item.icon /> : undefined}
+                >
+                  {item.title}
+                </Menu.Item>
+              ))}
+            </Menu>
           </div>
-        </MenubarContext.Provider>
-        <VersionNotifier />
-      </VersionProvider>
+        )}
+        {/* 展开/收缩按钮 - 放在菜单右边，内容左边的中间区域 */}
+        <button
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            sidebarToggle();
+          }}
+          aria-label={sidebarOpened ? "收起菜单" : "展开菜单"}
+          className={sidebarClass
+            .elem("toggle-button")
+            .mod({ opened: sidebarOpened, closed: !sidebarOpened })
+            .toClassName()}
+          style={{
+            // 移除左侧定位，使用CSS中定义的绝对定位
+          }}
+        >
+          {/* 空内容，使用CSS伪元素显示图标 */}
+        </button>
+      </div>
+
+      {/* 右侧区域：顶部菜单栏和内容 */}
+      <div
+        className={contentClass.elem("right-section").toClassName()}
+        style={{
+          "--sidebar-width": sidebarOpened ? "var(--menu-sidebar-width)" : "var(--menu-sidebar-collapsed-width, 64px)",
+          marginLeft: sidebarOpened ? "var(--menu-sidebar-width)" : "var(--menu-sidebar-collapsed-width, 64px)",
+          width: sidebarOpened
+            ? "calc(100% - var(--menu-sidebar-width))"
+            : "calc(100% - var(--menu-sidebar-collapsed-width, 64px))",
+        }}
+      >
+        <div className={menubarClass}>
+          <div className={menubarContext}>
+            <div className={contextItem.mod({ left: true })}>
+              <LeftContextMenu className={contextItem} />
+            </div>
+
+            <div className={contextItem.mod({ right: true })}>
+              <RightContextMenu className={contextItem} />
+            </div>
+          </div>
+
+          <div className={menubarClass.elem("spacer")} />
+
+          <ThemeToggle />
+
+          <div className={menubarClass.elem("user")}>
+            <DropdownTrigger
+              ref={useMenuRef}
+              content={
+                <Menu>
+                  <Menu.Item icon={<IconPersonInCircle />} label="账户设置" href={pages.AccountSettingsPage.path} />
+                  <Menu.Divider />
+                  <Menu.Item
+                    icon={<IconDoor />}
+                    label="退出登录"
+                    href={absoluteURL("/logout")}
+                    data-external
+                    isDangerous
+                  />
+                </Menu>
+              }
+            >
+              <Userpic user={user} size="medium" showDropdown style={{ cursor: "pointer" }}>
+                {showNewsletterDot && <span className={menubarClass.elem("userpic-badge")} />}
+              </Userpic>
+            </DropdownTrigger>
+          </div>
+        </div>
+
+        <VersionProvider>
+          <MenubarContext.Provider value={providerValue}>
+            <div
+              className={contentClass
+                .elem("content")
+                .mod({ withSidebar: true, sidebarOpened: sidebarOpened })
+                .toClassName()}
+            >
+              {children}
+            </div>
+          </MenubarContext.Provider>
+          <VersionNotifier />
+        </VersionProvider>
+      </div>
     </div>
   );
 };

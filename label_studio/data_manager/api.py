@@ -320,6 +320,45 @@ class TaskListAPI(generics.ListCreateAPIView):
 
     def get_task_serializer_context(self, request, project, queryset):
         all_fields = request.GET.get('fields', None) == 'all'  # false by default
+        
+        # 检查用户角色，如果是标注员、质检员、审核员，或者URL参数包含quality_check，自动包含annotations
+        # 这样可以支持显示标注框功能
+        user = request.user
+        user_role = None
+        
+        # 尝试多种方式获取用户角色
+        if hasattr(user, 'role') and user.role:
+            if hasattr(user.role, 'code'):
+                user_role = user.role.code
+            elif hasattr(user.role, 'name'):
+                # 如果role是对象，尝试获取name并转换为code
+                role_name = str(user.role.name).lower()
+                if 'annotator' in role_name or '标注' in role_name:
+                    user_role = 'annotator'
+                elif 'quality' in role_name or '质检' in role_name:
+                    user_role = 'quality_inspector'
+                elif 'reviewer' in role_name or '审核' in role_name:
+                    user_role = 'reviewer'
+            else:
+                user_role = str(user.role).lower()
+        
+        # 如果还没有获取到角色，尝试从用户属性获取
+        if not user_role:
+            if hasattr(user, 'role_code'):
+                user_role = user.role_code
+            elif hasattr(user, 'get_role_code'):
+                user_role = user.get_role_code()
+        
+        # 检查URL参数（包括quality_check）
+        quality_check_mode = request.GET.get('quality_check') == '1' or request.GET.get('quality_check') == 'true'
+        
+        # 如果是标注员、质检员、审核员，或者质检模式，自动包含annotations
+        # 这样可以支持显示标注框功能
+        needs_annotations = (
+            all_fields or
+            (user_role and user_role.lower() in ['annotator', 'an', 'quality_inspector', 'quality_checker', 'qc', 'reviewer']) or
+            quality_check_mode
+        )
 
         return {
             'resolve_uri': bool_from_request(request.GET, 'resolve_uri', True),
@@ -327,7 +366,7 @@ class TaskListAPI(generics.ListCreateAPIView):
             'project': project,
             'drafts': all_fields,
             'predictions': all_fields,
-            'annotations': all_fields,
+            'annotations': needs_annotations,
         }
 
     def get_task_queryset(self, request, prepare_params):

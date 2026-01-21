@@ -32,7 +32,7 @@ export default inject("store")(
     const updateButtonClassName = cn("update-btn").toClassName();
 
     if (store.task) {
-      taskInformation = <h4 className={`${styles.task} ${taskInfoClassName}`}>Task ID: {store.task.id}</h4>;
+      taskInformation = <h4 className={`${styles.task} ${taskInfoClassName}`}>任务 ID: {store.task.id}</h4>;
     }
 
     /**
@@ -64,7 +64,7 @@ export default inject("store")(
       const canSkip = taskAllowSkip || hasForceSkipPermission;
       const skipDisabled = disabled || !canSkip;
 
-      const skipTooltip = canSkip ? "取消(跳过)任务[ Ctrl+Space ]" : "This task cannot be skipped";
+      const skipTooltip = canSkip ? "取消(跳过)任务[ Ctrl+Space ]" : "此任务无法跳过";
 
       const showInfoIcon = !taskAllowSkip && hasForceSkipPermission;
 
@@ -72,7 +72,7 @@ export default inject("store")(
         skipButton = (
           <>
             {showInfoIcon && (
-              <Tooltip title="Annotators and Reviewers will not be able to skip this task">
+              <Tooltip title="标注人员和审核人员将无法跳过此任务">
                 <IconInfoOutline width={20} height={20} className="text-neutral-content ml-auto cursor-pointer" />
               </Tooltip>
             )}
@@ -83,7 +83,7 @@ export default inject("store")(
               tooltip={skipTooltip}
               className={`${styles.skip} ${skipButtonClassName}`}
             >
-              Skip {buttons.skip}
+              跳过 {buttons.skip}
             </Button>
           </>
         );
@@ -96,10 +96,10 @@ export default inject("store")(
             look="primary"
             icon={<CheckOutlined />}
             onClick={store.submitAnnotation}
-            tooltip="Save results: [ Ctrl+Enter ]"
+            tooltip="保存结果: [ Ctrl+Enter ]"
             className={`${styles.submit} ${submitButtonClassName}`}
           >
-            Submit {buttons.submit}
+            提交 {buttons.submit}
           </Button>
         );
       }
@@ -111,10 +111,10 @@ export default inject("store")(
             look="primary"
             icon={<CheckCircleOutlined />}
             onClick={store.updateAnnotation}
-            tooltip="Update this task: [ Alt+Enter ]"
+            tooltip="更新此任务: [ Alt+Enter ]"
             className={updateButtonClassName}
           >
-            {sentUserGenerate || versions.result ? "Update" : "Submit"} {buttons.update}
+            {sentUserGenerate || versions.result ? "更新" : "提交"} {buttons.update}
           </Button>
         );
       }

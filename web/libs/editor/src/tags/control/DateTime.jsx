@@ -288,7 +288,7 @@ const Model = types
     },
 
     requiredModal() {
-      InfoModal.warning(self.requiredmessage || `DateTime "${self.name}" is required.`);
+      InfoModal.warning(self.requiredmessage || `日期时间 "${self.name}" 是必需的。`);
     },
   }))
   .actions((self) => {
@@ -308,11 +308,11 @@ const Model = types
 
         const { min, max } = self;
 
-        if (min && date < min) errors.push(`min date is ${min}`);
-        if (max && date > max) errors.push(`max date is ${max}`);
+        if (min && date < min) errors.push(`最小日期是 ${min}`);
+        if (max && date > max) errors.push(`最大日期是 ${max}`);
 
         if (errors.length) {
-          InfoModal.warning(`Date "${date}" is not valid: ${errors.join(", ")}.`);
+          InfoModal.warning(`日期 "${date}" 无效：${errors.join("，")}。`);
           return false;
         }
         return true;
@@ -372,7 +372,7 @@ const HtxDateTime = inject("store")(
             name={`${item.name}-date`}
             disabled={disabled}
             value={item.month}
-            placeholder="Month..."
+            placeholder="月份..."
             onChange={(val) => (disabled ? undefined : item.onMonthChange(val))}
             options={item.months.map((month, index) => ({ value: index + 1, label: month }))}
             isInline={true}
@@ -384,7 +384,7 @@ const HtxDateTime = inject("store")(
             name={`${item.name}-year`}
             disabled={disabled}
             value={item.year || ""}
-            placeholder="Year..."
+            placeholder="年份..."
             onChange={(val) => (disabled ? undefined : item.onYearChange(val))}
             options={item.years}
             isInline={true}

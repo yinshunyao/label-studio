@@ -1,4 +1,4 @@
-import type { FC, MutableRefObject, ReactNode } from "react";
+import type { FC, ReactNode } from "react";
 import { clamp } from "../../../utils/utilities";
 import {
   DEFAULT_PANEL_HEIGHT,
@@ -19,7 +19,6 @@ import {
   type PanelView,
   Side,
   type StoredPanelState,
-  type ViewportSize,
 } from "./types";
 
 export const determineLeftOrRight = (event: any, droppableElement?: ReactNode) => {
@@ -130,32 +129,32 @@ export const panelComponents: { [key: string]: FC<PanelProps> } = {
 const panelViews = [
   {
     name: "regions",
-    title: "Regions",
+    title: "区域",
     component: panelComponents.regions as FC<PanelProps>,
     active: true,
   },
   {
     name: "history",
-    title: "History",
+    title: "历史记录",
     component: panelComponents.history as FC<PanelProps>,
     active: false,
   },
 
   {
     name: "relations",
-    title: "Relations",
+    title: "关联",
     component: panelComponents.relations as FC<PanelProps>,
     active: false,
   },
   {
     name: "info",
-    title: "Info",
+    title: "信息",
     component: panelComponents.info as FC<PanelProps>,
     active: true,
   },
   {
     name: "comments",
-    title: "Comments",
+    title: "评论",
     component: panelComponents.comments as FC<PanelProps>,
     active: false,
   },
@@ -293,11 +292,24 @@ export const restorePanel = (showComments: boolean): StoredPanelState => {
 export const restoreComponentsToState = (panelData: Record<string, PanelBBox>) => {
   const updatedPanels: Record<string, PanelBBox> = { ...panelData };
 
+  // Create a title mapping from name to Chinese title
+  const titleMap: Record<string, string> = {
+    regions: "区域",
+    history: "历史记录",
+    relations: "关联",
+    info: "信息",
+    comments: "评论",
+  };
+
   Object.keys(updatedPanels).forEach((panelName) => {
     const panel = updatedPanels[panelName];
 
-    panel.panelViews.forEach((view: { name: string; component: FC<PanelProps> }) => {
+    panel.panelViews.forEach((view: { name: string; title?: string; component: FC<PanelProps> }) => {
       view.component = panelComponents[view.name];
+      // Update title to Chinese if it exists in the mapping
+      if (titleMap[view.name]) {
+        view.title = titleMap[view.name];
+      }
     });
   });
 
@@ -462,117 +474,51 @@ export const resizePanelColumns = (
   const visiblePanels = panelsOnSameAlignment.filter((panelKey) => newState[panelKey].visible);
   const panelAboveKeyIndex = visiblePanels?.findIndex((visibleKey) => visibleKey === key) - 1;
 
-  if (panelAboveKeyIndex === undefined) return state;
+  if (!visiblePanels?.length) return state;
 
-  const panelAboveKey = visiblePanels[panelAboveKeyIndex];
+  // Ensure the resized panel height is within reasonable bounds
+  const clampedHeight = clamp(height, DEFAULT_PANEL_MIN_HEIGHT, maxHeight);
+  // Apply the new height to the target panel
+  newState[key].height = clampedHeight;
 
+  // Distribute the remaining height difference across other visible panels
+  const otherPanels = visiblePanels.filter((panelKey) => panelKey !== key);
+
+  if (otherPanels.length > 0) {
+    const totalOtherHeight = otherPanels.reduce((acc, panelKey) => acc + newState[panelKey].height, 0);
+    const remainingHeight = Math.max(
+      0,
+      Math.min(maxHeight, totalHeightFromState(newState, panelsOnSameAlignment) - clampedHeight),
+    );
+
+    if (totalOtherHeight <= 0) {
+      const each = remainingHeight / otherPanels.length;
+      otherPanels.forEach((panelKey) => {
+        newState[panelKey].height = clamp(each, DEFAULT_PANEL_MIN_HEIGHT, maxHeight);
+      });
+    } else {
+      const scale = remainingHeight / totalOtherHeight;
+      otherPanels.forEach((panelKey) => {
+        newState[panelKey].height = clamp(newState[panelKey].height * scale, DEFAULT_PANEL_MIN_HEIGHT, maxHeight);
+      });
+    }
+  }
+
+  // Recalculate top positions for panels on this alignment in order
+  let runningTop = 0;
   panelsOnSameAlignment.forEach((panelKey) => {
-    let newHeight = newState[panelKey].height;
-
-    if (panelKey === key) newHeight = height;
-    if (panelKey === panelAboveKey) newHeight = newHeight - difference;
-    if (height <= DEFAULT_PANEL_MIN_HEIGHT) height = DEFAULT_PANEL_MIN_HEIGHT;
-    if (!newState[panelKey].visible) return;
-
-    newState[panelKey] = {
-      ...newState[panelKey],
-      relativeTop: (top / availableHeight) * 100,
-      storedLeft: undefined,
-      storedTop: undefined,
-      maxHeight,
-      height: clamp(newHeight, DEFAULT_PANEL_MIN_HEIGHT, availableHeight),
-    };
+    if (newState[panelKey].visible) {
+      newState[panelKey].top = runningTop;
+      runningTop += newState[panelKey].height;
+    } else {
+      newState[panelKey].top = runningTop;
+      runningTop += PANEL_HEADER_HEIGHT;
+    }
   });
-  const collapsedAdjustments =
-    panelsOnSameAlignment.filter((panelKey) => !newState[panelKey].visible).length * PANEL_HEADER_HEIGHT;
-  const totalHeight = panelsOnSameAlignment
-    .filter((panelKey) => newState[panelKey].visible)
-    .reduce((acc, panelKey) => acc + newState[panelKey].height, 0);
-
-  if (totalHeight + collapsedAdjustments > availableHeight) return getSnappedHeights(state, availableHeight);
-  return getSnappedHeights(newState, availableHeight);
-};
-
-export const newPanelFromTab = (
-  state: Record<string, PanelBBox>,
-  name: string,
-  movingPanel: string,
-  movingTab: number,
-  left: number,
-  top: number,
-  viewportSize: MutableRefObject<ViewportSize>,
-) => ({
-  ...emptyPanel,
-  name,
-  panelViews: [{ ...state[movingPanel].panelViews[movingTab], active: true }],
-  top,
-  left,
-  relativeTop: (top / viewportSize.current.height) * 100,
-  relativeLeft: (left / viewportSize.current.width) * 100,
-  visible: true,
-  detached: true,
-  zIndex: 12,
-});
-
-export const newPanelInState = (
-  state: Record<string, PanelBBox>,
-  name: string,
-  movingPanel: string,
-  movingTab: number,
-  left: number,
-  top: number,
-  viewportSize: MutableRefObject<ViewportSize>,
-) => {
-  const newPanel = newPanelFromTab(state, name, movingPanel, movingTab, left, top, viewportSize);
-  const stateWithRemovals = stateRemovedTab(state, movingPanel, movingTab);
-  const panelsWithRemovals = stateRemovePanelEmptyViews(stateWithRemovals);
-  const panelWithAdditions = { ...panelsWithRemovals, [`${newPanel.name}`]: newPanel };
-  const renamedKeys = renameKeys(panelWithAdditions);
-  const activeDefaults = setActiveDefaults(renamedKeys);
-  const adjustZIndex = findZIndices(activeDefaults, newPanel.name);
-
-  return getSnappedHeights(adjustZIndex, viewportSize.current.height);
-};
-
-const partitionByAttached = (state: Record<string, PanelBBox>) => {
-  return Object.keys(state).reduce(
-    (result: [{ zIndex: number; panelKey: string }[], { zIndex: number; panelKey: string }[]], panelKey) => {
-      state[panelKey].detached
-        ? result[0].push({ zIndex: state[panelKey].zIndex, panelKey })
-        : result[1].push({ zIndex: state[panelKey].zIndex, panelKey });
-
-      return result;
-    },
-    [[], []],
-  );
-};
-
-export const findZIndices = (state: Record<string, PanelBBox>, focusedKey: string) => {
-  const newState = { ...state };
-  const [detached, attached] = partitionByAttached(newState);
-
-  let detachedCounter = 12;
-
-  attached.forEach((panel) => (newState[panel.panelKey].zIndex = 10));
-  detached
-    .sort((a, b) => a.zIndex - b.zIndex)
-    .forEach((panel) => {
-      newState[panel.panelKey].zIndex = detachedCounter;
-      detachedCounter++;
-    });
-  if (newState[focusedKey].detached) newState[focusedKey].zIndex = detached.length + 12;
 
   return newState;
 };
 
-export const findPanelViewByName = (
-  state: Record<string, PanelBBox>,
-  name: string,
-): { panelName: string; tab: PanelView; panelViewIndex: number } | undefined => {
-  const panelName = Object.keys(state).find((panelKey) => panelKey.includes(name)) || "";
-  const panelViewIndex = state[panelName]?.panelViews.findIndex((view: { name: string }) => view.name === name);
-
-  return panelViewIndex >= 0
-    ? { panelName, tab: state[panelName].panelViews[panelViewIndex], panelViewIndex }
-    : undefined;
-};
+// helper to compute total height from state for a given list of keys
+const totalHeightFromState = (stateObj: Record<string, PanelBBox>, keys: string[]) =>
+  keys.reduce((acc, k) => acc + (stateObj[k]?.visible ? stateObj[k].height : PANEL_HEADER_HEIGHT), 0);

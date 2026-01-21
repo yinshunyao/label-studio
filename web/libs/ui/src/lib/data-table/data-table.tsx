@@ -217,7 +217,7 @@ export const DataTable = <T extends DataShape>(props: DataTableProps<T>) => {
                 // Update selection state in one go
                 table.setRowSelection(newSelection);
               }}
-              ariaLabel={isAllSelected ? "Unselect all rows" : "Select all rows"}
+              ariaLabel={isAllSelected ? "取消全选" : "全选"}
               data-testid="data-table-select-all"
             />
           </label>
@@ -242,7 +242,7 @@ export const DataTable = <T extends DataShape>(props: DataTableProps<T>) => {
                 e.stopPropagation();
                 row.toggleSelected(e.target.checked);
               }}
-              ariaLabel={row.getIsSelected() ? "Unselect row" : "Select row"}
+              ariaLabel={row.getIsSelected() ? "取消选择行" : "选择行"}
               data-testid={`data-table-row-${row.id}-select`}
             />
           </label>
@@ -357,10 +357,8 @@ export const DataTable = <T extends DataShape>(props: DataTableProps<T>) => {
             size="small"
             variant="warning"
             icon={props.emptyState?.icon ?? <IconSearch />}
-            title={props.emptyState?.title ?? "No items found"}
-            description={
-              props.emptyState?.description ?? "Try adjusting your search or clearing the filters to see more results."
-            }
+            title={props.emptyState?.title ?? "未找到项目"}
+            description={props.emptyState?.description ?? "请尝试调整搜索条件或清除筛选器以查看更多结果。"}
             actions={props.emptyState?.actions}
           />
         </div>

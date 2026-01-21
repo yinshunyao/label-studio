@@ -150,7 +150,7 @@ export class HtxTextBox extends React.Component {
       <div className="grow p-0 relative">
         {rows > 1 ? <textarea {...inputProps} /> : <input {...inputProps} />}
         {!onlyEdit && (
-          <Tooltip title="Save: [shift+enter]">
+          <Tooltip title="保存: [shift+enter]">
             <Button
               type="text"
               variant="neutral"
@@ -159,7 +159,7 @@ export class HtxTextBox extends React.Component {
               className="absolute right-0 mr-4"
               style={{ bottom: "1px" }}
               icon={<IconCheck />}
-              aria-label="Save"
+              aria-label="保存"
               onClick={this.save}
             />
           </Tooltip>
@@ -205,10 +205,10 @@ export class HtxTextBox extends React.Component {
               variant="neutral"
               look="outlined"
               size="small"
-              tooltip="Edit"
+              tooltip="编辑"
               tooltipTheme="Dark"
               leading={<IconEdit />}
-              aria-label="Edit Region"
+              aria-label="编辑区域"
               onClick={this.startEditing}
             />
           )}
@@ -218,10 +218,10 @@ export class HtxTextBox extends React.Component {
               variant="negative"
               look="outlined"
               size="small"
-              tooltip="Delete"
+              tooltip="删除"
               tooltipTheme="Dark"
               leading={<IconTrashAlt />}
-              aria-label="Delete Region"
+              aria-label="删除区域"
               onClick={onDelete}
             />
           )}

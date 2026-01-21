@@ -8,8 +8,8 @@ const config = `
   <View>
     <Image name="img" value="$image"></Image>
     <RectangleLabels name="tag" toName="img">
-      <Label value="Planet"></Label>
-      <Label value="Moonwalker" background="blue"></Label>
+      <Label value="星球"></Label>
+      <Label value="登月者" background="blue"></Label>
     </RectangleLabels>
   </View>`;
 
@@ -17,8 +17,8 @@ const configEllipse = `
   <View>
     <Image name="img" value="$image"></Image>
     <EllipseLabels name="tag" toName="img">
-      <Label value="Planet"></Label>
-      <Label value="Moonwalker" background="blue"></Label>
+      <Label value="星球"></Label>
+      <Label value="登月者" background="blue"></Label>
     </EllipseLabels>
   </View>`;
 
@@ -26,8 +26,8 @@ const perRegionConfig = `
   <View>
     <Image name="img" value="$image"></Image>
     <RectangleLabels name="tag" toName="img">
-      <Label value="Planet"></Label>
-      <Label value="Moonwalker" background="blue"></Label>
+      <Label value="星球"></Label>
+      <Label value="登月者" background="blue"></Label>
     </RectangleLabels>
     <TextArea name="answer" toName="img" perRegion="true" />
   </View>`;

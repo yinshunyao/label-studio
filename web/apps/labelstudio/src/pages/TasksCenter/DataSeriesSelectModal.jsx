@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Button, Typography, DataTable } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
-import { Input } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
 import { useAbortController } from "@humansignal/core";
 import "./DataSeriesSelectModal.scss";
@@ -31,7 +30,7 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
       });
 
       let standardsList = [];
-      if (data && typeof data === 'object') {
+      if (data && typeof data === "object") {
         standardsList = data.results || (Array.isArray(data) ? data : []);
       }
       setDataStandards(standardsList);
@@ -43,34 +42,37 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
   }, [api, abortController]);
 
   // 获取标准系列列表
-  const fetchStandardSeries = useCallback(async (standardId) => {
-    if (!standardId) {
-      setStandardSeries([]);
-      setSeriesNetworkState(null);
-      return;
-    }
-
-    setSeriesNetworkState("loading");
-    abortController.renew();
-
-    try {
-      const data = await api.callApi("standardSeriesList", {
-        params: { standardId },
-        signal: abortController.controller.current.signal,
-        errorFilter: (e) => e.error && e.error.includes("aborted"),
-      });
-
-      let seriesList = [];
-      if (data && typeof data === 'object') {
-        seriesList = data.results || (Array.isArray(data) ? data : []);
+  const fetchStandardSeries = useCallback(
+    async (standardId) => {
+      if (!standardId) {
+        setStandardSeries([]);
+        setSeriesNetworkState(null);
+        return;
       }
-      setStandardSeries(seriesList);
-      setSeriesNetworkState("loaded");
-    } catch (error) {
-      console.error("Failed to fetch standard series:", error);
-      setSeriesNetworkState("error");
-    }
-  }, [api, abortController]);
+
+      setSeriesNetworkState("loading");
+      abortController.renew();
+
+      try {
+        const data = await api.callApi("standardSeriesList", {
+          params: { standardId },
+          signal: abortController.controller.current.signal,
+          errorFilter: (e) => e.error && e.error.includes("aborted"),
+        });
+
+        let seriesList = [];
+        if (data && typeof data === "object") {
+          seriesList = data.results || (Array.isArray(data) ? data : []);
+        }
+        setStandardSeries(seriesList);
+        setSeriesNetworkState("loaded");
+      } catch (error) {
+        console.error("Failed to fetch standard series:", error);
+        setSeriesNetworkState("error");
+      }
+    },
+    [api, abortController],
+  );
 
   useEffect(() => {
     if (open) {
@@ -104,7 +106,7 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
   // 处理确定
   const handleConfirm = () => {
     if (selectedSeriesId) {
-      const selectedSeries = standardSeries.find(s => s.id === selectedSeriesId);
+      const selectedSeries = standardSeries.find((s) => s.id === selectedSeriesId);
       if (selectedSeries) {
         onSelect(selectedSeries);
         onClose();
@@ -115,9 +117,9 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
   // 获取系列类型显示文本
   const getSeriesTypeText = (seriesType) => {
     const typeMap = {
-      'standard': '标准类型',
+      standard: "标准类型",
     };
-    return typeMap[seriesType] || seriesType || '-';
+    return typeMap[seriesType] || seriesType || "-";
   };
 
   // 标准系列列表表格列定义
@@ -150,11 +152,14 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
   if (!open) return null;
 
   return (
-    <div className={rootClass.elem("overlay")} onClick={(e) => {
-      if (e.target === e.currentTarget) {
-        onClose();
-      }
-    }}>
+    <div
+      className={rootClass.elem("overlay")}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
       <div className={rootClass.elem("modal")} onClick={(e) => e.stopPropagation()}>
         <div className={rootClass.elem("header")}>
           <Typography variant="h3">选择数据系列</Typography>
@@ -168,15 +173,13 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
             {/* 左侧：数据标准列表 */}
             <div className={rootClass.elem("left-panel")}>
               <div className={rootClass.elem("panel-header")}>
-                <Typography variant="body1" style={{ fontWeight: 'bold' }}>数据标准</Typography>
+                <Typography variant="body1" style={{ fontWeight: "bold" }}>
+                  数据标准
+                </Typography>
               </div>
               <div className={rootClass.elem("panel-content")}>
-                {networkState === "loading" && (
-                  <div className={rootClass.elem("loading")}>加载中...</div>
-                )}
-                {networkState === "error" && (
-                  <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>
-                )}
+                {networkState === "loading" && <div className={rootClass.elem("loading")}>加载中...</div>}
+                {networkState === "error" && <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>}
                 {networkState === "loaded" && (
                   <div className={rootClass.elem("tree-list")}>
                     {dataStandards.length === 0 ? (
@@ -185,11 +188,14 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
                       dataStandards.map((standard) => (
                         <div
                           key={standard.id}
-                          className={rootClass.elem("tree-item").mod({ active: selectedStandardId === standard.id }).toClassName()}
+                          className={rootClass
+                            .elem("tree-item")
+                            .mod({ active: selectedStandardId === standard.id })
+                            .toClassName()}
                           onClick={() => handleStandardSelect(standard)}
                         >
                           <span className={rootClass.elem("tree-item-text")}>
-                            {standard.name} (v{standard.version})
+                            {standard.name} ({standard.version?.startsWith("v") ? standard.version : `v${standard.version}`})
                           </span>
                         </div>
                       ))
@@ -202,16 +208,16 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
             {/* 右侧：标准系列列表 */}
             <div className={rootClass.elem("right-panel")}>
               <div className={rootClass.elem("panel-header")}>
-                <Typography variant="body1" style={{ fontWeight: 'bold' }}>标准系列</Typography>
+                <Typography variant="body1" style={{ fontWeight: "bold" }}>
+                  标准系列
+                </Typography>
               </div>
               <div className={rootClass.elem("panel-content")}>
                 {!selectedStandardId ? (
                   <div className={rootClass.elem("empty")}>请先选择数据标准</div>
                 ) : (
                   <>
-                    {seriesNetworkState === "loading" && (
-                      <div className={rootClass.elem("loading")}>加载中...</div>
-                    )}
+                    {seriesNetworkState === "loading" && <div className={rootClass.elem("loading")}>加载中...</div>}
                     {seriesNetworkState === "error" && (
                       <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>
                     )}
@@ -239,12 +245,7 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
           <Button variant="ghost" size="medium" onClick={onClose}>
             取消
           </Button>
-          <Button 
-            variant="primary" 
-            size="medium" 
-            onClick={handleConfirm}
-            disabled={!selectedSeriesId}
-          >
+          <Button variant="primary" size="medium" onClick={handleConfirm} disabled={!selectedSeriesId}>
             确定
           </Button>
         </div>
@@ -252,4 +253,3 @@ export const DataSeriesSelectModal = ({ open, onClose, onSelect }) => {
     </div>
   );
 };
-

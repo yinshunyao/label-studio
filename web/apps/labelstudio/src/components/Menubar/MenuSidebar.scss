@@ -1,18 +1,18 @@
 .sidebar {
   left: 0;
-  overflow: hidden;
+  overflow: visible; // 改为visible，让按钮可以显示在侧边栏外面
   position: fixed;
   z-index: 100;
-  top: var(--header-height);
-  height: calc(100vh - var(--header-height));
+  top: 0; // 从最顶部开始
+  height: 100vh; // 占据整个视口高度
   width: var(--menu-sidebar-width);
-  background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
-  border-right: none;
+  background: #fff;
+  border-right: 1px solid #e8ecf0;
   transition: all 150ms ease-out;
   border-radius: 0;
   display: flex;
   flex-direction: column;
-  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.03);
+  box-shadow: 2px 0 8px rgb(0 0 0 / 3%);
 
   .icon {
     transition: transform 0.1s ease;
@@ -20,14 +20,23 @@
   }
 
   &_closed {
-    width: var(--menu-sidebar-collapsed-width, 32px);
+    width: var(--menu-sidebar-collapsed-width, 64px);
     
     .sidebar__menu {
-      display: none;
+      display: block; // 改为 block，显示图标菜单
     }
 
     .sidebar__footer {
       border-top: none;
+    }
+
+    // 侧边栏收起时，隐藏logo区域的文字内容并调整padding
+    .menu-header__logo-text-container {
+      padding: 0 8px; // 收起时减少左右padding
+
+      .menu-header__logo-text-wrapper {
+        display: none;
+      }
     }
   }
 
@@ -39,11 +48,108 @@
     }
   }
 
+  // Logo 文字容器样式（在侧边栏中使用）
+  .menu-header__logo-text-container {
+    height: var(--header-height) !important; // 强制设置高度，与右侧顶部菜单栏高度对齐
+    min-height: var(--header-height); // 最小高度
+    max-height: var(--header-height); // 最大高度
+    padding: 0 12px; // 移除上下padding，使用flexbox垂直居中
+    border-bottom: 1px solid #e8ecf0;
+    background: linear-gradient(180deg, #fff 0%, #fafbfc 100%);
+    flex-shrink: 0;
+    flex: 0 0 var(--header-height); // 覆盖 Menubar.scss 中的 flex: 1，固定高度
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    box-sizing: border-box;
+    transition: padding 150ms ease-out;
+  }
+
   &__menu {
     flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden auto;
     min-height: 0;
+  }
+
+  // 收起状态下的图标菜单
+  &__icon-menu {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 0;
+    gap: 4px;
+    align-items: center;
+  }
+
+  &__icon-menu-item {
+    position: relative;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+
+  &__icon-button {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 150ms ease-out;
+    color: #666;
+    background: transparent;
+
+    svg {
+      width: 24px;
+      height: 24px;
+    }
+
+    &:hover {
+      background: #f0f7ff;
+      color: #1a56db;
+    }
+  }
+
+  // 弹出菜单样式
+  &__popup-menu {
+    position: fixed;
+    min-width: 200px;
+    background: #fff;
+    border: 1px solid #e8ecf0;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+    z-index: 2000;
+    padding: 8px;
+    animation: slideIn 0.15s ease-out;
+    max-height: calc(100vh - var(--header-height) - 16px);
+    overflow-y: auto;
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateX(-8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+  }
+
+  &__popup-menu-title {
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #666;
+    border-bottom: 1px solid #e8ecf0;
+    margin-bottom: 4px;
+  }
+
+  &_closed &__popup-menu {
+    // 确保弹出菜单在收起状态下正确显示
+    display: block;
   }
 
   &__footer {
@@ -53,29 +159,69 @@
     justify-content: center;
     padding: 12px 8px;
     border-top: 1px solid #e8ecf0;
-    background: linear-gradient(180deg, #ffffff 0%, #fafbfc 100%);
+    background: linear-gradient(180deg, #fff 0%, #fafbfc 100%);
   }
 
   &__toggle-button {
+    position: absolute;
+    top: 16px;
+    right: 12px;
+    transform: none;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     padding: 0;
-    border-radius: 4px;
+    border: 1px solid #e8ecf0;
+    background: #ffffff;
     color: #5a6c7d;
+    font-size: 16px;
+    font-weight: 500;
+    cursor: pointer;
     transition: all 150ms ease-out;
     flex-shrink: 0;
+    z-index: 200;
+    user-select: none;
+    border-radius: 6px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+
+    // 确保符号水平和垂直居中
+    line-height: 1;
+    text-align: center;
+    box-sizing: border-box;
 
     &:hover {
-      background: linear-gradient(135deg, #e8f2ff 0%, #d6e8ff 100%);
+      background: #f8f9fa;
       color: #2c5282;
-      box-shadow: 0 1px 3px rgba(107, 138, 179, 0.2);
+      box-shadow: 0 3px 6px rgba(0, 0, 0, 0.1);
+    }
+
+    &:active {
+      background: #e9ecef;
+      color: #1e4a7a;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+    }
+
+    &:focus {
+      outline: none;
+      border-color: #1a56db;
+      box-shadow: 0 0 0 2px rgba(26, 86, 219, 0.2);
     }
 
     svg {
       transition: transform 150ms ease-out;
+    }
+
+    // 隐藏默认文本内容
+    &::before {
+      content: "";
+      width: 16px;
+      height: 16px;
+      background: currentColor;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='4' y1='12' x2='20' y2='12'/%3E%3Cline x1='4' y1='6' x2='20' y2='6'/%3E%3Cline x1='4' y1='18' x2='20' y2='18'/%3E%3C/svg%3E") no-repeat center center;
+      mask-size: contain;
+      display: block;
     }
   }
 
@@ -106,4 +252,5 @@
   &__pin {
     display: none; /* 隐藏 Pin Menu 按钮 */
   }
+
 }

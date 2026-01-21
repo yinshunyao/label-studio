@@ -28,7 +28,7 @@ export const AggregationCell = ({
   const totalAnnotations = annotations.length;
 
   if (!allResults.length) {
-    return <span className="text-neutral-content-subtler text-xs italic">No data</span>;
+    return <span className="text-neutral-content-subtler text-xs italic">无数据</span>;
   }
 
   // Handle labels-type controls (rectanglelabels, polygonlabels, labels, etc.)
@@ -141,12 +141,12 @@ export const AggregationCell = ({
   // Handle rating - calculate average rating across all annotations
   if (control.type === "rating") {
     const ratings = allResults.map((r) => resultValue(r)).filter(Boolean);
-    if (!ratings.length) return <span className="text-neutral-content-subtler text-xs italic">No ratings</span>;
+    if (!ratings.length) return <span className="text-neutral-content-subtler text-xs italic">无评分</span>;
 
     const avgRating = ratings.reduce((sum, val) => sum + val, 0) / totalAnnotations;
     return (
       <span className="text-sm font-medium text-neutral-content-subtle">
-        Avg: <span className="font-bold">{avgRating.toFixed(1)}</span> <span className="text-yellow-500">★</span>
+        平均：<span className="font-bold">{avgRating.toFixed(1)}</span> <span className="text-yellow-500">★</span>
       </span>
     );
   }
@@ -154,18 +154,18 @@ export const AggregationCell = ({
   // Handle number - calculate average number value across all annotations
   if (control.type === "number") {
     const numbers = allResults.map((r) => resultValue(r)).filter((v) => v !== null && v !== undefined);
-    if (!numbers.length) return <span className="text-neutral-content-subtler text-xs italic">No data</span>;
+    if (!numbers.length) return <span className="text-neutral-content-subtler text-xs italic">无数据</span>;
 
     const avg = numbers.reduce((sum, val) => sum + Number(val), 0) / totalAnnotations;
     return (
       <span className="text-sm font-medium text-neutral-content-subtle">
-        Avg: <span className="font-bold">{avg.toFixed(1)}</span>
+        平均：<span className="font-bold">{avg.toFixed(1)}</span>
       </span>
     );
   }
 
   // Default: show N/A
-  return <span className="text-neutral-content-subtler text-xs italic">N/A</span>;
+  return <span className="text-neutral-content-subtler text-xs italic">不适用</span>;
 };
 
 /**
@@ -217,10 +217,10 @@ export const AggregationTableRow = ({
                 className="flex items-center gap-2 font-semibold text-neutral-content hover:text-neutral-content transition-colors cursor-pointer"
               >
                 <IconChevronDown size={16} className={cnm("transition-transform", isExpanded && "rotate-180")} />
-                Distribution
+                分布
               </button>
             ) : (
-              <span className="font-semibold text-neutral-content">Distribution</span>
+              <span className="font-semibold text-neutral-content">分布</span>
             )}
           </td>
         ) : (

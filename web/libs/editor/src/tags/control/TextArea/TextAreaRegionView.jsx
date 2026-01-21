@@ -78,7 +78,7 @@ const HtxTextAreaResultLine = forwardRef(
             className={cn("textarea-tag").elem("action").toClassName()}
             size="small"
             look="string"
-            aria-label="Delete Region"
+            aria-label="删除区域"
             leading={<IconTrash />}
             onClick={() => {
               onDelete(idx);

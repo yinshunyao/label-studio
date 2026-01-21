@@ -25,12 +25,12 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
   const getDataSourceUrl = (dataSource) => {
     const config = dataSource.connection_config || {};
     const storageType = dataSource.storage_type;
-    
+
     // 服务器文件存储：显示相对路径
     if (storageType === "local" && config.server_path) {
       return config.server_path;
     }
-    
+
     // 根据不同存储类型提取地址
     if (config.host) {
       return `${config.host}${config.port ? `:${config.port}` : ""}${config.remote_path || config.path || ""}`;
@@ -43,7 +43,7 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
     if (config.bucket_name || config.bucket) {
       return config.bucket_name || config.bucket;
     }
-    
+
     return "";
   };
 
@@ -68,7 +68,7 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
   // 格式化数据量
   const formatDataCount = (count) => {
     if (!count && count !== 0) return "-";
-    return count.toLocaleString('zh-CN');
+    return count.toLocaleString("zh-CN");
   };
 
   // 获取数据类型显示文本
@@ -101,15 +101,15 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
 
     try {
       const params = {};
-      
+
       if (searchValue.trim()) {
         params.search = searchValue.trim();
       }
-      
+
       if (statusFilter !== "all") {
         params.is_enabled = statusFilter === "enabled";
       }
-      
+
       if (groupFilter !== "all") {
         params.group = groupFilter;
       }
@@ -120,7 +120,7 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
         errorFilter: (e) => e.error && e.error.includes("aborted"),
       });
 
-      if (data && typeof data === 'object') {
+      if (data && typeof data === "object") {
         setDataSources(data.results || (Array.isArray(data) ? data : []));
       } else {
         setDataSources([]);
@@ -148,9 +148,7 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
         return (
           <div className={rootClass.elem("name-cell")}>
             <div className={rootClass.elem("name-text")}>{ds.name || "-"}</div>
-            {url && (
-              <div className={rootClass.elem("url-text")}>{url}</div>
-            )}
+            {url && <div className={rootClass.elem("url-text")}>{url}</div>}
           </div>
         );
       },
@@ -272,7 +270,7 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
                   ]}
                 />
               </div>
-              
+
               <div className={rootClass.elem("filter-select")}>
                 <Select
                   value={groupFilter}
@@ -285,7 +283,7 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
                   ]}
                 />
               </div>
-              
+
               <div className={rootClass.elem("search-input")}>
                 <Input
                   placeholder="搜索数据源名称"
@@ -328,4 +326,3 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
     </div>
   );
 };
-

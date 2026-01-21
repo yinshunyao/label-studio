@@ -74,7 +74,7 @@ export const TasksCenterPage = () => {
 
       setTotalItems(data?.count ?? 0);
       setTasksList(data.results ?? []);
-      
+
       // 更新用户角色和状态筛选选项
       if (data?.user_role) {
         setUserRole(data.user_role);
@@ -82,7 +82,7 @@ export const TasksCenterPage = () => {
       if (data?.status_filters) {
         setStatusFilters(data.status_filters);
       }
-      
+
       console.log("[TasksCenter] Setting networkState to 'loaded'");
       console.log("[TasksCenter] tasksList after setState:", data.results ?? []);
       setNetworkState("loaded");
@@ -165,7 +165,6 @@ export const TasksCenterPage = () => {
     fetchTasks();
   };
 
-
   // 如果打开了配置向导，显示配置向导而不是任务列表
   if (wizardOpen) {
     return (
@@ -191,9 +190,7 @@ export const TasksCenterPage = () => {
           {/* 筛选和搜索区域 */}
           <div className={cn("tasks-center-page").elem("filters").toClassName()}>
             <div className={cn("tasks-center-page").elem("filter-group").toClassName()}>
-              <label className={cn("tasks-center-page").elem("filter-label").toClassName()}>
-                状态筛选：
-              </label>
+              <label className={cn("tasks-center-page").elem("filter-label").toClassName()}>状态筛选：</label>
               <Select
                 value={statusFilter}
                 onChange={handleStatusFilterChange}
@@ -203,28 +200,19 @@ export const TasksCenterPage = () => {
             </div>
             <div className={cn("tasks-center-page").elem("filter-group").toClassName()}>
               <Input
-                placeholder={userRole === 'annotator' ? "搜索任务名称" : "搜索任务名称/ID"}
+                placeholder={
+                  userRole === "annotator" || userRole === "quality_inspector" ? "搜索任务名称" : "搜索任务名称/ID"
+                }
                 value={searchValue}
                 onChange={(e) => setSearchValue(e.target.value)}
                 onKeyPress={handleSearchKeyPress}
                 style={{ width: 300 }}
               />
-              <Button 
-                onClick={handleSearch} 
-                variant="primary"
-                look="outlined"
-                size="small"
-                style={{ marginLeft: 8 }}
-              >
+              <Button onClick={handleSearch} variant="primary" look="outlined" size="small" style={{ marginLeft: 8 }}>
                 搜索
               </Button>
-              {userRole !== 'annotator' && (
-                <Button 
-                  onClick={handleCreateTask} 
-                  variant="primary"
-                  size="small" 
-                  style={{ marginLeft: 8 }}
-                >
+              {userRole !== "annotator" && userRole !== "quality_inspector" && (
+                <Button onClick={handleCreateTask} variant="primary" size="small" style={{ marginLeft: 8 }}>
                   创建任务
                 </Button>
               )}
@@ -270,4 +258,3 @@ export const TasksCenterPage = () => {
 TasksCenterPage.title = "任务中心";
 TasksCenterPage.path = "/tasks-center";
 TasksCenterPage.exact = true;
-

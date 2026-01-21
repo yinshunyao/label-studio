@@ -150,7 +150,7 @@ export const CommentItem: FC<CommentItemProps> = observer(
         return (
           <div className={cn("comment-item").elem("date").toClassName()}>
             <Tooltip alignment="top-right" title={new Date(time).toLocaleString()}>
-              <span>{`${isEdited ? "updated" : ""} ${humanDateDiff(time)}`}</span>
+              <span>{`${isEdited ? "已更新" : ""} ${humanDateDiff(time)}`}</span>
             </Tooltip>
           </div>
         );
@@ -209,19 +209,13 @@ export const CommentItem: FC<CommentItemProps> = observer(
               </>
             ) : isConfirmDelete ? (
               <div className={cn("comment-item").elem("confirmForm").toClassName()}>
-                <div className={cn("comment-item").elem("question").toClassName()}>Are you sure?</div>
+                <div className={cn("comment-item").elem("question").toClassName()}>确定要删除吗？</div>
                 <div className={cn("comment-item").elem("controls").toClassName()}>
-                  <Button
-                    onClick={() => deleteComment()}
-                    size="small"
-                    look="danger"
-                    autoFocus
-                    aria-label="Delete comment"
-                  >
-                    Yes
+                  <Button onClick={() => deleteComment()} size="small" look="danger" autoFocus aria-label="删除评论">
+                    是
                   </Button>
                   <Button onClick={() => setConfirmMode(false)} size="small" aria-label="取消删除">
-                    No
+                    否
                   </Button>
                 </div>
               </div>
@@ -255,7 +249,7 @@ export const CommentItem: FC<CommentItemProps> = observer(
               <Dropdown.Trigger
                 content={
                   <Menu size="auto">
-                    <Menu.Item onClick={toggleResolve}>{resolved ? "Unresolve" : "Resolve"}</Menu.Item>
+                    <Menu.Item onClick={toggleResolve}>{resolved ? "标记为未解决" : "标记为已解决"}</Menu.Item>
                     {isCreator && (
                       <>
                         <Menu.Item
@@ -270,14 +264,14 @@ export const CommentItem: FC<CommentItemProps> = observer(
                         >
                           {isEditMode ? "取消" : "编辑"}
                         </Menu.Item>
-                        <Menu.Item onClick={toggleLink}>{regionRef?.region ? "Unlink" : "Link to..."}</Menu.Item>
+                        <Menu.Item onClick={toggleLink}>{regionRef?.region ? "取消链接" : "链接到..."}</Menu.Item>
                         {!isConfirmDelete && (
                           <Menu.Item
                             onClick={() => {
                               setConfirmMode(true);
                             }}
                           >
-                            Delete
+                            删除
                           </Menu.Item>
                         )}
                       </>
@@ -285,7 +279,7 @@ export const CommentItem: FC<CommentItemProps> = observer(
                   </Menu>
                 }
               >
-                <Button size="small" look="string" icon={<IconEllipsis />} aria-label="Comment options" />
+                <Button size="small" look="string" icon={<IconEllipsis />} aria-label="评论选项" />
               </Dropdown.Trigger>
             )}
           </div>

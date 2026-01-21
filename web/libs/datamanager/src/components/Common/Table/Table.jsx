@@ -75,7 +75,7 @@ export const Table = observer(
           indeterminate={selectedItems.isIndeterminate}
           onChange={() => props.onSelectAll()}
           className="select-all"
-          ariaLabel={`${selectedItems.isAllSelected ? "Unselect" : "Select"} all rows`}
+          ariaLabel={`${selectedItems.isAllSelected ? "取消选择" : "选择"} 所有行`}
         />
       );
     }, [props.onSelectAll, selectedItems]);
@@ -87,7 +87,7 @@ export const Table = observer(
           <TableCheckboxCell
             checked={isChecked}
             onChange={() => props.onSelectRow(data.id)}
-            ariaLabel={`${isChecked ? "Unselect" : "Select"} Task ${data.id}`}
+            ariaLabel={`${isChecked ? "取消选择" : "选择"} 任务 ${data.id}`}
           />
         );
       },
@@ -147,13 +147,13 @@ export const Table = observer(
             className="w-6 h-6 p-0 text-primary-content hover:text-primary-content-hover"
             onClick={() => {
               modal({
-                title: `Source for task ${out?.id}`,
+                title: `任务 ${out?.id} 的源数据`,
                 style: { width: 800 },
                 body: <TaskSourceView content={out} onTaskLoad={onTaskLoad} sdkType={type} />,
               });
             }}
             leading={<Icon icon={IconCode} />}
-            tooltip="Show task source"
+            tooltip="显示任务源数据"
           />
         );
       },
@@ -182,10 +182,10 @@ export const Table = observer(
           <FieldsButton
             className={cn("table-toolbar").elem("customize-button").toString()}
             wrapper={FieldsButton.Checkbox}
-            title={"Columns"}
+            title={"列"}
             size="small"
             trailingIcon={<Icon icon={IconChevronDown} />}
-            tooltip={"Customize Columns"}
+            tooltip={"自定义列"}
             data-testid="columns-picker-quickview"
           />
           <DensityToggle size="small" onChange={onDensityChange} data-testid="density-toggle-quickview" />
@@ -545,7 +545,7 @@ const TaskSourceView = ({ content, onTaskLoad, sdkType }) => {
       style={{ position: "relative" }}
     >
       <div style={{ padding: "16px", paddingTop: "16px" }}>
-        <Tooltip title={copied ? "Copied!" : "Copy JSON"}>
+        <Tooltip title={copied ? "已复制！" : "复制 JSON"}>
           <Button
             look="string"
             variant="neutral"

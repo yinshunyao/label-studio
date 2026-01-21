@@ -652,12 +652,54 @@ const Model = types
     },
 
     async preloadValue(store) {
+      if (!isAlive(self) || !store?.task) return;
+
       const dataObj = store.task.dataObj;
 
       if (self.valuetype !== "url") {
         if (self.value) {
-          self.setData(parseValue(self.value, dataObj));
+          let value = parseValue(self.value, dataObj);
+
+          // If valueType is "json" but value is a URL (API endpoint), fetch and parse it
+          if (
+            self.valuetype === "json" &&
+            typeof value === "string" &&
+            value.includes("/api/data-sources/local-storage/preview")
+          ) {
+            try {
+              const response = await fetch(value);
+              if (!isAlive(self) || !store?.task) return;
+
+              if (response.ok) {
+                const jsonContent = await response.json();
+
+                if (!isAlive(self) || !store?.task) return;
+
+                // Extract fields from JSON and add to task data
+                if (typeof jsonContent === "object" && jsonContent !== null) {
+                  // Update task data with extracted fields (nid, max_depth, etc.)
+                  // Check if store.task is still alive before modifying
+                  if (isAlive(store.task) && store.task.dataObj) {
+                    for (const [key, val] of Object.entries(jsonContent)) {
+                      if (key !== self.value.replace(/^\$/, "")) {
+                        // Don't override the field itself yet
+                        store.task.dataObj[key] = val;
+                      }
+                    }
+                  }
+                  // Set the ts_data field to the actual JSON object
+                  value = jsonContent[self.value.replace(/^\$/, "")] || jsonContent;
+                }
+              }
+            } catch (e) {
+              console.warn(`Failed to fetch JSON from URL ${value}:`, e);
+            }
+          }
+
+          if (!isAlive(self)) return;
+          self.setData(value);
         } else {
+          if (!isAlive(self)) return;
           self.setData(dataObj);
         }
         return;
@@ -1147,7 +1189,11 @@ const Overview = observer(({ item, data, series }) => {
   const cursorLine = React.useRef();
 
   const scale = item.isDate ? d3.scaleTime() : d3.scaleLinear();
-  const x = scale.domain(d3.extent(data[idX])).range([0, width]);
+  // 防御性检查：确保 data 和 idX 存在
+  const timeData = data && data[idX] && Array.isArray(data[idX]) && data[idX].length > 0 
+    ? data[idX] 
+    : [0, 1]; // 默认值
+  const x = scale.domain(d3.extent(timeData)).range([0, width]);
 
   const upd = React.useCallback(item.throttledRangeUpdate(), []);
 
@@ -1251,16 +1297,40 @@ const Overview = observer(({ item, data, series }) => {
     .on("end", brushended);
 
   const drawPath = (key) => {
+    // 防御性检查：确保数据存在
+    if (!data || !data[key] || !Array.isArray(data[key]) || data[key].length === 0) {
+      return; // 如果数据不存在，跳过绘制
+    }
+    if (!series || !Array.isArray(series) || series.length === 0) {
+      return; // 如果 series 不存在，跳过绘制
+    }
+    if (!data[idX] || !Array.isArray(data[idX]) || data[idX].length === 0) {
+      return; // 如果时间列不存在，跳过绘制
+    }
+    
     const channel = item.channelsMap[key];
     const color = channel ? channel.strokecolor : "steelblue";
+    
+    // 确保 data[key] 是有效的数组
+    const keyData = data[key];
+    if (!keyData || keyData.length === 0) {
+      return;
+    }
+    
     const y = d3
       .scaleLinear()
-      .domain([d3.min(data[key]), d3.max(data[key])])
+      .domain([d3.min(keyData), d3.max(keyData)])
       .range([focusHeight - margin.max, margin.min]);
+
+    // 确保 series 是有效的数组
+    const sparseSeries = sparseValues(series, getOptimalWidth());
+    if (!sparseSeries || sparseSeries.length === 0) {
+      return;
+    }
 
     gChannels.current
       .append("path")
-      .datum(sparseValues(series, getOptimalWidth()))
+      .datum(sparseSeries)
       .attr("class", "channel")
       .attr("fill", "none")
       .attr("stroke", color)
@@ -1269,7 +1339,7 @@ const Overview = observer(({ item, data, series }) => {
         d3
           .line()
           .y((d) => y(d[key]))
-          .defined((d) => d[idX])
+          .defined((d) => d && d[idX] !== undefined && d[key] !== undefined)
           .x((d) => x(d[idX])),
       );
   };

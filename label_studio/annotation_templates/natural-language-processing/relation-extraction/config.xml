@@ -4,9 +4,9 @@
     <Relation value="org:founded"/>
   </Relations>
   <Labels name="label" toName="text">
-    <Label value="Organization" background="orange"/>
-    <Label value="Person" background="green"/>
-    <Label value="Datetime" background="blue"/>
+    <Label value="组织" background="orange"/>
+    <Label value="人员" background="green"/>
+    <Label value="日期时间" background="blue"/>
   </Labels>
 
   <Text name="text" value="$text"/>

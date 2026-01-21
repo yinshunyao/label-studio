@@ -37,12 +37,12 @@ export const UserManagementPage = () => {
   useEffect(() => {
     if (currentUser) {
       const userRoleCode = currentUser.role_code;
-      const hasAdminPermission = userRoleCode === 'admin' || userRoleCode === 'super_admin';
-      
+      const hasAdminPermission = userRoleCode === "admin" || userRoleCode === "super_admin";
+
       if (!hasAdminPermission) {
         // 没有权限，重定向到首页并显示提示
-        alert('您没有权限访问用户管理页面');
-        history.replace('/');
+        alert("您没有权限访问用户管理页面");
+        history.replace("/");
       }
     }
   }, [currentUser, history]);
@@ -50,8 +50,8 @@ export const UserManagementPage = () => {
   // 如果用户没有权限，不渲染页面内容
   if (currentUser) {
     const userRoleCode = currentUser.role_code;
-    const hasAdminPermission = userRoleCode === 'admin' || userRoleCode === 'super_admin';
-    
+    const hasAdminPermission = userRoleCode === "admin" || userRoleCode === "super_admin";
+
     if (!hasAdminPermission) {
       return null; // 等待重定向
     }
@@ -297,7 +297,7 @@ export const UserManagementPage = () => {
       cell: ({ row }) => {
         const user = row.original;
         if (!user) return null;
-        
+
         return (
           <div className={rootClass.elem("username-cell")}>
             <Typography variant="body1">{user.username || user.email || "-"}</Typography>
@@ -311,7 +311,7 @@ export const UserManagementPage = () => {
       cell: ({ row }) => {
         const user = row.original;
         if (!user) return null;
-        
+
         const isEditing = editingUser === user.id && editingField === "name";
         const fullName = getUserFullName(user);
 
@@ -371,7 +371,7 @@ export const UserManagementPage = () => {
       cell: ({ row }) => {
         const user = row.original;
         if (!user) return null;
-        
+
         const isEditing = editingUser === user.id && editingField === "role";
 
         if (isEditing) {
@@ -417,7 +417,7 @@ export const UserManagementPage = () => {
       cell: ({ row }) => {
         const user = row.original;
         if (!user) return null;
-        
+
         const isCurrentUser = currentUser && user.id === currentUser.id;
 
         if (isCurrentUser) {
@@ -524,9 +524,7 @@ export const UserManagementPage = () => {
                   placeholder="请输入用户名（英文、数字或下划线）"
                   pattern="[a-zA-Z0-9_]+"
                 />
-                <div className={rootClass.elem("form-hint")}>
-                  用户名只能包含英文、数字或下划线
-                </div>
+                <div className={rootClass.elem("form-hint")}>用户名只能包含英文、数字或下划线</div>
               </div>
 
               <div className={rootClass.elem("form-group")}>
@@ -551,9 +549,7 @@ export const UserManagementPage = () => {
                 />
               </div>
 
-              {createError && (
-                <div className={rootClass.elem("error-message")}>{createError}</div>
-              )}
+              {createError && <div className={rootClass.elem("error-message")}>{createError}</div>}
             </div>
 
             <div className={rootClass.elem("modal-footer")}>
@@ -574,4 +570,3 @@ export const UserManagementPage = () => {
 UserManagementPage.title = "用户管理";
 UserManagementPage.path = "/user-management";
 UserManagementPage.exact = true;
-

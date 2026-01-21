@@ -21,7 +21,7 @@ describe("Bottom bar", () => {
       .withParam("customButtons", [
         {
           name: "custom_btn_1",
-          title: "Custom button 1",
+          title: "自定义按钮 1",
           look: "filled",
         },
         {
@@ -45,8 +45,8 @@ describe("Bottom bar", () => {
       .init();
 
     ToolBar.controlButtons.should("have.length", 2);
-    ToolBar.controlButtons.eq(0).should("have.text", "Custom button 1");
-    ToolBar.controlButtons.eq(1).should("have.text", "Custom button 2");
+    ToolBar.controlButtons.eq(0).should("have.text", "自定义按钮 1");
+    ToolBar.controlButtons.eq(1).should("have.text", "自定义按钮 2");
 
     ToolBar.controlButtons.eq(0).click();
     ToolBar.controlButtons.eq(1).click();

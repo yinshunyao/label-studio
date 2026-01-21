@@ -99,7 +99,7 @@
   "upload": {
     "TextRaw": "Sample: Your text will go here.",
     "TextUrl": "https://htx-pub.s3.amazonaws.com/example.txt",
-    "HyperText": "<a href='https://labelstud.io'>Label Studio</a>",
+    "HyperText": "<a href='https://labelstud.io'>高质量数据集建设系统</a>",
     "Image": "<HOSTNAME>/static/samples/sample.jpg",
     "Audio": "<HOSTNAME>/static/samples/game.wav",
     "AudioPlus": "<HOSTNAME>/static/samples/game.wav",

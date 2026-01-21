@@ -39,14 +39,14 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
         dataType: s.data_type || s.dataType || "string",
         length: s.length || "255",
         precision: s.precision || "2",
-        allowNull: s.allow_null !== undefined ? s.allow_null : (s.allowNull !== undefined ? s.allowNull : false),
+        allowNull: s.allow_null !== undefined ? s.allow_null : s.allowNull !== undefined ? s.allowNull : false,
         description: s.description || "",
         enumValues: s.enum_values || s.enumValues || "",
         itemCount: s.item_count || s.itemCount || 0,
         creator: s.created_by?.username || s.created_by?.email || s.creator || "-",
         createTime: s.created_at || s.createTime || null,
       }));
-      
+
       setFormData({
         name: standard.name || "",
         category: standard.category || "business",
@@ -92,8 +92,8 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
           chinese_name: s.chineseName,
           series_type: s.seriesType,
           data_type: s.dataType,
-          length: s.length ? parseInt(s.length) : null,
-          precision: s.precision ? parseInt(s.precision) : null,
+          length: s.length ? Number.parseInt(s.length) : null,
+          precision: s.precision ? Number.parseInt(s.precision) : null,
           allow_null: s.allowNull,
           description: s.description,
           enum_values: s.enumValues,
@@ -101,14 +101,14 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
         // 如果系列有真实的数据库ID（不是临时ID），则包含ID以便更新
         // 确保ID是数字类型
         if (s.id) {
-          const seriesId = typeof s.id === 'string' ? parseInt(s.id, 10) : s.id;
+          const seriesId = typeof s.id === "string" ? Number.parseInt(s.id, 10) : s.id;
           if (!isNaN(seriesId) && seriesId < 1000000000000) {
             seriesData.id = seriesId;
           }
         }
         return seriesData;
       });
-      
+
       const dataToSave = {
         ...formData,
         status: isDraft ? "draft" : formData.status,
@@ -175,7 +175,7 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
                 creator: s.creator || currentUser?.username || currentUser?.email || "系统",
                 createTime: s.createTime || new Date().toISOString(),
               }
-            : s
+            : s,
         ),
       }));
     } else {
@@ -293,12 +293,7 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
                 <div className={rootClass.elem("title").toClassName()}>
                   {isEditMode ? "数据标准配置" : "数据标准创建"}
                 </div>
-                <Button 
-                  onClick={onClose} 
-                  look="outlined" 
-                  size="small" 
-                  className={rootClass.elem("back-btn")}
-                >
+                <Button onClick={onClose} look="outlined" size="small" className={rootClass.elem("back-btn")}>
                   返回数据标准列表
                 </Button>
               </div>
@@ -331,9 +326,7 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
                           placeholder="请输入标准名称"
                           className={errors.name ? rootClass.elem("form-input-error") : ""}
                         />
-                        {errors.name && (
-                          <div className={rootClass.elem("error-message")}>{errors.name}</div>
-                        )}
+                        {errors.name && <div className={rootClass.elem("error-message")}>{errors.name}</div>}
                       </div>
                       <div className={rootClass.elem("form-group")}>
                         <label className={rootClass.elem("form-label")}>
@@ -347,9 +340,7 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
                             { value: "technical", label: "技术类" },
                           ]}
                         />
-                        {errors.category && (
-                          <div className={rootClass.elem("error-message")}>{errors.category}</div>
-                        )}
+                        {errors.category && <div className={rootClass.elem("error-message")}>{errors.category}</div>}
                       </div>
                     </div>
                     <div className={rootClass.elem("form-group")}>
@@ -362,9 +353,7 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
                         placeholder="请输入版本"
                         className={errors.version ? rootClass.elem("form-input-error") : ""}
                       />
-                      {errors.version && (
-                        <div className={rootClass.elem("error-message")}>{errors.version}</div>
-                      )}
+                      {errors.version && <div className={rootClass.elem("error-message")}>{errors.version}</div>}
                     </div>
                   </div>
 
@@ -412,9 +401,7 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
                           { value: "deprecated", label: "已废止" },
                         ]}
                       />
-                      {errors.status && (
-                        <div className={rootClass.elem("error-message")}>{errors.status}</div>
-                      )}
+                      {errors.status && <div className={rootClass.elem("error-message")}>{errors.status}</div>}
                     </div>
                   </div>
                 </div>
@@ -458,9 +445,7 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
             // 更新标准系列的条目数量
             setFormData((prev) => ({
               ...prev,
-              series: prev.series.map((s) =>
-                s.id === selectedSeries.id ? { ...s, itemCount } : s
-              ),
+              series: prev.series.map((s) => (s.id === selectedSeries.id ? { ...s, itemCount } : s)),
             }));
           }}
         />
@@ -468,4 +453,3 @@ export const DataStandardConfigModal = ({ standard, onClose, onSave, open = true
     </>
   );
 };
-

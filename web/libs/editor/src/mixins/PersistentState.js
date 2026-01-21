@@ -41,7 +41,17 @@ const PersistentStateMixin = types
       const values = stored.values || {};
 
       for (const key of Object.keys(values)) {
-        self[key] = values[key];
+        try {
+          // For array types, use replace method if available, otherwise direct assignment
+          if (Array.isArray(self[key]) && Array.isArray(values[key])) {
+            self[key].replace(values[key]);
+          } else {
+            self[key] = values[key];
+          }
+        } catch (error) {
+          // Silently skip properties that can't be restored
+          console.warn(`Failed to restore property ${key}:`, error);
+        }
       }
     },
   }));

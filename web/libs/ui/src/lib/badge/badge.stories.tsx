@@ -43,7 +43,7 @@ export const AllVariants: Story = {
         <Badge variant="default">Default</Badge>
         <Badge variant="secondary">Secondary</Badge>
         <Badge variant="destructive">Destructive</Badge>
-        <Badge variant="info">Info</Badge>
+        <Badge variant="info">信息</Badge>
         <Badge variant="outline">Outline</Badge>
         <Badge variant="beta">Beta</Badge>
       </div>

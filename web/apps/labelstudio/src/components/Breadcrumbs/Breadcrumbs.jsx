@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { NavLink } from "react-router-dom";
 import { useConfig } from "../../providers/ConfigProvider";
 import { useBreadcrumbs, useFindRouteComponent } from "../../providers/RoutesProvider";
@@ -7,6 +7,86 @@ import { absoluteURL } from "../../utils/helpers";
 import { Dropdown } from "@humansignal/ui";
 import { Menu } from "../Menu/Menu";
 import "./Breadcrumbs.scss";
+
+// 菜单配置 - 用于查找菜单项的路径
+const getMenuConfig = () => [
+  {
+    title: "任务管理",
+    children: [{ title: "任务中心", path: "/tasks-center" }],
+  },
+  {
+    title: "数据资产",
+    children: [
+      { title: "数据源管理", path: "/data-sources" },
+      { title: "数据标准管理", path: "/data-standards" },
+      { title: "数据集管理", path: "/datasets" },
+    ],
+  },
+  {
+    title: "高质量数据集",
+    children: [
+      { title: "数据集库", path: "/hq-dataset" },
+      { title: "数据使用申请管理", path: "/data-usage-requests" },
+    ],
+  },
+  {
+    title: "系统设置",
+    children: [
+      { title: "角色管理", path: "/roles" },
+      { title: "用户管理", path: "/user-management" },
+      { title: "质量基准库", path: "/quality-benchmark" },
+    ],
+  },
+];
+
+// 根据菜单标题查找对应的路径
+const findMenuPath = (menuTitle) => {
+  const MENU_CONFIG = getMenuConfig();
+  for (const group of MENU_CONFIG) {
+    if (group.title === menuTitle) {
+      // 一级菜单没有路径，返回null
+      return null;
+    }
+    for (const child of group.children) {
+      if (child.title === menuTitle) {
+        return child.path;
+      }
+    }
+  }
+  return null;
+};
+
+// 解析面包屑标题，将">"分隔的部分作为可点击项，"|"分隔的部分作为不可点击项
+const parseBreadcrumbTitle = (title) => {
+  if (!title || typeof title !== "string") {
+    return { clickableItems: [], nonClickableText: null };
+  }
+
+  // 检查是否有"|"分隔符
+  const pipeIndex = title.indexOf(" | ");
+  let clickablePart = title;
+  let nonClickablePart = null;
+
+  if (pipeIndex !== -1) {
+    clickablePart = title.substring(0, pipeIndex).trim();
+    nonClickablePart = title.substring(pipeIndex + 3).trim();
+  }
+
+  // 解析可点击部分，用">"分隔
+  const clickableItems = clickablePart
+    .split(" > ")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+    .map((item) => ({
+      title: item,
+      path: findMenuPath(item),
+    }));
+
+  return {
+    clickableItems,
+    nonClickableText: nonClickablePart,
+  };
+};
 
 export const Breadcrumbs = () => {
   const config = useConfig();
@@ -22,16 +102,81 @@ export const Breadcrumbs = () => {
     }
   }, [reactBreadcrumbs, config]);
 
-  return (
-    <div className={cn("breadcrumbs").toClassName()}>
+  // 解析最后一个面包屑项（通常包含完整的菜单路径）
+  const parsedBreadcrumb = useMemo(() => {
+    if (breadcrumbs.length === 0) return null;
+    const lastItem = breadcrumbs[breadcrumbs.length - 1];
+    return parseBreadcrumbTitle(lastItem.title);
+  }, [breadcrumbs]);
+
+  // 如果最后一个面包屑项包含">"或"|"，则使用新的渲染方式
+  const shouldUseNewFormat = useMemo(() => {
+    if (breadcrumbs.length === 0) return false;
+    const lastItem = breadcrumbs[breadcrumbs.length - 1];
+    return lastItem.title && (lastItem.title.includes(" > ") || lastItem.title.includes(" | "));
+  }, [breadcrumbs]);
+
+  // 渲染新的面包屑格式
+  const renderNewFormat = () => {
+    if (!parsedBreadcrumb) return null;
+
+    const { clickableItems, nonClickableText } = parsedBreadcrumb;
+
+    return (
+      <ul className={cn("breadcrumbs").elem("list").toClassName()}>
+        {clickableItems.map((item, index) => {
+          const isLastClickable = index === clickableItems.length - 1 && !nonClickableText;
+          const href = item.path;
+          const isInternal = href ? findComponent(href) !== null : false;
+          const isNotLast = index < clickableItems.length - 1;
+          // 如果最后一项没有功能项标题，且有路径，也可以点击
+          const canClick = href && (isNotLast || !nonClickableText);
+
+          return (
+            <React.Fragment key={`clickable-${index}-${item.title}`}>
+              <li className={cn("breadcrumbs").elem("item").mod({ last: isLastClickable }).toClassName()}>
+                {canClick && isInternal ? (
+                  <NavLink to={href} className={cn("breadcrumbs").elem("link").toClassName()}>
+                    {item.title}
+                  </NavLink>
+                ) : canClick ? (
+                  <a href={absoluteURL(href)} className={cn("breadcrumbs").elem("link").toClassName()}>
+                    {item.title}
+                  </a>
+                ) : (
+                  <span className={cn("breadcrumbs").elem("link").toClassName()}>{item.title}</span>
+                )}
+              </li>
+              {isNotLast && (
+                <li className={cn("breadcrumbs").elem("item").elem("separator").toClassName()}>
+                  <span className={cn("breadcrumbs").elem("separator").toClassName()}> &gt; </span>
+                </li>
+              )}
+            </React.Fragment>
+          );
+        })}
+        {nonClickableText && (
+          <>
+            <li className={cn("breadcrumbs").elem("item").elem("separator").toClassName()}>
+              <span className={cn("breadcrumbs").elem("separator").toClassName()}> | </span>
+            </li>
+            <li className={cn("breadcrumbs").elem("item").mod({ last: true, nonClickable: true }).toClassName()}>
+              <span className={cn("breadcrumbs").elem("nonClickable").toClassName()}>{nonClickableText}</span>
+            </li>
+          </>
+        )}
+      </ul>
+    );
+  };
+
+  // 渲染旧的面包屑格式（向后兼容）
+  const renderOldFormat = () => {
+    return (
       <ul className={cn("breadcrumbs").elem("list").toClassName()}>
         {breadcrumbs.map((item, index, list) => {
           const isLastItem = index === list.length - 1;
-
           const key = `item-${index}-${item.title}`;
-
           const href = item.href ?? item.path;
-
           const isInternal = findComponent(href) !== null;
 
           const title = (
@@ -93,6 +238,10 @@ export const Breadcrumbs = () => {
           );
         })}
       </ul>
-    </div>
+    );
+  };
+
+  return (
+    <div className={cn("breadcrumbs").toClassName()}>{shouldUseNewFormat ? renderNewFormat() : renderOldFormat()}</div>
   );
 };

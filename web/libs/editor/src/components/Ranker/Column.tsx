@@ -29,7 +29,7 @@ const CollapsibleColumnTitle = ({ items, title }: { items: InputItem[]; title: s
   return (
     <h1 className={[styles.columnTitle, collapsed ? styles.collapsed : styles.expanded].join(" ")}>
       {title}
-      <Button type="button" onClick={toggle} aria-label="Toggle column">
+      <Button type="button" onClick={toggle} aria-label="切换列">
         <span />
       </Button>
     </h1>

@@ -32,8 +32,7 @@ export const DataSourcesPage = () => {
 
   // 检查是否有搜索条件
   useEffect(() => {
-    const hasConditions =
-      statusFilter !== "all" || groupFilter !== "all" || searchValue.trim() !== "";
+    const hasConditions = statusFilter !== "all" || groupFilter !== "all" || searchValue.trim() !== "";
     setHasSearchConditions(hasConditions);
   }, [statusFilter, groupFilter, searchValue]);
 
@@ -44,17 +43,17 @@ export const DataSourcesPage = () => {
 
     try {
       const params = {};
-      
+
       // 添加搜索参数
       if (searchValue.trim()) {
         params.search = searchValue.trim();
       }
-      
+
       // 添加状态筛选参数
       if (statusFilter !== "all") {
         params.is_enabled = statusFilter === "enabled";
       }
-      
+
       // 添加分组筛选参数
       if (groupFilter !== "all") {
         params.group = groupFilter;
@@ -67,7 +66,7 @@ export const DataSourcesPage = () => {
       });
 
       // 安全处理响应数据
-      if (data && typeof data === 'object') {
+      if (data && typeof data === "object") {
         setDataSources(data.results || (Array.isArray(data) ? data : []));
       } else {
         setDataSources([]);
@@ -175,7 +174,7 @@ export const DataSourcesPage = () => {
       const result = await api.callApi("dataSourceTestConnection", {
         params: { id: dataSourceId },
       });
-      
+
       if (result.success) {
         toast?.show({
           message: "连接测试成功",
@@ -199,7 +198,7 @@ export const DataSourcesPage = () => {
 
   // 处理批量测试连接
   const handleBatchTestConnection = async () => {
-    const selectedIds = Object.keys(selectedRows).filter(key => selectedRows[key]);
+    const selectedIds = Object.keys(selectedRows).filter((key) => selectedRows[key]);
     if (selectedIds.length === 0) {
       toast?.show({
         message: "请先选择要测试的数据源",
@@ -210,10 +209,10 @@ export const DataSourcesPage = () => {
 
     try {
       const result = await api.callApi("dataSourceBatchTest", {
-        body: { ids: selectedIds.map(id => parseInt(id)) },
+        body: { ids: selectedIds.map((id) => Number.parseInt(id)) },
       });
-      
-      const successCount = result.results?.filter(r => r.success).length || 0;
+
+      const successCount = result.results?.filter((r) => r.success).length || 0;
       toast?.show({
         message: `批量测试完成：成功 ${successCount} 个，失败 ${selectedIds.length - successCount} 个`,
         type: ToastType.info,
@@ -243,7 +242,7 @@ export const DataSourcesPage = () => {
         params: { id: dataSourceId },
         suppressError: true, // 阻止全局错误处理，我们自己处理错误
       });
-      
+
       // 检查是否有错误
       if (result?.error) {
         // 优先使用后端返回的具体错误信息（从 response.error 中提取）
@@ -254,7 +253,7 @@ export const DataSourcesPage = () => {
         });
         return;
       }
-      
+
       // 检查是否成功
       if (result?.success) {
         toast?.show({
@@ -287,7 +286,7 @@ export const DataSourcesPage = () => {
       const result = await api.callApi("dataSourceDisable", {
         params: { id: dataSourceId },
       });
-      
+
       if (result.success) {
         toast?.show({
           message: "数据源已停用",
@@ -333,12 +332,12 @@ export const DataSourcesPage = () => {
   const getDataSourceUrl = (dataSource) => {
     const config = dataSource.connection_config || {};
     const storageType = dataSource.storage_type;
-    
+
     // 服务器文件存储：显示相对路径
     if (storageType === "local" && config.server_path) {
       return config.server_path;
     }
-    
+
     // 根据不同存储类型提取地址
     if (config.host) {
       return `${config.host}${config.port ? `:${config.port}` : ""}${config.remote_path || config.path || ""}`;
@@ -351,7 +350,7 @@ export const DataSourcesPage = () => {
     if (config.bucket_name || config.bucket) {
       return config.bucket_name || config.bucket;
     }
-    
+
     // 如果没有找到地址，返回空字符串（不显示 "-"）
     return "";
   };
@@ -387,9 +386,9 @@ export const DataSourcesPage = () => {
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
-        
+
         const url = getDataSourceUrl(dataSource);
-        
+
         return (
           <div className={rootClass.elem("name-cell")}>
             <Typography variant="body1" className={rootClass.elem("name-text")}>
@@ -410,7 +409,7 @@ export const DataSourcesPage = () => {
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
-        
+
         const protocol = getProtocol(dataSource.storage_type);
         const category = getCategoryDisplay(dataSource.category);
         return (
@@ -429,13 +428,9 @@ export const DataSourcesPage = () => {
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
-        
+
         const count = dataSource.data_count || 0;
-        return (
-          <div className={rootClass.elem("data-count-cell")}>
-            {count}
-          </div>
-        );
+        return <div className={rootClass.elem("data-count-cell")}>{count}</div>;
       },
     },
     {
@@ -447,20 +442,23 @@ export const DataSourcesPage = () => {
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
-        
+
         // 使用后端返回的中文状态显示
-        const statusText = dataSource.connection_status_display || getConnectionStatusText(dataSource.connection_status || "not_tested");
+        const statusText =
+          dataSource.connection_status_display || getConnectionStatusText(dataSource.connection_status || "not_tested");
         const status = dataSource.connection_status || "not_tested";
         const isConnected = status === "success";
         const isDisconnected = status === "failed";
-        
+
         return (
           <div className={rootClass.elem("connection-status")}>
-            <span className={rootClass.elem("connection-status-badge").mod({ 
-              connected: isConnected, 
-              disconnected: isDisconnected,
-              not_tested: !isConnected && !isDisconnected
-            })}>
+            <span
+              className={rootClass.elem("connection-status-badge").mod({
+                connected: isConnected,
+                disconnected: isDisconnected,
+                not_tested: !isConnected && !isDisconnected,
+              })}
+            >
               {statusText}
             </span>
           </div>
@@ -476,13 +474,9 @@ export const DataSourcesPage = () => {
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
-        
+
         const group = dataSource.group_display || dataSource.group || "-";
-        return (
-          <div className={rootClass.elem("group-badge")}>
-            {group}
-          </div>
-        );
+        return <div className={rootClass.elem("group-badge")}>{group}</div>;
       },
     },
     {
@@ -494,7 +488,7 @@ export const DataSourcesPage = () => {
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
-        
+
         const isEnabled = dataSource.is_enabled;
         return (
           <div className={rootClass.elem("status-cell")}>
@@ -511,14 +505,14 @@ export const DataSourcesPage = () => {
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
-        
+
         // 判断是否显示启用/停用按钮
         // 只根据是否已启用的状态来判断，不再检查连接状态
         const isEnabled = dataSource.is_enabled;
-        
+
         // 确保 isEnabled 是布尔值
         const isEnabledBool = Boolean(isEnabled);
-        
+
         // 调试信息
         console.log("[DataSources] Action cell - dataSource:", {
           id: dataSource.id,
@@ -527,7 +521,7 @@ export const DataSourcesPage = () => {
           isEnabledBool: isEnabledBool,
         });
         console.log("[DataSources] Will render button:", !isEnabledBool ? "启用" : "停用");
-        
+
         return (
           <div className={rootClass.elem("actions-cell")}>
             <span
@@ -631,11 +625,11 @@ export const DataSourcesPage = () => {
   const getSearchConditionsText = () => {
     const conditions = [];
     if (statusFilter !== "all") {
-      const statusLabel = statusFilterOptions.find(opt => opt.value === statusFilter)?.label;
+      const statusLabel = statusFilterOptions.find((opt) => opt.value === statusFilter)?.label;
       conditions.push(`状态: ${statusLabel}`);
     }
     if (groupFilter !== "all") {
-      const groupLabel = groupFilterOptions.find(opt => opt.value === groupFilter)?.label;
+      const groupLabel = groupFilterOptions.find((opt) => opt.value === groupFilter)?.label;
       conditions.push(`分组: ${groupLabel}`);
     }
     if (searchValue.trim()) {
@@ -665,35 +659,30 @@ export const DataSourcesPage = () => {
   }
 
   return (
-    <div className={rootClass.toClassName()} style={{ display: 'block', width: '100%', visibility: 'visible', opacity: 1 }}>
+    <div
+      className={rootClass.toClassName()}
+      style={{ display: "block", width: "100%", visibility: "visible", opacity: 1 }}
+    >
       {/* 搜索操作栏 - 始终显示 */}
-      <div 
+      <div
         className={rootClass.elem("search-bar")}
-        style={{ 
-          display: 'flex', 
-          visibility: 'visible', 
+        style={{
+          display: "flex",
+          visibility: "visible",
           opacity: 1,
-          position: 'relative',
-          zIndex: 1
+          position: "relative",
+          zIndex: 1,
         }}
       >
         <div className={rootClass.elem("search-left")}>
           <div className={rootClass.elem("filter-select")}>
-            <Select
-              value={statusFilter}
-              onChange={handleStatusFilterChange}
-              options={statusFilterOptions}
-            />
+            <Select value={statusFilter} onChange={handleStatusFilterChange} options={statusFilterOptions} />
           </div>
-          
+
           <div className={rootClass.elem("filter-select")}>
-            <Select
-              value={groupFilter}
-              onChange={handleGroupFilterChange}
-              options={groupFilterOptions}
-            />
+            <Select value={groupFilter} onChange={handleGroupFilterChange} options={groupFilterOptions} />
           </div>
-          
+
           <div className={rootClass.elem("search-input-wrapper")}>
             <Input
               placeholder="搜索数据源名称"
@@ -706,16 +695,11 @@ export const DataSourcesPage = () => {
               }}
             />
           </div>
-          
-          <Button 
-            onClick={handleSearch} 
-            variant="primary"
-            look="outlined"
-            size="small"
-          >
+
+          <Button onClick={handleSearch} variant="primary" look="outlined" size="small">
             搜索
           </Button>
-          
+
           {hasSearchConditions && (
             <Button
               variant="ghost"
@@ -727,7 +711,7 @@ export const DataSourcesPage = () => {
             </Button>
           )}
         </div>
-        
+
         <div className={rootClass.elem("search-right")}>
           <Button
             variant="outlined"
@@ -751,11 +735,7 @@ export const DataSourcesPage = () => {
           >
             同步至分组
           </Button> */}
-          <Button
-            variant="primary"
-            size="small"
-            onClick={handleCreateDataSource}
-          >
+          <Button variant="primary" size="small" onClick={handleCreateDataSource}>
             添加数据源
           </Button>
           {/* 隐藏"批量添加"按钮 */}
@@ -778,20 +758,14 @@ export const DataSourcesPage = () => {
       {/* 搜索条件展示行 */}
       {hasSearchConditions && (
         <div className={rootClass.elem("search-conditions")}>
-          <Typography variant="body2">
-            {getSearchConditionsText()}
-          </Typography>
+          <Typography variant="body2">{getSearchConditionsText()}</Typography>
         </div>
       )}
 
       {/* 数据源列表 */}
       <div className={rootClass.elem("content")}>
-        {networkState === "loading" && (
-          <div className={rootClass.elem("loading")}>加载中...</div>
-        )}
-        {networkState === "error" && (
-          <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>
-        )}
+        {networkState === "loading" && <div className={rootClass.elem("loading")}>加载中...</div>}
+        {networkState === "error" && <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>}
         {(networkState === "loaded" || networkState === null) && (
           <DataTable
             data={dataSources}
@@ -800,10 +774,10 @@ export const DataSourcesPage = () => {
             rowSelection={selectedRows}
             onRowSelectionChange={handleRowSelectionChange}
             isLoading={networkState === "loading"}
-                emptyState={{
-                  title: "暂无数据源",
-                  description: "系统中还没有数据源，点击\"添加数据源\"按钮创建",
-                }}
+            emptyState={{
+              title: "暂无数据源",
+              description: '系统中还没有数据源，点击"添加数据源"按钮创建',
+            }}
           />
         )}
       </div>

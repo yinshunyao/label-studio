@@ -98,6 +98,55 @@
     font-size: 18px;
   }
 
+  // 新的面包屑格式样式
+  &__link {
+    background-color: transparent;
+    color: var(--color-primary-content);
+    text-decoration: none;
+    padding: 0;
+    border: none;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 22px;
+    display: inline-block;
+
+    &:hover {
+      color: var(--color-primary-content-hover);
+    }
+
+    // 当链接不可点击时（最后一项且没有路径）
+    &:not(a) {
+      color: var(--color-primary-content);
+      cursor: default;
+    }
+  }
+
+  &__separator {
+    background-color: transparent;
+    color: var(--color-neutral-content-subtler);
+    margin: 0 4px;
+    font-size: 16px;
+    line-height: 22px;
+    user-select: none;
+    display: inline-block;
+  }
+
+  &__nonClickable {
+    background-color: transparent;
+    color: var(--color-neutral-content-subtler);
+    font-size: 16px;
+    line-height: 22px;
+    cursor: default;
+    display: inline-block;
+  }
+
+  // 分隔符项的样式
+  &__item_separator {
+    margin: 0;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
   &__settings {
     width: 20px;
     height: 20px;

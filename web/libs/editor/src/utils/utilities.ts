@@ -77,17 +77,17 @@ export function isValidObjectURL(str: string, relative = false) {
  */
 export function resolveLocalStorageURL(url: string): string {
   if (!url || typeof url !== "string") return url;
-  
+
   // If it's already a full URL (http://, https://, or //), return as is
   if (/^https?:\/\//.test(url) || url.startsWith("//")) {
     return url;
   }
-  
+
   // If it starts with /, it's an absolute path, return as is
   if (url.startsWith("/")) {
     return url;
   }
-  
+
   // If it matches the pattern /projects/\d+/..., it's a project path, convert it
   const projectPathMatch = url.match(/^\/?projects\/\d+\/(.+)$/);
   if (projectPathMatch) {
@@ -95,7 +95,7 @@ export function resolveLocalStorageURL(url: string): string {
     const hostname = (window as any).APP_SETTINGS?.hostname || window.location.origin;
     return `${hostname}/api/data-sources/local-storage/preview?path=${encodeURIComponent(relativePath)}`;
   }
-  
+
   // Otherwise, treat it as a relative path and convert to API URL
   const hostname = (window as any).APP_SETTINGS?.hostname || window.location.origin;
   return `${hostname}/api/data-sources/local-storage/preview?path=${encodeURIComponent(url)}`;

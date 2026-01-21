@@ -65,31 +65,11 @@ def build_task_data_from_file(project: Project, file_info: Dict[str, Any], data_
     relative_path = file_info.get('relative_path', '')
     file_url = get_file_url_from_data_source(data_source, relative_path)
     
-    # 根据项目的label_config，确定data字段的结构
-    # 这里需要根据项目的data_types来确定字段名
-    # 例如：如果data_types包含'image'，则使用'image'字段
-    data_types = project.data_types or {}
-    
-    task_data = {}
-    
-    # 根据数据类型构建data字段
-    if 'image' in data_types:
-        task_data['image'] = file_url
-    elif 'audio' in data_types:
-        task_data['audio'] = file_url
-    elif 'video' in data_types:
-        task_data['video'] = file_url
-    elif 'text' in data_types:
-        # 文本类型可能需要读取文件内容
-        task_data['text'] = file_url
-    else:
-        # 默认使用第一个数据类型
-        if data_types:
-            first_type = list(data_types.keys())[0]
-            task_data[first_type] = file_url
-        else:
-            # 如果没有配置数据类型，使用默认字段
-            task_data['data'] = file_url
+    # 统一使用 data_file 字段存储数据文件地址
+    # 格式：{"data_file": "local-storage://time/ts_data_1.json"}
+    task_data = {
+        'data_file': file_url
+    }
     
     return task_data
 
@@ -182,6 +162,36 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
         # 设置当前用户上下文
         CurrentContext.set_user(user)
         
+        # 检查项目状态，确保只有在 STARTING 状态时才创建子任务
+        # 这样可以防止在启动失败后仍然创建子任务
+        # 注意：当 FSM 禁用时，StateManager.get_current_state_value 会返回 None
+        # 所以我们需要直接查询 ProjectState 模型来获取状态
+        is_fsm_enabled = StateManager._is_fsm_enabled(user=user)
+        if is_fsm_enabled:
+            current_state = StateManager.get_current_state_value(project)
+        else:
+            # FSM 禁用时，直接查询 ProjectState 模型
+            current_state_record = ProjectState.objects.filter(
+                project_id=project_id
+            ).order_by('-id').first()
+            current_state = current_state_record.state if current_state_record else None
+        
+        if current_state != ProjectStateChoices.STARTING and current_state != 'STARTING':
+            logger.warning(
+                f"Project {project_id} is not in STARTING state (current: {current_state}, "
+                f"is_fsm_enabled={is_fsm_enabled}), "
+                f"skipping task creation to prevent duplicate tasks. "
+                f"This may happen if the start operation failed and rolled back."
+            )
+            # 如果状态不是 STARTING，不创建子任务，直接返回
+            # 这样可以避免在启动失败后仍然创建子任务
+            return
+        
+        logger.info(
+            f"Starting file sync for project {project_id} in STARTING state, "
+            f"user_id={user_id}"
+        )
+        
         # 获取任务配置
         config = project.task_config or project.task_config_draft or {}
         dataset_id = config.get('dataset_id') or config.get('data_source_id')
@@ -216,6 +226,20 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
             logger.warning(f"Dataset {dataset_id} has no data_source")
             _transition_to_annotating(project, user)
             return
+        
+        # 检查项目是否已经有任务
+        # 如果项目状态是 STARTING，说明是启动操作，应该清理旧任务（如果有）
+        # 这样可以避免在启动失败后重复创建任务
+        # 注意：由于前面已经检查了状态必须是 STARTING，所以这里可以直接清理旧任务
+        existing_tasks_count = Task.objects.filter(project=project).count()
+        if existing_tasks_count > 0:
+            logger.warning(
+                f"Project {project_id} already has {existing_tasks_count} tasks in STARTING state. "
+                f"Deleting existing tasks before creating new ones to prevent duplicates."
+            )
+            # 删除现有任务，避免重复创建
+            deleted_count = Task.objects.filter(project=project).delete()[0]
+            logger.info(f"Deleted {deleted_count} existing tasks for project {project_id}")
         
         # 批量创建Task对象
         tasks_to_create = []
@@ -303,6 +327,12 @@ def _transition_to_annotating(project: Project, user: User):
                 reason='异步文件迁移完成，任务启动',
                 force_state_record=True
             )
+        
+        # 同步更新 project_status 字段
+        from projects.choices import ProjectStatusChoices
+        project.project_status = ProjectStatusChoices.ANNOTATING
+        project.save(update_fields=['project_status'])
+        logger.info(f"Project {project.id} project_status updated to ANNOTATING")
         
         # 清除缓存
         from fsm.state_manager import get_fsm_cache

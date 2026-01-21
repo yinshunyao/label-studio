@@ -82,12 +82,57 @@ export const Tab = types
 
     // get fields formatted as columns structure for react-table
     get fieldsAsColumns() {
-      return self.columns.reduce((res, column) => {
+      // 必须展示的字段按照顺序：ID、状态、完成时间、文件名称、标注人、质检人、标注次数
+      const requiredFields = [
+        { alias: 'id', title: 'ID' },
+        { alias: 'task_status', title: '状态' },
+        { alias: 'completed_at', title: '完成时间' },
+        { alias: 'storage_filename', title: '文件名称' },
+        { alias: 'annotators', title: '标注人' },
+        { alias: 'quality_inspector', title: '质检人' },
+        { alias: 'total_annotations', title: '标注次数' },
+      ];
+      
+      // 获取所有字段
+      const allFields = self.columns.reduce((res, column) => {
         if (!column.parent) {
           res.push(...column.asField);
         }
         return res;
       }, []);
+      
+      // 创建字段映射表，方便查找
+      const fieldMap = new Map();
+      allFields.forEach((field) => {
+        const alias = field.alias || field.original?.alias;
+        if (alias) {
+          fieldMap.set(alias, field);
+        }
+      });
+      
+      // 按照指定顺序提取字段
+      const result = [];
+      for (const requiredField of requiredFields) {
+        const field = fieldMap.get(requiredField.alias);
+        if (field) {
+          // 优先使用后端返回的标题（original.title），因为后端已经定义了正确的中文标题
+          // 如果没有，则使用字段对象自身的title，最后才使用默认标题
+          let finalTitle = field.original?.title || field.title || requiredField.title;
+          
+          // 特殊处理：将"标注个数"改为"标注次数"以符合需求
+          if (requiredField.alias === 'total_annotations' && finalTitle === '标注个数') {
+            finalTitle = '标注次数';
+          }
+          
+          result.push({
+            ...field,
+            title: finalTitle,
+            original: field.original,
+          });
+        }
+      }
+      
+      return result;
     },
 
     get hiddenColumnsList() {

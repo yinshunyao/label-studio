@@ -15,7 +15,7 @@ const LSLogo = ({ className, alt = "logo", ...props }) => {
         width: "auto",
         maxWidth: "200px",
         objectFit: "contain",
-        display: "block"
+        display: "block",
       }}
       {...props}
     />

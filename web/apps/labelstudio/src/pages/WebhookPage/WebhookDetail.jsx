@@ -60,7 +60,7 @@ const WebhookForm = ({
         <div className="grid grid-cols-[1fr_135px] gap-tight">
           <Input name="url" className="self-stretch w-auto" placeholder="URL" />
           <div className="grid grid-flow-col auto-cols-max items-center justify-end gap-tight self-center">
-            <span className="text-neutral-content">Is Active</span>
+            <span className="text-neutral-content">是否激活</span>
             <Toggle
               skip
               checked={isActive}
@@ -83,7 +83,7 @@ const WebhookForm = ({
                 onClick={onAddHeaderClick}
                 className="!p-0 [&_span]:!text-[var(--grape_500)]"
                 leading={<IconPlus />}
-                tooltip="Add Header"
+                tooltip="添加 Header"
               />
             </div>
             {headers.map((header, index) => {
@@ -109,7 +109,7 @@ const WebhookForm = ({
                       type="button"
                       icon={<IconCross />}
                       onClick={() => onHeaderRemove(index)}
-                      tooltip="Remove Header"
+                      tooltip="删除 Header"
                     />
                   </div>
                 </div>
@@ -130,14 +130,14 @@ const WebhookForm = ({
               onChange={(e) => {
                 setSendPayload(e.target.checked);
               }}
-              label="Send payload"
+              label="发送 payload"
             />
           </div>
           <div className="my-2">
             <Toggle
               skip
               checked={sendForAllActions}
-              label="Send for all actions"
+              label="发送所有操作"
               onChange={(e) => {
                 setSendForAllActions(e.target.checked);
               }}
@@ -146,7 +146,7 @@ const WebhookForm = ({
           <div>
             {!sendForAllActions ? (
               <div>
-                <h4 className="text-neutral-content">Send Payload for</h4>
+                <h4 className="text-neutral-content">发送 Payload 到</h4>
                 <div>
                   {Object.entries(webhooksInfo).map(([key, value]) => {
                     return (
@@ -176,7 +176,7 @@ const WebhookForm = ({
             type="button"
             variant="negative"
             look="outlined"
-            aria-label="Delete webhook"
+            aria-label="删除 webhook"
             onClick={() =>
               WebhookDeleteModal({
                 onDelete: async () => {
@@ -189,7 +189,7 @@ const WebhookForm = ({
               })
             }
           >
-            Delete Webhook
+            删除 Webhook
           </Button>
         )}
         <div className={rootClass.elem("status")}>
@@ -205,11 +205,8 @@ const WebhookForm = ({
         >
           取消
         </Button>
-        <Button
-          className={rootClass.elem("save-button")}
-          aria-label={webhook === null ? "Add Webhook" : "Save Changes"}
-        >
-          {webhook === null ? "Add Webhook" : "Save Changes"}
+        <Button className={rootClass.elem("save-button")} aria-label={webhook === null ? "添加 Webhook" : "保存更改"}>
+          {webhook === null ? "添加 Webhook" : "保存更改"}
         </Button>
       </div>
     </Form>
@@ -319,10 +316,10 @@ const WebhookDetail = ({ webhook, webhooksInfo, fetchWebhooks, onBack, onSelectA
           onClick={() => onSelectActive(null)}
           className="cursor-pointer text-neutral-content-subtler hover:text-neutral-content-subtle"
         >
-          Webhooks
+          Webhook
         </Typography>
         <Typography variant="headline" size="medium" className="text-neutral-content-subtler">
-          / {webhook === null ? "New Webhook" : "Edit Webhook"}
+          / {webhook === null ? "新建 Webhook" : "编辑 Webhook"}
         </Typography>
       </header>
       <div className="mt-base">

@@ -29,18 +29,37 @@ const densityInjector = inject(({ store }: any) => ({
 
 export const DensityToggle = densityInjector(
   observer(({ size, onChange, storageKey, view, ...rest }: DensityToggleProps) => {
-    const key = storageKey ?? DENSITY_STORAGE_KEY;
+    // 检测是否是质检模式
+    const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const isQualityCheckMode = urlParams?.get("quality_check") === "1";
+    const DENSITY_QC_STORAGE_KEY = "dm:table:density:quality-check";
+
+    // 在质检模式下使用专用的存储key，否则使用传入的storageKey或默认key
+    const key = storageKey ?? (isQualityCheckMode ? DENSITY_QC_STORAGE_KEY : DENSITY_STORAGE_KEY);
     const [density, setDensity] = useState<Density>(() => {
+      // 在质检模式下，优先读取专用key，如果没有则读取通用key
+      if (isQualityCheckMode) {
+        const qcDensity = localStorage.getItem(DENSITY_QC_STORAGE_KEY) as Density;
+        if (qcDensity) return qcDensity;
+        // 如果没有专用key的值，读取通用key，并同步到专用key
+        const generalDensity = (localStorage.getItem(DENSITY_STORAGE_KEY) as Density) ?? DENSITY_COMFORTABLE;
+        localStorage.setItem(DENSITY_QC_STORAGE_KEY, generalDensity);
+        return generalDensity;
+      }
       return (localStorage.getItem(key) as Density) ?? DENSITY_COMFORTABLE;
     });
 
     useEffect(() => {
       localStorage.setItem(key, density);
+      // 在质检模式下，同时更新通用key，确保其他组件能读取到
+      if (isQualityCheckMode) {
+        localStorage.setItem(DENSITY_STORAGE_KEY, density);
+      }
       onChange?.(density);
 
       // Notify other components about density change
       window.dispatchEvent(new CustomEvent("dm:density:changed", { detail: density }));
-    }, [density, onChange, key]);
+    }, [density, onChange, key, isQualityCheckMode]);
 
     // Hide density toggle when in grid view
     if (view?.type === "grid") {
@@ -58,11 +77,7 @@ export const DensityToggle = densityInjector(
       >
         <Tooltip title="自适应">
           <div>
-            <RadioGroup.Button
-              value={DENSITY_COMFORTABLE}
-              aria-label="自适应"
-              data-testid="density-comfortable"
-            >
+            <RadioGroup.Button value={DENSITY_COMFORTABLE} aria-label="自适应" data-testid="density-comfortable">
               <IconRows3 />
             </RadioGroup.Button>
           </div>

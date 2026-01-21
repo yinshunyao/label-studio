@@ -1,9 +1,19 @@
 import { format, isValid } from "date-fns";
 import { dateTimeFormat } from "../CellViews/DateTimeCell";
 import clsx from "clsx";
+import { extractPathFromPreviewURL, extractFilenameFromDataFile } from "../../utils/helpers";
 
 export const valueToString = (value) => {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    // If it's a data_file field value (local-storage:// or API URL), extract and display the filename
+    if (value.startsWith("local-storage://") || value.includes("/api/data-sources/local-storage/preview")) {
+      const filename = extractFilenameFromDataFile(value);
+      if (filename) {
+        return filename;
+      }
+    }
+    return value;
+  }
   /* if undefined or null we'll treat it as empty string */
   if (value === undefined || value === null) return "";
   if (value instanceof Date && isValid(value)) return format(value, dateTimeFormat);

@@ -218,6 +218,11 @@ export const create = (columns) => {
           const id = taskID ?? taskData.id;
           const snapshot = self.mergeSnapshot(id, taskData);
 
+          // Expand JSON file fields from API URLs if needed
+          // Note: We process this asynchronously after task creation to avoid blocking
+          // The actual expansion will happen when TimeSeries component loads the data
+          // This avoids MobX State Tree errors when objects are removed during async operations
+
           task = self.updateItem(id, {
             ...snapshot,
             source: JSON.stringify(taskData),

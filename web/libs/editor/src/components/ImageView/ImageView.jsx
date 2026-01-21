@@ -1074,10 +1074,7 @@ export default observer(
       return (
         <ObjectTag item={item} className={wrapperClasses.join(" ")}>
           {paginationEnabled ? (
-            <div
-              className={styles.pagination}
-              title={isViewingAll ? "Pagination is not supported in View All Annotations" : undefined}
-            >
+            <div className={styles.pagination} title={isViewingAll ? "在查看所有标注模式下不支持分页" : undefined}>
               <Pagination
                 size="small"
                 outline={false}

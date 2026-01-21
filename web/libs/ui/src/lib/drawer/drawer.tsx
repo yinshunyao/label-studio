@@ -145,7 +145,7 @@ export const Drawer = ({
           data-testid="drawer-header"
         >
           <SheetTitle data-slot="drawer-title" data-testid="drawer-title" className={cn(!title && "sr-only")}>
-            {title || "Drawer"}
+            {title || "抽屉"}
           </SheetTitle>
           {description && (
             <SheetDescription data-slot="drawer-description" data-testid="drawer-description">

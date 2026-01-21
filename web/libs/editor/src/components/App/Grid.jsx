@@ -217,10 +217,10 @@ export default class Grid extends Component {
             </div>
           )}
         </div>
-        <Button size="small" look="string" onClick={this.left} className={styles.left} aria-label="Move left">
+        <Button size="small" look="string" onClick={this.left} className={styles.left} aria-label="向左移动">
           <LeftCircleOutlined />
         </Button>
-        <Button size="small" look="string" onClick={this.right} className={styles.right} aria-label="Move right">
+        <Button size="small" look="string" onClick={this.right} className={styles.right} aria-label="向右移动">
           <RightCircleOutlined />
         </Button>
       </div>

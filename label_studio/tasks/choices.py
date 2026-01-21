@@ -13,3 +13,27 @@ class ActionType(models.TextChoices):
     REJECTED = 'rejected', _('Rejected')
     FIXED_AND_ACCEPTED = 'fixed_and_accepted', _('Fixed and accepted')
     DELETED_REVIEW = 'deleted_review', _('Deleted review')
+
+
+class TaskStatusChoices(models.TextChoices):
+    """
+    子任务状态选择
+    子任务状态包括：标注中、整改中、质检中、复检中、审核中、复核中、已完成
+    注意：子任务没有"草稿"状态，因为子任务是在标注任务启动时创建的
+    状态值直接使用中文，避免中英文转换映射的问题
+    
+    注意：Django TextChoices 不允许重复值，所以移除了 IN_PROGRESS 别名
+    如果需要兼容旧的 IN_PROGRESS 值，请在序列化器或业务逻辑中进行映射
+    """
+    # 初始状态：标注中（子任务创建时的默认状态）
+    ANNOTATING = '标注中', _('标注中')
+    
+    # 工作状态
+    CORRECTION = '整改中', _('整改中')
+    QUALITY_CHECKING = '质检中', _('质检中')
+    RECHECK = '复检中', _('复检中')
+    REVIEWING = '审核中', _('审核中')
+    RECHECKING = '复核中', _('复核中')
+    
+    # 终端状态
+    COMPLETED = '已完成', _('已完成')

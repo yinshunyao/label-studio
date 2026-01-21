@@ -26,7 +26,7 @@ export const Actions = ({ store }) => {
           size="small"
           variant="neutral"
           look="string"
-          tooltip="Show instructions"
+          tooltip="显示说明"
           onClick={() => store.toggleDescription()}
         >
           <IconInfoOutline />
@@ -39,7 +39,7 @@ export const Actions = ({ store }) => {
         look="string"
         variant="neutral"
         onClick={() => store.toggleSettings()}
-        tooltip="Settings"
+        tooltip="设置"
         className="!p-0"
       >
         <IconSettings />

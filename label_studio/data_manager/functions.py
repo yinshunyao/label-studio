@@ -278,6 +278,24 @@ def get_all_columns(project, *_):
             'visibility_defaults': {'explore': False, 'labeling': False},
             'project_defined': False,
         },
+        {
+            'id': 'task_status',
+            'title': '状态',
+            'type': 'String',
+            'help': '子任务状态：标注中、整改中、质检中、复检中、审核中、复核中、已完成',
+            'target': 'tasks',
+            'visibility_defaults': {'explore': True, 'labeling': True},
+            'project_defined': False,
+        },
+        {
+            'id': 'quality_inspector',
+            'title': '质检人',
+            'type': 'String',
+            'help': '质检人员',
+            'target': 'tasks',
+            'visibility_defaults': {'explore': True, 'labeling': True},
+            'project_defined': False,
+        },
     ]
 
     result['columns'].append(data_root)

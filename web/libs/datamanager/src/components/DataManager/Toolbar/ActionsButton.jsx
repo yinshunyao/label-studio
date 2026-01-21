@@ -157,7 +157,7 @@ const invokeAction = (action, destructive, store, formRef) => {
     // Generate dynamic content for destructive actions
     let dialogTitle = title;
     let dialogText = text;
-    let okButtonText = "OK";
+    let okButtonText = "确定";
 
     if (destructive && !title) {
       // Extract object type from action ID and title
@@ -189,7 +189,7 @@ const invokeAction = (action, destructive, store, formRef) => {
     }
 
     dialog({
-      title: dialogTitle ? dialogTitle : destructive ? "Destructive action" : "确认操作",
+      title: dialogTitle ? dialogTitle : destructive ? "危险操作" : "确认操作",
       body: <DialogContent text={dialogText} form={form} formRef={formRef} store={store} action={action} />,
       buttonLook: destructive ? "negative" : "primary",
       okText: destructive ? okButtonText : undefined,
@@ -236,7 +236,7 @@ export const ActionsButton = injector(
           <Menu size="compact">
             {isLoading || isFetching ? (
               <Menu.Item data-testid="loading-actions" disabled>
-                Loading actions...
+                加载操作中...
               </Menu.Item>
             ) : (
               actionButtons
@@ -253,7 +253,7 @@ export const ActionsButton = injector(
           look="outlined"
           disabled={!hasSelected}
           trailing={<IconChevronDown />}
-          aria-label="Tasks Actions"
+          aria-label="任务操作"
           {...rest}
         >
           {selectedCount > 0 ? `${selectedCount} ${recordTypeLabel}` : "操作"}

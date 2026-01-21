@@ -81,11 +81,11 @@ export interface EnterpriseUpgradeOverlayProps {
 export const EnterpriseUpgradeOverlay = forwardRef<HTMLDivElement, EnterpriseUpgradeOverlayProps>(
   (
     {
-      title = "Get access to Enterprise Features",
-      description = "This feature is available within the Enterprise plan. Contact our sales team to get access to this and more!",
+      title = "获取企业版功能",
+      description = "此功能仅在企业版计划中可用。联系我们的销售团队以获取此功能及更多功能！",
       learnMoreUrl = "https://docs.humansignal.com",
-      primaryButtonLabel = "Contact Sales",
-      secondaryButtonLabel = "Learn more",
+      primaryButtonLabel = "联系销售",
+      secondaryButtonLabel = "了解更多",
       showLearnMore = true,
       onContactSales,
       onLearnMore,

@@ -68,7 +68,7 @@ import { Tool } from "../components/Toolbar/Tool";
 const ToolView = observer(({ item }) => {
   return (
     <Tool
-      label="Magic Wand"
+      label="魔术棒"
       ariaLabel="magicwand"
       shortcut="tool:magic-wand"
       active={item.selected}
@@ -245,9 +245,9 @@ const _Tool = types
         let msg;
 
         if (self.rotation) {
-          msg = "The Magic Wand is not supported on rotated images";
+          msg = "魔术棒不支持旋转的图像";
         } else {
-          msg = "The Magic Wand is not supported if the crosshair is turned on";
+          msg = "如果开启十字准线，则不支持魔术棒";
         }
 
         alert(msg);

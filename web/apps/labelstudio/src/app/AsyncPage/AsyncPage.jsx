@@ -48,13 +48,7 @@ const loadAsyncPage = async (url) => {
     return html;
   } catch (err) {
     modal({
-      body: () => (
-        <ErrorWrapper
-          possum={false}
-          title={"Connection refused"}
-          message={"Server not responding. Is it still running?"}
-        />
-      ),
+      body: () => <ErrorWrapper possum={false} title={"连接被拒绝"} message={"服务器无响应。它还在运行吗？"} />,
       simple: true,
       allowClose: false,
       style: { width: 680 },

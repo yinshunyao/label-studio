@@ -216,7 +216,7 @@ const Model = types
     },
 
     get currentSrc() {
-      return self.currentImageEntity.src;
+      return self.currentImageEntity?.src;
     },
 
     get usedValue() {
@@ -370,6 +370,16 @@ const Model = types
     createSerializedResult(region, value) {
       const index = region.item_index ?? 0;
       const currentImageEntity = self.findImageEntity(index);
+
+      if (!currentImageEntity) {
+        // Fallback to default values if image entity not found
+        return {
+          original_width: 1,
+          original_height: 1,
+          image_rotation: 0,
+          ...(self.multiImage && isDefined(index) ? { item_index: index } : {}),
+        };
+      }
 
       const imageDimension = {
         original_width: currentImageEntity.naturalWidth,
@@ -797,6 +807,14 @@ const Model = types
 
     setCurrentImage(index = 0) {
       index = index ?? 0;
+
+      // Validate and clamp index to valid bounds
+      if (self.imageEntities.length > 0) {
+        index = clamp(index, 0, self.maxItemIndex);
+      } else {
+        index = 0;
+      }
+
       if (index === self.currentImage) return;
 
       self.currentImage = index;
@@ -805,11 +823,15 @@ const Model = types
     },
 
     preloadImages() {
+      if (!self.currentImageEntity) return;
+
       self.currentImageEntity.setImageLoaded(false);
       self.currentImageEntity.preload();
 
       if (self.multiImage) {
         const [currentIndex, length] = [self.currentImage, self.imageEntities.length];
+        if (length === 0 || currentIndex < 0 || currentIndex >= length) return;
+
         const prevSliceIndex = clamp(currentIndex - IMAGE_PRELOAD_COUNT, 0, currentIndex);
         const nextSliceIndex = clamp(currentIndex + 1 + IMAGE_PRELOAD_COUNT, currentIndex, length - 1);
 
@@ -1300,12 +1322,12 @@ const CoordsCalculations = types
     },
 
     internalToImageX(n) {
-      const { naturalWidth } = self.currentImageEntity;
+      const { naturalWidth } = self.currentImageEntity ?? { naturalWidth: 1 };
       return (n / RELATIVE_STAGE_WIDTH) * naturalWidth;
     },
 
     internalToImageY(n) {
-      const { naturalHeight } = self.currentImageEntity;
+      const { naturalHeight } = self.currentImageEntity ?? { naturalHeight: 1 };
       return (n / RELATIVE_STAGE_HEIGHT) * naturalHeight;
     },
 

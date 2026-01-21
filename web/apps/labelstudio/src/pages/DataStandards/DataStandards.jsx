@@ -4,7 +4,6 @@ import { ApiContext } from "../../providers/ApiProvider";
 import { useAbortController, useUpdatePageTitle } from "@humansignal/core";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { cn } from "../../utils/bem";
-import { Input } from "../../components/Form";
 import { DataStandardConfigModal } from "./DataStandardConfigModal";
 import "./DataStandards.scss";
 
@@ -58,12 +57,12 @@ export const DataStandardsPage = () => {
 
     try {
       const params = {};
-      
+
       // 添加状态筛选参数
       if (statusFilter !== "all") {
         params.status = statusFilter;
       }
-      
+
       // 添加分类筛选参数
       if (categoryFilter !== "all") {
         params.category = categoryFilter;
@@ -88,7 +87,7 @@ export const DataStandardsPage = () => {
       });
 
       // 安全处理响应数据
-      if (data && typeof data === 'object') {
+      if (data && typeof data === "object") {
         setDataStandards(data.results || (Array.isArray(data) ? data : []));
       } else {
         setDataStandards([]);
@@ -288,7 +287,7 @@ export const DataStandardsPage = () => {
   const formatDate = (dateString) => {
     if (!dateString) return "";
     const date = new Date(dateString);
-    return date.toLocaleDateString('zh-CN');
+    return date.toLocaleDateString("zh-CN");
   };
 
   // 表格列定义
@@ -299,16 +298,14 @@ export const DataStandardsPage = () => {
       cell: ({ row }) => {
         const standard = row.original;
         if (!standard) return null;
-        
+
         return (
           <div className={rootClass.elem("name-cell")}>
             <Typography variant="body1" className={rootClass.elem("name-text")}>
               {standard.name || "-"}
             </Typography>
             {standard.updateTime && (
-              <div className={rootClass.elem("update-time")}>
-                更新时间：{formatDate(standard.updateTime)}
-              </div>
+              <div className={rootClass.elem("update-time")}>更新时间：{formatDate(standard.updateTime)}</div>
             )}
           </div>
         );
@@ -320,11 +317,7 @@ export const DataStandardsPage = () => {
       cell: ({ row }) => {
         const standard = row.original;
         if (!standard) return null;
-        return (
-          <div className={rootClass.elem("category-badge")}>
-            {getCategoryText(standard.category)}
-          </div>
-        );
+        return <div className={rootClass.elem("category-badge")}>{getCategoryText(standard.category)}</div>;
       },
     },
     {
@@ -340,11 +333,7 @@ export const DataStandardsPage = () => {
       header: "关联数据集数",
       cell: ({ row }) => {
         const standard = row.original;
-        return (
-          <Typography variant="body1">
-            {standard.datasetCount || 0}
-          </Typography>
-        );
+        return <Typography variant="body1">{standard.datasetCount || 0}</Typography>;
       },
     },
     {
@@ -353,15 +342,11 @@ export const DataStandardsPage = () => {
       cell: ({ row }) => {
         const standard = row.original;
         if (!standard) return null;
-        
+
         const status = standard.status || "draft";
         const statusText = getStatusText(status);
-        
-        return (
-          <div className={rootClass.elem("status-badge")}>
-            {statusText}
-          </div>
-        );
+
+        return <div className={rootClass.elem("status-badge")}>{statusText}</div>;
       },
     },
     {
@@ -370,7 +355,7 @@ export const DataStandardsPage = () => {
       cell: ({ row }) => {
         const standard = row.original;
         if (!standard) return null;
-        
+
         return (
           <div className={rootClass.elem("actions-cell")}>
             <span
@@ -425,11 +410,11 @@ export const DataStandardsPage = () => {
   const getSearchConditionsText = () => {
     const conditions = [];
     if (statusFilter !== "all") {
-      const statusLabel = statusFilterOptions.find(opt => opt.value === statusFilter)?.label;
+      const statusLabel = statusFilterOptions.find((opt) => opt.value === statusFilter)?.label;
       conditions.push(`状态：${statusLabel}`);
     }
     if (categoryFilter !== "all") {
-      const categoryLabel = categoryFilterOptions.find(opt => opt.value === categoryFilter)?.label;
+      const categoryLabel = categoryFilterOptions.find((opt) => opt.value === categoryFilter)?.label;
       conditions.push(`分类：${categoryLabel}`);
     }
     return conditions.join("，");
@@ -450,61 +435,48 @@ export const DataStandardsPage = () => {
   }
 
   return (
-    <div className={rootClass.toClassName()} style={{ display: 'block', width: '100%', visibility: 'visible', opacity: 1 }}>
+    <div
+      className={rootClass.toClassName()}
+      style={{ display: "block", width: "100%", visibility: "visible", opacity: 1 }}
+    >
       {/* 搜索操作栏 */}
-      <div 
+      <div
         className={rootClass.elem("search-bar")}
-        style={{ 
-          display: 'flex', 
-          visibility: 'visible', 
+        style={{
+          display: "flex",
+          visibility: "visible",
           opacity: 1,
-          position: 'relative',
-          zIndex: 1
+          position: "relative",
+          zIndex: 1,
         }}
       >
         <div className={rootClass.elem("search-left")}>
           <div className={rootClass.elem("filter-select")}>
-            <Select
-              value={statusFilter}
-              onChange={handleStatusFilterChange}
-              options={statusFilterOptions}
-            />
+            <Select value={statusFilter} onChange={handleStatusFilterChange} options={statusFilterOptions} />
           </div>
-          
+
           <div className={rootClass.elem("filter-select")}>
-            <Select
-              value={categoryFilter}
-              onChange={handleCategoryFilterChange}
-              options={categoryFilterOptions}
-            />
+            <Select value={categoryFilter} onChange={handleCategoryFilterChange} options={categoryFilterOptions} />
           </div>
-          
+
           {hasSearchConditions && (
             <Button
               variant="ghost"
               size="small"
               onClick={handleClearConditions}
               className={rootClass.elem("clear-btn")}
-              style={{ background: 'white', color: '#409eff', borderColor: '#409eff' }}
+              style={{ background: "white", color: "#409eff", borderColor: "#409eff" }}
             >
               × 清除条件
             </Button>
           )}
         </div>
-        
+
         <div className={rootClass.elem("search-right")}>
-          <Button
-            variant="ghost"
-            size="small"
-            onClick={() => alert("导入/导出功能暂未实现")}
-          >
+          <Button variant="ghost" size="small" onClick={() => alert("导入/导出功能暂未实现")}>
             导入/导出
           </Button>
-          <Button
-            variant="ghost"
-            size="small"
-            onClick={handleCreateStandard}
-          >
+          <Button variant="ghost" size="small" onClick={handleCreateStandard}>
             新增标准
           </Button>
         </div>
@@ -513,20 +485,14 @@ export const DataStandardsPage = () => {
       {/* 搜索条件展示行 */}
       {hasSearchConditions && (
         <div className={rootClass.elem("search-conditions")}>
-          <Typography variant="body2">
-            {getSearchConditionsText()}
-          </Typography>
+          <Typography variant="body2">{getSearchConditionsText()}</Typography>
         </div>
       )}
 
       {/* 数据标准列表 */}
       <div className={rootClass.elem("content")}>
-        {networkState === "loading" && (
-          <div className={rootClass.elem("loading")}>加载中...</div>
-        )}
-        {networkState === "error" && (
-          <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>
-        )}
+        {networkState === "loading" && <div className={rootClass.elem("loading")}>加载中...</div>}
+        {networkState === "error" && <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>}
         {(networkState === "loaded" || networkState === null) && (
           <DataTable
             data={dataStandards}
@@ -537,7 +503,7 @@ export const DataStandardsPage = () => {
             isLoading={networkState === "loading"}
             emptyState={{
               title: "暂无数据标准",
-              description: "系统中还没有数据标准，点击\"新增标准\"按钮创建",
+              description: '系统中还没有数据标准，点击"新增标准"按钮创建',
             }}
           />
         )}
@@ -549,4 +515,3 @@ export const DataStandardsPage = () => {
 DataStandardsPage.path = "/data-standards";
 DataStandardsPage.exact = true;
 DataStandardsPage.title = "数据标准管理";
-

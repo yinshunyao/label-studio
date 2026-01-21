@@ -910,3 +910,288 @@ class ProjectAnnotatorsAPI(generics.RetrieveAPIView):
         users = User.objects.filter(id__in=annotator_ids).prefetch_related('om_through').order_by('id')
         data = UserSimpleSerializer(users, many=True, context={'request': request}).data
         return Response(data)
+
+
+@extend_schema(
+    tags=['Projects'],
+    summary='获取质检报告详情',
+    description='获取项目的质检报告详情，包括合规性检查、质检报告详情和任务统计',
+    responses={
+        200: OpenApiResponse(
+            description='质检报告详情',
+            response={
+                'type': 'object',
+                'properties': {
+                    'project': {'type': 'object'},
+                    'compliance': {'type': 'object'},
+                    'report_details': {'type': 'object'},
+                    'task_statistics': {'type': 'object'},
+                },
+            },
+        )
+    },
+)
+class ProjectQualityReportAPI(generics.RetrieveAPIView):
+    """质检报告详情API"""
+    permission_required = all_permissions.projects_view
+    queryset = Project.objects.all()
+
+    def get(self, request, *args, **kwargs):
+        from tasks.choices import TaskStatusChoices
+        from projects.choices import ProjectStatusChoices
+
+        project = self.get_object()
+        
+        # 获取任务统计
+        # 抽检样本数 = 审核中（接受）+ 整改中（驳回）
+        accepted_count = Task.objects.filter(
+            project=project,
+            task_status=TaskStatusChoices.REVIEWING
+        ).count()
+        rejected_count = Task.objects.filter(
+            project=project,
+            task_status=TaskStatusChoices.CORRECTION
+        ).count()
+        total_samples = accepted_count + rejected_count
+
+        # 从task_config中获取质检报告数据
+        task_config = project.task_config or {}
+        quality_report = task_config.get('quality_report', {})
+
+        # 合规性检查结果
+        compliance = quality_report.get('compliance', {
+            'sampling_rate': {'checked': False, 'actual': None, 'requirement': '≥10%'},
+            'scoring_basis': {'checked': False, 'actual': '符合', 'requirement': '符合GB/T 42755-2023'},
+            'participant_role': {'checked': False, 'actual': '符合', 'requirement': '普通质检员'},
+        })
+
+        # 质检报告详情
+        report_details = quality_report.get('report_details', {
+            'normative_score': None,
+            'accuracy_score': None,
+            'conclusion': '',
+        })
+
+        # 项目基本信息
+        project_data = {
+            'id': project.id,
+            'title': project.title,
+            'project_status': project.project_status,
+            'task_number_code': project.task_number_code,
+            'planned_end_time': project.planned_end_time.isoformat() if project.planned_end_time else None,
+        }
+
+        # 从task_config获取数据集信息
+        dataset_info = task_config.get('dataset', {})
+        # 获取任务总数：如果project有task_number注解则使用，否则直接计算
+        total_tasks = getattr(project, 'task_number', None)
+        if total_tasks is None:
+            total_tasks = Task.objects.filter(project=project).count()
+        project_data.update({
+            'dataset_name': dataset_info.get('name', ''),
+            'dataset_type': dataset_info.get('type', ''),
+            'total_samples': total_tasks or 0,
+        })
+
+        data = {
+            'project': project_data,
+            'compliance': compliance,
+            'report_details': report_details,
+            'task_statistics': {
+                'total_samples': total_samples,
+                'accepted_count': accepted_count,
+                'rejected_count': rejected_count,
+            },
+            'quality_checker_note': quality_report.get('quality_checker_note', ''),
+            'reviewer_note': quality_report.get('reviewer_note', ''),
+        }
+
+        return Response(data)
+
+
+@extend_schema(
+    tags=['Projects'],
+    summary='更新合规性检查结果',
+    description='质检员更新合规性检查结果',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'sampling_rate': {'type': 'object'},
+                'scoring_basis': {'type': 'object'},
+                'participant_role': {'type': 'object'},
+            },
+        },
+    },
+)
+class ProjectQualityReportComplianceAPI(generics.UpdateAPIView):
+    """更新合规性检查结果API"""
+    permission_required = all_permissions.projects_change
+    queryset = Project.objects.all()
+    http_method_names = ['patch']
+
+    def patch(self, request, *args, **kwargs):
+        project = self.get_object()
+        task_config = project.task_config or {}
+        
+        if 'quality_report' not in task_config:
+            task_config['quality_report'] = {}
+
+        compliance = task_config['quality_report'].get('compliance', {})
+        compliance.update(request.data)
+        task_config['quality_report']['compliance'] = compliance
+
+        project.task_config = task_config
+        project.save(update_fields=['task_config'])
+
+        return Response({'message': '更新成功', 'compliance': compliance})
+
+
+@extend_schema(
+    tags=['Projects'],
+    summary='更新质检报告详情',
+    description='质检员更新质检报告详情（规范性和准确性评分、质检结论）',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'normative_score': {'type': 'number'},
+                'accuracy_score': {'type': 'number'},
+                'conclusion': {'type': 'string'},
+            },
+        },
+    },
+)
+class ProjectQualityReportDetailsAPI(generics.UpdateAPIView):
+    """更新质检报告详情API"""
+    permission_required = all_permissions.projects_change
+    queryset = Project.objects.all()
+    http_method_names = ['patch']
+
+    def patch(self, request, *args, **kwargs):
+        project = self.get_object()
+        task_config = project.task_config or {}
+        
+        if 'quality_report' not in task_config:
+            task_config['quality_report'] = {}
+
+        report_details = task_config['quality_report'].get('report_details', {})
+        report_details.update(request.data)
+        task_config['quality_report']['report_details'] = report_details
+
+        project.task_config = task_config
+        project.save(update_fields=['task_config'])
+
+        return Response({'message': '更新成功', 'report_details': report_details})
+
+
+@extend_schema(
+    tags=['Projects'],
+    summary='提交审核',
+    description='质检员提交质检报告，将项目状态切换为审核中',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'quality_checker_note': {'type': 'string'},
+            },
+        },
+    },
+)
+class ProjectQualityReportSubmitAPI(generics.GenericAPIView):
+    """提交审核API"""
+    permission_required = all_permissions.projects_change
+    queryset = Project.objects.all()
+
+    def post(self, request, *args, **kwargs):
+        from projects.choices import ProjectStatusChoices
+        from django.db import transaction
+
+        project = self.get_object()
+
+        # 检查项目状态是否允许提交审核
+        if project.project_status not in [ProjectStatusChoices.QUALITY_CHECKING, ProjectStatusChoices.RECHECK]:
+            return Response(
+                {'error': f'项目状态为{project.project_status}，不能提交审核'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        quality_checker_note = request.data.get('quality_checker_note', '')
+
+        with transaction.atomic():
+            # 更新质检报告备注
+            task_config = project.task_config or {}
+            if 'quality_report' not in task_config:
+                task_config['quality_report'] = {}
+            task_config['quality_report']['quality_checker_note'] = quality_checker_note
+            project.task_config = task_config
+
+            # 更新项目状态为审核中
+            project.project_status = ProjectStatusChoices.REVIEWING
+            project.save(update_fields=['task_config', 'project_status'])
+
+        return Response({'message': '提交审核成功', 'project_status': project.project_status})
+
+
+@extend_schema(
+    tags=['Projects'],
+    summary='审核操作',
+    description='审核员审核质检报告，可以通过或打回',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'action': {'type': 'string', 'enum': ['approve', 'reject']},
+                'reviewer_note': {'type': 'string'},
+            },
+        },
+    },
+)
+class ProjectQualityReportReviewAPI(generics.GenericAPIView):
+    """审核操作API"""
+    permission_required = all_permissions.projects_change
+    queryset = Project.objects.all()
+
+    def post(self, request, *args, **kwargs):
+        from projects.choices import ProjectStatusChoices
+        from django.db import transaction
+
+        project = self.get_object()
+
+        # 检查项目状态是否允许审核
+        if project.project_status not in [ProjectStatusChoices.REVIEWING, ProjectStatusChoices.RECHECKING]:
+            return Response(
+                {'error': f'项目状态为{project.project_status}，不能进行审核操作'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        action = request.data.get('action')
+        reviewer_note = request.data.get('reviewer_note', '')
+
+        if action not in ['approve', 'reject']:
+            return Response(
+                {'error': 'action参数必须是approve或reject'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        with transaction.atomic():
+            # 更新审核备注
+            task_config = project.task_config or {}
+            if 'quality_report' not in task_config:
+                task_config['quality_report'] = {}
+            task_config['quality_report']['reviewer_note'] = reviewer_note
+            project.task_config = task_config
+
+            # 根据操作更新项目状态
+            if action == 'approve':
+                project.project_status = ProjectStatusChoices.COMPLETED
+            elif action == 'reject':
+                project.project_status = ProjectStatusChoices.RECHECK
+
+            project.save(update_fields=['task_config', 'project_status'])
+
+        return Response({
+            'message': '审核操作成功',
+            'project_status': project.project_status,
+            'action': action,
+        })

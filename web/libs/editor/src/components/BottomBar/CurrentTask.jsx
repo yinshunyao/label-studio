@@ -43,24 +43,24 @@ export const CurrentTask = observer(({ store }) => {
 
   // Memoized messages for previous button
   const prevButtonMessage = useMemo(() => {
-    return !store.canGoPrevTask ? "No previous task" : "Previous task";
+    return !store.canGoPrevTask ? "没有上一个任务" : "上一个任务";
   }, [store.canGoPrevTask]);
 
   // Memoized messages for next button
   const nextButtonMessage = useMemo(() => {
     if (requiresAnnotationSubmission) {
-      return "Submit an annotation to continue";
+      return "请先提交标注以继续";
     }
     if (canNavigateNext) {
-      return "Next task";
+      return "下一个任务";
     }
     if (canPostponeTask) {
-      return "Postpone task";
+      return "推迟任务";
     }
     if (!canSkipOrPostpone) {
-      return "Cannot postpone: task cannot be skipped";
+      return "无法推迟：任务不能被跳过";
     }
-    return "No next task available";
+    return "没有可用的下一个任务";
   }, [requiresAnnotationSubmission, canNavigateNext, canPostponeTask, canSkipOrPostpone]);
 
   return (

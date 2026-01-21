@@ -1,10 +1,10 @@
   <View>
     <RectangleLabels name="rectangles" toName="pdf" showInline="true">
-      <Label value="Title" background="green" />
-      <Label value="Date" background="blue" />
-      <Label value="Author" background="gold"/>
-      <Label value="Organization" background="pink"/>
-      <Label value="Amount" background="red"/>
+      <Label value="标题" background="green" />
+      <Label value="日期" background="blue" />
+      <Label value="作者" background="gold"/>
+      <Label value="组织" background="pink"/>
+      <Label value="金额" background="red"/>
     </RectangleLabels>
     <Image valueList="$pages" name="pdf"/>
   </View>

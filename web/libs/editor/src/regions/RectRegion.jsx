@@ -178,10 +178,10 @@ const Model = types
     hideable: true,
 
     editableFields: [
-      { property: "x", label: "X" },
-      { property: "y", label: "Y" },
-      { property: "width", label: "W" },
-      { property: "height", label: "H" },
+      { property: "x", label: "X轴" },
+      { property: "y", label: "Y轴" },
+      { property: "width", label: "宽" },
+      { property: "height", label: "高" },
       { property: "rotation", label: "icon:angle" },
     ],
   }))

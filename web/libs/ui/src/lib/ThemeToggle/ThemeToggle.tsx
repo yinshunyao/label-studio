@@ -3,7 +3,6 @@ import styles from "./ThemeToggle.module.scss";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ReactComponent as Sun } from "./icons/sun.svg";
 import { ReactComponent as Moon } from "./icons/moon.svg";
-import { Badge } from "@humansignal/ui";
 import { atom, useSetAtom } from "jotai";
 
 interface ThemeToggleProps {

@@ -25,6 +25,13 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
   const triggerRef = useRef();
   const [isOpen, setIsOpen] = useState(false);
 
+  // 检查是否是质检模式
+  const urlParams = new URLSearchParams(window.location.search);
+  const isQualityCheckMode = urlParams.get("quality_check") === "1";
+  const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
+  const isQualityInspector = userRole === "quality_inspector" || userRole === "quality_checker" || userRole === "qc";
+  const showQualityCheckText = isQualityCheckMode || isQualityInspector;
+
   const handleClickOutside = useCallback((e) => {
     const el = triggerRef.current;
 
@@ -94,17 +101,25 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
             style={primaryStyle}
             onClick={onLabelAll}
           >
-            {selectedCount ? `标注 ${selectedCount} 个任务` : "标注所有任务"}
+            {selectedCount
+              ? showQualityCheckText
+                ? `质检 ${selectedCount} 个任务`
+                : `标注 ${selectedCount} 个任务`
+              : showQualityCheckText
+                ? "质检所有任务"
+                : "标注所有任务"}
           </Button>
           <Dropdown.Trigger
             align="bottom-right"
             content={
               <Menu size="compact">
-                <Menu.Item onClick={onLabelVisible}>标注显示的任务</Menu.Item>
+                <Menu.Item onClick={onLabelVisible}>
+                  {showQualityCheckText ? "质检显示的任务" : "标注显示的任务"}
+                </Menu.Item>
               </Menu>
             }
           >
-            <Button size={size} look="outlined" variant="primary" aria-label={"Toggle open"}>
+            <Button size={size} look="outlined" variant="primary" aria-label={"切换打开"}>
               <IconChevronDown />
             </Button>
           </Dropdown.Trigger>

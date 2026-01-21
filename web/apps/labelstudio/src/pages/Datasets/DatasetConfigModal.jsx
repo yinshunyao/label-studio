@@ -34,14 +34,13 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
       // 处理数据源：优先从 data_source 对象中获取 ID，因为后端 serializer 中 data_source_id 是 write_only
       let dataSource = null;
       let dataSourceId = null;
-      
+
       if (dataset.data_source) {
-        if (typeof dataset.data_source === 'object' && dataset.data_source !== null) {
+        if (typeof dataset.data_source === "object" && dataset.data_source !== null) {
           dataSource = dataset.data_source;
           // 从对象中提取 ID（后端 serializer 返回的对象应该包含 id 字段）
-          dataSourceId = (dataset.data_source.id !== undefined && dataset.data_source.id !== null) 
-            ? dataset.data_source.id 
-            : null;
+          dataSourceId =
+            dataset.data_source.id !== undefined && dataset.data_source.id !== null ? dataset.data_source.id : null;
           // 如果对象没有 id，但存在 data_source_id 字段（虽然详情 API 中通常没有），尝试使用它
           if (dataSourceId === null && dataset.data_source_id !== undefined && dataset.data_source_id !== null) {
             dataSourceId = dataset.data_source_id;
@@ -49,38 +48,35 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
           }
         } else {
           // 如果 data_source 是字符串，尝试从 data_source_id 获取
-          dataSourceId = dataset.data_source_id !== undefined && dataset.data_source_id !== null 
-            ? dataset.data_source_id 
-            : null;
+          dataSourceId =
+            dataset.data_source_id !== undefined && dataset.data_source_id !== null ? dataset.data_source_id : null;
           dataSource = { name: dataset.data_source, id: dataSourceId };
         }
       } else if (dataset.data_source_name) {
         // 如果只有 data_source_name，尝试从 data_source_id 获取，或者设置为 null
-        dataSourceId = dataset.data_source_id !== undefined && dataset.data_source_id !== null 
-          ? dataset.data_source_id 
-          : null;
+        dataSourceId =
+          dataset.data_source_id !== undefined && dataset.data_source_id !== null ? dataset.data_source_id : null;
         dataSource = dataSourceId !== null ? { name: dataset.data_source_name, id: dataSourceId } : null;
       } else {
         // 尝试从 data_source_id 字段获取（如果存在，虽然详情 API 中这个字段通常是 write_only）
-        dataSourceId = dataset.data_source_id !== undefined && dataset.data_source_id !== null 
-          ? dataset.data_source_id 
-          : null;
+        dataSourceId =
+          dataset.data_source_id !== undefined && dataset.data_source_id !== null ? dataset.data_source_id : null;
         if (dataSourceId !== null && dataSourceId !== undefined) {
           dataSource = { name: `数据源 #${dataSourceId}`, id: dataSourceId };
         }
       }
-      
+
       // v1版本：暂时隐藏数据标准选择
       // 处理数据标准：优先从 data_standard 对象中获取 ID，因为后端 serializer 中 data_standard_id 是 write_only
       // let dataStandard = null;
       // let dataStandardId = null;
-      
+
       // if (dataset.data_standard) {
       //   if (typeof dataset.data_standard === 'object' && dataset.data_standard !== null) {
       //     dataStandard = dataset.data_standard;
       //     // 从对象中提取 ID（后端 serializer 返回的对象应该包含 id 字段）
-      //     dataStandardId = (dataset.data_standard.id !== undefined && dataset.data_standard.id !== null) 
-      //       ? dataset.data_standard.id 
+      //     dataStandardId = (dataset.data_standard.id !== undefined && dataset.data_standard.id !== null)
+      //       ? dataset.data_standard.id
       //       : null;
       //     // 如果对象没有 id，但存在 data_standard_id 字段（虽然详情 API 中通常没有），尝试使用它
       //     if (dataStandardId === null && dataset.data_standard_id !== undefined && dataset.data_standard_id !== null) {
@@ -89,27 +85,27 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
       //     }
       //   } else {
       //     // 如果 data_standard 是字符串，尝试从 data_standard_id 获取
-      //     dataStandardId = dataset.data_standard_id !== undefined && dataset.data_standard_id !== null 
-      //       ? dataset.data_standard_id 
+      //     dataStandardId = dataset.data_standard_id !== undefined && dataset.data_standard_id !== null
+      //       ? dataset.data_standard_id
       //       : null;
       //     dataStandard = { name: dataset.data_standard, id: dataStandardId };
       //   }
       // } else if (dataset.data_standard_name) {
       //   // 如果只有 data_standard_name，尝试从 data_standard_id 获取，或者设置为 null
-      //   dataStandardId = dataset.data_standard_id !== undefined && dataset.data_standard_id !== null 
-      //     ? dataset.data_standard_id 
+      //   dataStandardId = dataset.data_standard_id !== undefined && dataset.data_standard_id !== null
+      //     ? dataset.data_standard_id
       //     : null;
       //   dataStandard = dataStandardId !== null ? { name: dataset.data_standard_name, id: dataStandardId } : null;
       // } else {
       //   // 尝试从 data_standard_id 字段获取（如果存在，虽然详情 API 中这个字段通常是 write_only）
-      //   dataStandardId = dataset.data_standard_id !== undefined && dataset.data_standard_id !== null 
-      //     ? dataset.data_standard_id 
+      //   dataStandardId = dataset.data_standard_id !== undefined && dataset.data_standard_id !== null
+      //     ? dataset.data_standard_id
       //     : null;
       //   if (dataStandardId !== null && dataStandardId !== undefined) {
       //     dataStandard = { name: `数据标准 #${dataStandardId}`, id: dataStandardId };
       //   }
       // }
-      
+
       setFormData({
         name: dataset.name || "",
         quality_score: dataset.quality_score || 0,
@@ -145,7 +141,7 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
       newErrors.quality_score = "质量评分必须是0-100之间的整数";
     }
     // 检查数据源ID，确保是有效的非空值
-    if (formData.data_source_id === null || formData.data_source_id === undefined || formData.data_source_id === '') {
+    if (formData.data_source_id === null || formData.data_source_id === undefined || formData.data_source_id === "") {
       newErrors.data_source = "请选择数据源";
     }
     // v1版本：不再要求数据标准
@@ -167,7 +163,7 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
     try {
       const dataToSave = {
         name: formData.name,
-        quality_score: parseInt(formData.quality_score),
+        quality_score: Number.parseInt(formData.quality_score),
         data_source_id: formData.data_source_id,
         selected_data_items: formData.selected_data_items || [], // 保存选中的数据条目
         // v1版本：不再保存数据标准
@@ -194,7 +190,7 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
     if (selectionResult) {
       const dataSource = selectionResult.dataSource || selectionResult;
       const selectedItems = selectionResult.selectedItems || [];
-      
+
       setFormData((prev) => ({
         ...prev,
         data_source_id: dataSource.id,
@@ -242,15 +238,8 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
             {/* 左侧主要内容区域 */}
             <div className={rootClass.elem("main-content").toClassName()}>
               <div className={rootClass.elem("header").toClassName()}>
-                <div className={rootClass.elem("title").toClassName()}>
-                  {isEditMode ? "数据集配置" : "数据集创建"}
-                </div>
-                <Button 
-                  onClick={onClose} 
-                  look="outlined" 
-                  size="small" 
-                  className={rootClass.elem("back-btn")}
-                >
+                <div className={rootClass.elem("title").toClassName()}>{isEditMode ? "数据集配置" : "数据集创建"}</div>
+                <Button onClick={onClose} look="outlined" size="small" className={rootClass.elem("back-btn")}>
                   返回数据集列表
                 </Button>
               </div>
@@ -283,9 +272,7 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
                           placeholder="请输入数据集名称"
                           className={errors.name ? rootClass.elem("form-input-error") : ""}
                         />
-                        {errors.name && (
-                          <div className={rootClass.elem("error-message")}>{errors.name}</div>
-                        )}
+                        {errors.name && <div className={rootClass.elem("error-message")}>{errors.name}</div>}
                       </div>
                       <div className={rootClass.elem("form-group")}>
                         <label className={rootClass.elem("form-label")}>
@@ -296,7 +283,7 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
                           min="0"
                           max="100"
                           value={formData.quality_score}
-                          onChange={(e) => handleFieldChange("quality_score", parseInt(e.target.value) || 0)}
+                          onChange={(e) => handleFieldChange("quality_score", Number.parseInt(e.target.value) || 0)}
                           placeholder="请输入质量评分（0-100）"
                           className={errors.quality_score ? rootClass.elem("form-input-error") : ""}
                         />
@@ -323,11 +310,14 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
                       </Button>
                       {formData.data_source && formData.data_source.id && (
                         <div className={rootClass.elem("selected-item")}>
-                          已选择：{typeof formData.data_source === 'object' ? (formData.data_source.name || formData.data_source.name_display || "-") : formData.data_source}
+                          已选择：
+                          {typeof formData.data_source === "object"
+                            ? formData.data_source.name || formData.data_source.name_display || "-"
+                            : formData.data_source}
                         </div>
                       )}
                       {!formData.data_source && (
-                        <div className={rootClass.elem("selected-item")} style={{ color: '#999999' }}>
+                        <div className={rootClass.elem("selected-item")} style={{ color: "#999999" }}>
                           未选择
                         </div>
                       )}
@@ -380,10 +370,7 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
 
       {/* 数据源选择弹窗 */}
       {showDataSourceModal && (
-        <DataSourceSelectModal
-          onClose={() => setShowDataSourceModal(false)}
-          onSelect={handleDataSourceSelect}
-        />
+        <DataSourceSelectModal onClose={() => setShowDataSourceModal(false)} onSelect={handleDataSourceSelect} />
       )}
 
       {/* 数据标准选择弹窗 - v1版本暂时隐藏 */}
@@ -396,4 +383,3 @@ export const DatasetConfigModal = ({ dataset, onClose, onSave, open = true }) =>
     </>
   );
 };
-

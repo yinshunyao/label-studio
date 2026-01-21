@@ -12,9 +12,14 @@ import Utils from "../../utils";
 import { FF_DEV_3034, FF_DEV_3391, FF_SIMPLE_INIT, isFF } from "../../utils/feature-flags";
 import { emailFromCreatedBy } from "../../utils/utilities";
 import { Annotation } from "./Annotation";
-import { HistoryItem } from "./HistoryItem";
 
-const SelectedItem = types.union(Annotation, HistoryItem);
+const SelectedItem = types.union(
+  Annotation,
+  types.late(() => {
+    const { HistoryItem } = require("./HistoryItem");
+    return HistoryItem;
+  }),
+);
 
 const localStorageKeys = {
   viewingAll: "annotation-store-viewing-all",
@@ -31,7 +36,12 @@ const AnnotationStoreModel = types
 
     annotations: types.array(Annotation),
     predictions: types.array(Annotation),
-    history: types.array(HistoryItem),
+    history: types.array(
+      types.late(() => {
+        const { HistoryItem } = require("./HistoryItem");
+        return HistoryItem;
+      }),
+    ),
 
     viewingAllAnnotations: types.optional(
       types.boolean,

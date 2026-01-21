@@ -49,7 +49,7 @@
   }
 
   &[data-required] &__text::after {
-    content: "Required";
+    content: "必填";
     font-size: 0.825rem;
     color: var(--sand_500);
     margin-left: 0.325rem;

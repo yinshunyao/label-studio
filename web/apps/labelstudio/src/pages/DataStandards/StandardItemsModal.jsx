@@ -53,7 +53,7 @@ export const StandardItemsModal = ({ series, onClose, onItemsChange }) => {
       });
 
       let itemsList = [];
-      if (data && typeof data === 'object') {
+      if (data && typeof data === "object") {
         itemsList = data.results || (Array.isArray(data) ? data : []);
       }
       setItems(itemsList);
@@ -146,7 +146,7 @@ export const StandardItemsModal = ({ series, onClose, onItemsChange }) => {
     }
     try {
       await api.callApi("standardItemsBatchDelete", {
-        body: { ids: selectedIds.map((id) => parseInt(id)) },
+        body: { ids: selectedIds.map((id) => Number.parseInt(id)) },
         errorFilter: (e) => {
           if (e.error && e.error.includes("not found")) {
             // 如果API未实现，从本地列表中删除
@@ -189,7 +189,7 @@ export const StandardItemsModal = ({ series, onClose, onItemsChange }) => {
         alert("请先保存数据标准，然后再添加标准条目");
         return;
       }
-      
+
       if (editingItem) {
         // 更新
         await api.callApi("standardItemUpdate", {
@@ -226,7 +226,7 @@ export const StandardItemsModal = ({ series, onClose, onItemsChange }) => {
           },
         });
       }
-      
+
       // 保存成功后刷新列表
       await fetchItems();
       setShowItemForm(false);
@@ -358,12 +358,8 @@ export const StandardItemsModal = ({ series, onClose, onItemsChange }) => {
 
         {/* 标准条目列表 */}
         <div className={rootClass.elem("content")}>
-          {networkState === "loading" && (
-            <div className={rootClass.elem("loading")}>加载中...</div>
-          )}
-          {networkState === "error" && (
-            <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>
-          )}
+          {networkState === "loading" && <div className={rootClass.elem("loading")}>加载中...</div>}
+          {networkState === "error" && <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>}
           {(networkState === "loaded" || networkState === null) && (
             <DataTable
               data={items}
@@ -396,4 +392,3 @@ export const StandardItemsModal = ({ series, onClose, onItemsChange }) => {
     </div>
   );
 };
-

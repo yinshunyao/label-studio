@@ -75,7 +75,7 @@ const getIconCategory = (iconName: string): string => {
   }
 
   if (["RelationRight", "RelationLeft", "RelationBi", "RelationLink"].includes(name)) {
-    return "Relations";
+    return "关系";
   }
 
   if (name.startsWith("Property")) {
@@ -190,25 +190,25 @@ const getIconCategory = (iconName: string): string => {
 
 // Description for each category
 const categoryDescriptions: Record<string, string> = {
-  Misc: "Miscellaneous icons",
-  Special: "Special case icons with unique names",
-  "AI/ML": "Icons related to AI and ML",
-  Brand: "Icons related to brands/companies",
-  "Labeling Tools": "Icons related to tools used for interactions and editing",
-  "Labeling Actions": "Icons related to actions performed during labeling",
-  Comments: "Icons for comments and feedback",
-  Relations: "Icons representing different types of relations",
-  Properties: "Icons for properties and attributes",
-  Feedback: "Icons representing user feedback (thumbs up/down, etc.)",
-  "Check & Cross": "Icons for indicating success, completion, or rejection",
-  "Audio & Video": "Icons related to audio and video controls and volume",
-  Stars: "Star-related icons for ratings and favorites",
-  Folders: "Icons for folders and project management",
-  "Content & Documents": "Icons for files and content management",
-  "Calendar & Time": "Icons for calendar and time",
-  Navigation: "Icons for navigation and direction indicators",
-  Information: "Icons for information, warnings, errors, and help",
-  Animated: "Animated icons",
+  Misc: "杂项图标",
+  Special: "具有唯一名称的特殊图标",
+  "AI/ML": "与人工智能和机器学习相关的图标",
+  Brand: "与品牌/公司相关的图标",
+  "Labeling Tools": "用于交互和编辑的工具相关图标",
+  "Labeling Actions": "标注过程中执行的操作相关图标",
+  Comments: "评论和反馈图标",
+  Relations: "表示不同类型关系的图标",
+  Properties: "属性和特性图标",
+  Feedback: "代表用户反馈的图标（点赞/点踩等）",
+  "Check & Cross": "用于表示成功、完成或拒绝的图标",
+  "Audio & Video": "与音频和视频控制及音量相关的图标",
+  Stars: "用于评分和收藏的星形图标",
+  Folders: "用于文件夹和项目管理的图标",
+  "Content & Documents": "用于文件和内容管理的图标",
+  "Calendar & Time": "用于日历和时间的图标",
+  Navigation: "用于导航和方向指示的图标",
+  Information: "用于信息、警告、错误和帮助的图标",
+  Animated: "动画图标",
 };
 
 // Component for a single icon
@@ -221,7 +221,7 @@ const IconItem = ({ name, Icon }: { name: string; Icon: React.ComponentType<Reac
       onClick={() => {
         navigator.clipboard.writeText(name);
       }}
-      title={`Click to copy: ${name}`}
+      title={`点击复制: ${name}`}
     >
       <div className="icon-preview flex items-center justify-center h-10 w-10 mb-2">
         {React.createElement(Icon, {
@@ -255,7 +255,7 @@ const IconCatalog = () => {
       <div className="search-container">
         <input
           type="text"
-          placeholder="Search icons by name or file name..."
+          placeholder="按名称或文件名搜索图标..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           className="p-2 rounded border border-neutral-border bg-neutral-background text-neutral-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-focus-outline w-full text-sm mb-4"
@@ -271,7 +271,7 @@ const IconCatalog = () => {
         })}
       </div>
       {filteredIcons.length === 0 && (
-        <div className="text-center my-10 text-neutral-content-subtle">No icons found matching "{searchTerm}"</div>
+        <div className="text-center my-10 text-neutral-content-subtle">未找到匹配"{searchTerm}"的图标</div>
       )}
     </div>
   );
@@ -326,7 +326,7 @@ const IconCatalogByCategory = () => {
       <div className="search-container mb-5">
         <input
           type="text"
-          placeholder="Search icons by name, file name, or category..."
+          placeholder="按名称、文件名或类别搜索图标..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           className="p-2 rounded border border-neutral-border bg-neutral-background text-neutral-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-focus-outline w-full text-sm mb-4"
@@ -351,47 +351,47 @@ const IconCatalogByCategory = () => {
       ))}
 
       {filteredCategories.length === 0 && (
-        <div className="text-center my-10 text-neutral-content-subtle">No icons found matching "{searchTerm}"</div>
+        <div className="text-center my-10 text-neutral-content-subtle">未找到匹配"{searchTerm}"的图标</div>
       )}
     </div>
   );
 };
 
 const meta: Meta = {
-  title: "UI/Icons",
+  title: "UI/图标",
   tags: ["!autodocs"],
   parameters: {
     layout: "fullscreen",
     docs: {
       description: {
         component:
-          "A catalog of all available icons in the system. Click on any icon to copy its component name. The file name is displayed below each icon.",
+          "系统中所有可用图标的目录。点击任何图标可复制其组件名称。每个图标下方显示文件名。",
       },
     },
   },
-};
+}
 
 export default meta;
 
 export const AllIcons = {
   render: () => <IconCatalog />,
-  name: "All Icons",
+  name: "所有图标",
   parameters: {
     docs: {
       description: {
-        story: "All icons displayed in a grid, searchable by name or file name.",
+        story: "所有图标以网格形式显示，可按名称或文件名搜索。",
       },
     },
   },
-};
+}
 
 export const CategorizedIcons = {
   render: () => <IconCatalogByCategory />,
-  name: "Categorized",
+  name: "分类图标",
   parameters: {
     docs: {
       description: {
-        story: "Icons grouped by categories, making it easier to find related icons.",
+        story: "图标按类别分组，便于查找相关图标。",
       },
     },
   },

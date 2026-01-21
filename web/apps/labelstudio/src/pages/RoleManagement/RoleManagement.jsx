@@ -29,12 +29,12 @@ export const RoleManagementPage = () => {
   useEffect(() => {
     if (user) {
       const userRoleCode = user.role_code;
-      const hasAdminPermission = userRoleCode === 'admin' || userRoleCode === 'super_admin';
-      
+      const hasAdminPermission = userRoleCode === "admin" || userRoleCode === "super_admin";
+
       if (!hasAdminPermission) {
         // 没有权限，重定向到首页并显示提示
-        alert('您没有权限访问角色管理页面');
-        history.replace('/');
+        alert("您没有权限访问角色管理页面");
+        history.replace("/");
       }
     }
   }, [user, history]);
@@ -42,8 +42,8 @@ export const RoleManagementPage = () => {
   // 如果用户没有权限，不渲染页面内容
   if (user) {
     const userRoleCode = user.role_code;
-    const hasAdminPermission = userRoleCode === 'admin' || userRoleCode === 'super_admin';
-    
+    const hasAdminPermission = userRoleCode === "admin" || userRoleCode === "super_admin";
+
     if (!hasAdminPermission) {
       return null; // 等待重定向
     }
@@ -188,10 +188,9 @@ export const RoleManagementPage = () => {
         const role = row.original;
         const MAX_VISIBLE_PERMISSIONS = 5; // 最大显示权限数量
         const visiblePermissions = role.permissions?.slice(0, MAX_VISIBLE_PERMISSIONS) || [];
-        const hiddenCount = role.permissions?.length > MAX_VISIBLE_PERMISSIONS 
-          ? role.permissions.length - MAX_VISIBLE_PERMISSIONS 
-          : 0;
-        
+        const hiddenCount =
+          role.permissions?.length > MAX_VISIBLE_PERMISSIONS ? role.permissions.length - MAX_VISIBLE_PERMISSIONS : 0;
+
         return (
           <div className={rootClass.elem("permissions-cell")}>
             <div className={rootClass.elem("permission-tags-wrapper")}>
@@ -200,11 +199,7 @@ export const RoleManagementPage = () => {
                   {visiblePermissions.map((permission) => (
                     <PermissionTag key={permission.id} permission={permission} roleId={role.id} />
                   ))}
-                  {hiddenCount > 0 && (
-                    <span className={rootClass.elem("permission-more")}>
-                      +{hiddenCount}个
-                    </span>
-                  )}
+                  {hiddenCount > 0 && <span className={rootClass.elem("permission-more")}>+{hiddenCount}个</span>}
                 </div>
               ) : (
                 <span className={rootClass.elem("no-permissions")}>暂无权限</span>
@@ -288,4 +283,3 @@ export const RoleManagementPage = () => {
 RoleManagementPage.title = "角色管理";
 RoleManagementPage.path = "/roles";
 RoleManagementPage.exact = true;
-

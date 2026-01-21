@@ -94,8 +94,8 @@ const Model = types
     supportsRotate: false,
     supportsScale: false,
     editableFields: [
-      { property: "x", label: "X" },
-      { property: "y", label: "Y" },
+      { property: "x", label: "X轴" },
+      { property: "y", label: "Y轴" },
     ],
   }))
   .views((self) => ({

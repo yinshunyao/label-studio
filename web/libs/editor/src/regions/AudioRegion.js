@@ -30,8 +30,8 @@ import { EditableRegion } from "./EditableRegion";
 
 const EditableAudioModel = types.model("EditableAudioModel", {}).volatile(() => ({
   editableFields: [
-    { property: "start", label: "Start" },
-    { property: "end", label: "End" },
+    { property: "start", label: "开始" },
+    { property: "end", label: "结束" },
   ],
 }));
 

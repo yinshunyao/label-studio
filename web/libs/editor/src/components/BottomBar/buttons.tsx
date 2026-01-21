@@ -58,7 +58,7 @@ export const AcceptButton = memo(
       <Button
         key="accept"
         tooltip="接受标注: [ Ctrl+Enter ]"
-        aria-label="accept-annotation"
+        aria-label="接受标注"
         disabled={disabled}
         onClick={async () => {
           annotation.submissionInProgress();
@@ -75,11 +75,11 @@ export const AcceptButton = memo(
 export const RejectButtonDefinition = {
   id: "reject",
   name: "reject",
-  title: "Reject",
+  title: "驳回",
   variant: "negative",
   look: "outlined",
-  ariaLabel: "reject-annotation",
-  tooltip: "Reject annotation: [ Ctrl+Space ]",
+  ariaLabel: "驳回标注",
+  tooltip: "驳回标注: [ Ctrl+Space ]",
   // @todo we need this for types compatibility, but better to fix CustomButtonType
   disabled: false,
 };
@@ -136,7 +136,7 @@ export const SkipButton = memo(
             }
           }}
         >
-          Skip
+          跳过
         </Button>
       </>
     );

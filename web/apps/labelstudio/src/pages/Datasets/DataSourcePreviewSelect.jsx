@@ -18,35 +18,38 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
   const [pathHistory, setPathHistory] = useState([]); // 路径历史，用于返回
 
   // 浏览目录
-  const browseDirectory = useCallback(async (path = "") => {
-    if (!dataSource || dataSource.storage_type !== "local") {
-      return;
-    }
-
-    setLoading(true);
-    abortController.renew();
-
-    try {
-      const result = await api.callApi("localStorageBrowse", {
-        params: path ? { path } : {},
-        signal: abortController.controller.current.signal,
-        errorFilter: (e) => e.error && e.error.includes("aborted"),
-      });
-
-      if (result.success) {
-        setCurrentPath(result.path || "");
-        setDirectories(result.directories || []);
-        setFiles(result.files || []);
-      } else {
-        alert(result.error || "浏览目录失败");
+  const browseDirectory = useCallback(
+    async (path = "") => {
+      if (!dataSource || dataSource.storage_type !== "local") {
+        return;
       }
-    } catch (error) {
-      console.error("Failed to browse directory:", error);
-      alert("浏览目录失败，请稍后重试");
-    } finally {
-      setLoading(false);
-    }
-  }, [api, abortController, dataSource]);
+
+      setLoading(true);
+      abortController.renew();
+
+      try {
+        const result = await api.callApi("localStorageBrowse", {
+          params: path ? { path } : {},
+          signal: abortController.controller.current.signal,
+          errorFilter: (e) => e.error && e.error.includes("aborted"),
+        });
+
+        if (result.success) {
+          setCurrentPath(result.path || "");
+          setDirectories(result.directories || []);
+          setFiles(result.files || []);
+        } else {
+          alert(result.error || "浏览目录失败");
+        }
+      } catch (error) {
+        console.error("Failed to browse directory:", error);
+        alert("浏览目录失败，请稍后重试");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [api, abortController, dataSource],
+  );
 
   // 初始化时加载根目录
   useEffect(() => {
@@ -81,8 +84,9 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
   // 切换选中状态
   const handleToggleSelect = (item) => {
     const newSelected = new Set(selectedItems);
-    const itemKey = item.relative_path || (item.type === 'directory' ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
-    
+    const itemKey =
+      item.relative_path || (item.type === "directory" ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
+
     if (newSelected.has(itemKey)) {
       newSelected.delete(itemKey);
     } else {
@@ -95,12 +99,14 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
   const handleSelectAll = () => {
     const newSelected = new Set(selectedItems);
     const allItems = [...directories, ...files];
-    
-    allItems.forEach(item => {
-      const itemKey = item.relative_path || (item.type === 'directory' ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
+
+    allItems.forEach((item) => {
+      const itemKey =
+        item.relative_path ||
+        (item.type === "directory" ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
       newSelected.add(itemKey);
     });
-    
+
     setSelectedItems(newSelected);
   };
 
@@ -108,28 +114,31 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
   const handleDeselectAll = () => {
     const newSelected = new Set(selectedItems);
     const allItems = [...directories, ...files];
-    
-    allItems.forEach(item => {
-      const itemKey = item.relative_path || (item.type === 'directory' ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
+
+    allItems.forEach((item) => {
+      const itemKey =
+        item.relative_path ||
+        (item.type === "directory" ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
       newSelected.delete(itemKey);
     });
-    
+
     setSelectedItems(newSelected);
   };
 
   // 确认选择
   const handleConfirm = () => {
-    const selectedData = Array.from(selectedItems).map(path => ({
+    const selectedData = Array.from(selectedItems).map((path) => ({
       relative_path: path,
-      type: files.some(f => (f.relative_path || `${currentPath}/${f.name}`) === path) ? 'file' : 'directory',
+      type: files.some((f) => (f.relative_path || `${currentPath}/${f.name}`) === path) ? "file" : "directory",
     }));
-    
+
     onConfirm(selectedData);
   };
 
   // 检查是否选中
   const isSelected = (item) => {
-    const itemKey = item.relative_path || (item.type === 'directory' ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
+    const itemKey =
+      item.relative_path || (item.type === "directory" ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
     return selectedItems.has(itemKey);
   };
 
@@ -139,7 +148,7 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
     const k = 1024;
     const sizes = ["B", "KB", "MB", "GB"];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return Math.round(bytes / Math.pow(k, i) * 100) / 100 + " " + sizes[i];
+    return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i];
   };
 
   return (
@@ -158,9 +167,7 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
 
       <div className={rootClass.elem("toolbar")}>
         <div className={rootClass.elem("path-info")}>
-          <Typography variant="body2">
-            当前路径: {currentPath || "(根目录)"}
-          </Typography>
+          <Typography variant="body2">当前路径: {currentPath || "(根目录)"}</Typography>
         </div>
         <div className={rootClass.elem("toolbar-actions")}>
           <Button variant="ghost" size="small" onClick={handleSelectAll}>
@@ -242,9 +249,7 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
 
       <div className={rootClass.elem("footer")}>
         <div className={rootClass.elem("footer-info")}>
-          <Typography variant="body2">
-            已选择 {selectedItems.size} 项
-          </Typography>
+          <Typography variant="body2">已选择 {selectedItems.size} 项</Typography>
         </div>
         <div className={rootClass.elem("footer-actions")}>
           <Button variant="ghost" onClick={onClose}>
@@ -258,4 +263,3 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
     </div>
   );
 };
-

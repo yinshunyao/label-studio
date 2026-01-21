@@ -20,7 +20,7 @@
     width: 100%;
     min-height: calc(100vh - var(--header-height, 60px));
     background: var(--color-neutral-background);
-    padding: 24px 40px 24px 40px;
+    padding: 24px 40px;
   }
 
   &__main-wrapper {
@@ -145,7 +145,7 @@
     font-size: 16px;
     font-weight: 600;
     margin-bottom: 16px;
-    color: var(--color-neutral-content-base, #333333);
+    color: var(--color-neutral-content-base, #333);
   }
 
   &__form-row {
@@ -174,7 +174,7 @@
     margin-bottom: 8px;
     font-size: 14px;
     font-weight: 500;
-    color: var(--color-neutral-content-base, #333333);
+    color: var(--color-neutral-content-base, #333);
   }
 
   &__required {
@@ -195,7 +195,7 @@
   &__empty-state {
     padding: 40px;
     text-align: center;
-    color: var(--color-neutral-content-subtler, #999999);
+    color: var(--color-neutral-content-subtler, #999);
   }
 
   &__actions-cell {

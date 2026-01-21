@@ -54,7 +54,7 @@ export const OrderButton = injector(({ size, ordering, view, ...rest }) => {
           variant="neutral"
           disabled={!!ordering === false}
           onClick={() => view.setOrdering(ordering?.field)}
-          aria-label={ordering?.desc ? "Sort ascending" : "Sort descending"}
+          aria-label={ordering?.desc ? "升序排序" : "降序排序"}
         >
           {ordering?.desc ? <IconSortUp /> : <IconSortDown />}
         </Button>

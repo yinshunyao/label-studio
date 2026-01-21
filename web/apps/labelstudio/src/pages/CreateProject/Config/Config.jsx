@@ -18,26 +18,173 @@ import tags from "@humansignal/core/lib/utils/schema/tags.json";
 import { UnsavedChanges } from "./UnsavedChanges";
 import { Checkbox, CodeEditor, Select } from "@humansignal/ui";
 import snakeCase from "lodash/snakeCase";
+import { DataSeriesSelectModal } from "../../TasksCenter/DataSeriesSelectModal";
+import "../../TasksCenter/DataSeriesSelectModal.scss";
 
 const wizardClass = cn("wizard");
 const configClass = cn("configure");
 
+// 从配置生成示例任务的辅助函数
+const generateSampleTaskFromConfig = (config) => {
+  if (!config || !config.trim()) {
+    return { id: 1, data: {}, annotations: [{ id: 1, result: [] }], predictions: [] };
+  }
+
+  try {
+    const parser = new DOMParser();
+    const xml = parser.parseFromString(config, "text/xml");
+    const data = {};
+
+    // 查找所有带有 value 或 valueList 属性的元素
+    const valueNodes = Array.from(xml.querySelectorAll("[value], [valueList]"));
+    
+    // 示例数据映射
+    const SAMPLE_DATA = {
+      image: "https://app.heartex.ai/static/samples/sample.jpg",
+      audio: "https://upload.wikimedia.org/wikipedia/commons/9/9d/Bach_-_Cello_Suite_no._1_in_G_major,_BWV_1007_-_I._Pr%C3%A9lude.ogg",
+      video: "https://app.heartex.ai/static/samples/sample.mp4",
+      text: "这是一段示例文本，用于演示标注界面。",
+      hypertext: "<p>这是一段示例 HTML 文本</p>",
+    };
+
+    valueNodes.forEach((node) => {
+      const valueAttr = node.getAttribute("value") || node.getAttribute("valueList");
+      if (!valueAttr || !valueAttr.startsWith("$")) return;
+
+      const key = valueAttr.substring(1);
+      const tagName = node.tagName.toLowerCase();
+      const valueType = node.getAttribute("valueType") || node.getAttribute("valuetype") || "";
+
+      // 如果 valueType 是 "url"，需要提供有效的 URL
+      if (valueType === "url") {
+        // 根据标签类型提供相应的示例 URL
+        if (tagName === "image" || tagName === "hyperimage") {
+          data[key] = SAMPLE_DATA.image;
+        } else if (tagName === "audio") {
+          data[key] = SAMPLE_DATA.audio;
+        } else if (tagName === "video") {
+          data[key] = SAMPLE_DATA.video;
+        } else if (tagName === "timeseries") {
+          // TimeSeries 需要 CSV URL，生成一个包含 CSV 数据的 data URI
+          // 获取 timeColumn 和 Channel 信息来生成合适的 CSV
+          const timeColumn = node.getAttribute("timeColumn") || "time";
+          // 查找当前 TimeSeries 节点下的 Channel 子节点
+          const channels = Array.from(node.getElementsByTagName("Channel"));
+          const channelColumns = channels.length > 0 
+            ? channels.map(ch => ch.getAttribute("column") || "value")
+            : ["value"]; // 如果没有 Channel，默认使用 "value"
+          
+          // 生成示例 CSV 数据
+          const csvHeader = [timeColumn, ...channelColumns].join(",");
+          const csvRows = [];
+          for (let i = 0; i < 10; i++) {
+            const time = i * 0.1;
+            const values = channelColumns.map(() => (Math.random() * 100).toFixed(2));
+            csvRows.push(`${time},${values.join(",")}`);
+          }
+          const csvContent = [csvHeader, ...csvRows].join("\n");
+          data[key] = `data:text/csv;base64,${btoa(csvContent)}`;
+        } else if (tagName === "table") {
+          // Table 需要 CSV URL
+          data[key] = "https://app.heartex.ai/static/samples/table.csv";
+        } else if (tagName === "text" || tagName === "hypertext" || tagName === "html") {
+          // 文本类型的 URL，提供一个示例文本 URL
+          data[key] = "https://app.heartex.ai/static/samples/sample.txt";
+        } else {
+          // 未知类型且 valueType="url"，生成一个 data URI 避免 404 错误
+          // 创建一个简单的文本 data URI
+          const sampleContent = `示例数据 - ${key}`;
+          data[key] = `data:text/plain;base64,${btoa(sampleContent)}`;
+        }
+      } else {
+        // valueType 不是 "url"，根据标签类型生成示例数据
+        if (tagName === "image" || tagName === "hyperimage") {
+          data[key] = SAMPLE_DATA.image;
+        } else if (tagName === "audio") {
+          data[key] = SAMPLE_DATA.audio;
+        } else if (tagName === "video") {
+          data[key] = SAMPLE_DATA.video;
+        } else if (tagName === "text") {
+          data[key] = SAMPLE_DATA.text;
+        } else if (tagName === "hypertext" || tagName === "html") {
+          data[key] = SAMPLE_DATA.hypertext;
+        } else if (tagName === "timeseries") {
+          // TimeSeries JSON 格式（valueType="json" 或没有指定 valueType）
+          // 获取 timeColumn 和 Channel 信息来生成合适的 JSON
+          // 注意：keyColumn 是 timecolumn 的小写形式，所以这里也要使用小写
+          const timeColumnAttr = node.getAttribute("timeColumn") || node.getAttribute("timecolumn");
+          const timeColumn = timeColumnAttr ? timeColumnAttr.toLowerCase() : "time";
+          // 查找当前 TimeSeries 节点下的 Channel 子节点
+          const channels = Array.from(node.getElementsByTagName("Channel"));
+          const channelColumns = channels.length > 0 
+            ? channels.map(ch => ch.getAttribute("column") || "value")
+            : ["value"]; // 如果没有 Channel，默认使用 "value"
+          
+          // 生成示例 JSON 数据，确保所有数组长度一致（至少 20 个数据点）
+          const dataLength = 20; // 增加数据点数量，确保有足够的数据
+          // 生成递增的时间值，从 0 开始，步长为 0.1
+          const timeValues = Array.from({ length: dataLength }, (_, i) => i * 0.1);
+          const jsonData = {
+            [timeColumn]: timeValues,
+          };
+          channelColumns.forEach((col) => {
+            // 为每个 channel 生成示例数据，确保长度与 timeColumn 一致
+            jsonData[col] = Array.from({ length: dataLength }, (_, i) => {
+              // 生成更平滑的示例数据，避免随机性导致的问题
+              return 20 + Math.sin(i * 0.3) * 15 + Math.cos(i * 0.2) * 10;
+            });
+          });
+          
+          data[key] = jsonData;
+        } else if (tagName === "table" && valueType === "json") {
+          // Table JSON 格式
+          data[key] = [
+            { column1: "值1", column2: "值2", column3: "值3" },
+            { column1: "值4", column2: "值5", column3: "值6" },
+          ];
+        } else {
+          // 其他类型，提供文本内容（不会作为 URL 加载）
+          data[key] = `示例数据 - ${key}`;
+        }
+      }
+    });
+
+    return { id: 1, data, annotations: [{ id: 1, result: [] }], predictions: [] };
+  } catch (error) {
+    console.warn("Failed to generate sample task from config:", error);
+    return { id: 1, data: {}, annotations: [{ id: 1, result: [] }], predictions: [] };
+  }
+};
+
 const EmptyConfigPlaceholder = () => (
   <div className={configClass.elem("empty-config")}>
-    <p>Your labeling configuration is empty. It is required to label your data.</p>
+    <p>您的标注配置为空。标注数据需要配置。</p>
     <p>
-      Start from one of our predefined templates or create your own config on the Code panel. The labeling config is
-      XML-based and you can{" "}
+      从我们的预定义模板开始，或在代码面板上创建自己的配置。标注配置基于 XML，您可以{" "}
       <a href="https://labelstud.io/tags/" target="_blank" rel="noreferrer">
-        read about the available tags in our documentation
+        在我们的文档中阅读可用的标签
       </a>
-      .
+      。
     </p>
   </div>
 );
 
-const Label = ({ label, template, color }) => {
+const Label = ({ label, template, color, onLabelsUpdate }) => {
   const value = label.getAttribute("value");
+
+  const handleColorChange = (e) => {
+    template.changeLabel(label, { background: e.target.value });
+    if (onLabelsUpdate) {
+      onLabelsUpdate(template.config);
+    }
+  };
+
+  const handleRemove = () => {
+    template.removeLabel(label);
+    if (onLabelsUpdate) {
+      onLabelsUpdate(template.config);
+    }
+  };
 
   return (
     <li
@@ -55,7 +202,7 @@ const Label = ({ label, template, color }) => {
             type="color"
             className={configClass.elem("label-color")}
             value={colorNames[color] || color}
-            onChange={(e) => template.changeLabel(label, { background: e.target.value })}
+            onChange={handleColorChange}
           />
         </label>
         <span>{value}</span>
@@ -65,7 +212,7 @@ const Label = ({ label, template, color }) => {
         look="string"
         size="smaller"
         variant="negative"
-        onClick={() => template.removeLabel(label)}
+        onClick={handleRemove}
         aria-label="delete label"
         className="hidden !p-0 z-10 absolute right-0 [&_span]:!p-0 group-hover:inline-flex"
         leading={<IconTrash className="w-4 h-4 fill-[currentColor]" />}
@@ -74,17 +221,34 @@ const Label = ({ label, template, color }) => {
   );
 };
 
-const ConfigureControl = ({ control, template }) => {
+const ConfigureControl = ({ control, template, api, onLabelsUpdate }) => {
   const refLabels = React.useRef();
   const tagname = control.tagName;
+  const [dataSeriesModalOpen, setDataSeriesModalOpen] = React.useState(false);
+  // 用于强制重新渲染标签列表
+  const [labelUpdateKey, setLabelUpdateKey] = React.useState(0);
 
   if (tagname !== "Choices" && !tagname.endsWith("Labels")) return null;
   const palette = Palette();
+
+  // 创建一个包装的onLabelsUpdate，在更新时同时触发重新渲染
+  const wrappedOnLabelsUpdate = React.useCallback(
+    (config) => {
+      if (onLabelsUpdate) {
+        onLabelsUpdate(config);
+      }
+      // 强制重新渲染标签列表
+      setLabelUpdateKey((prev) => prev + 1);
+    },
+    [onLabelsUpdate],
+  );
 
   const onAddLabels = () => {
     if (!refLabels.current) return;
     template.addLabels(control, refLabels.current.value);
     refLabels.current.value = "";
+    // 通知外部标签已更新，并触发重新渲染
+    wrappedOnLabelsUpdate(template.config);
   };
   const onKeyPress = (e) => {
     if (e.key === "Enter" && e.ctrlKey) {
@@ -93,11 +257,52 @@ const ConfigureControl = ({ control, template }) => {
     }
   };
 
+  // 处理数据系列选择
+  const handleSelectDataSeries = async (series) => {
+    try {
+      if (!api) {
+        console.warn("API not available for data series selection");
+        return;
+      }
+      // 获取标准条目
+      const items = await api.callApi("standardItemsList", {
+        params: { seriesId: series.id },
+      });
+
+      let itemsList = [];
+      if (items && typeof items === "object") {
+        itemsList = items.results || (Array.isArray(items) ? items : []);
+      }
+
+      // 获取当前已有的标签值
+      const existingValues = new Set(
+        Array.from(control.children).map((label) => label.getAttribute("value"))
+      );
+
+      // 将标准条目转换为标签并添加到配置中
+      const labelsToAdd = itemsList
+        .filter((item) => !existingValues.has(item.name)) // 过滤掉已存在的标签
+        .map((item) => item.name)
+        .join("\n");
+
+      if (labelsToAdd) {
+        template.addLabels(control, labelsToAdd);
+        // 通知外部标签已更新，并触发重新渲染
+        wrappedOnLabelsUpdate(template.config);
+      }
+
+      setDataSeriesModalOpen(false);
+    } catch (error) {
+      console.error("Failed to fetch standard items:", error);
+      alert("加载标准条目失败，请稍后重试");
+    }
+  };
+
   return (
     <div className={configClass.elem("labels")}>
       <form className={configClass.elem("add-labels")} action="">
-        <h4>{tagname === "Choices" ? "Add choices" : "Add label names"}</h4>
-        <span>Use new line as a separator to add multiple labels</span>
+        <h4>{tagname === "Choices" ? "添加选项" : "添加标签名称"}</h4>
+        <span>使用新行作为分隔符添加多个标签，或选择数据系列自动添加</span>
         <textarea
           name="labels"
           id=""
@@ -107,13 +312,26 @@ const ConfigureControl = ({ control, template }) => {
           onKeyPress={onKeyPress}
           className="lsf-textarea-ls p-2 px-3"
         />
-        <Button type="button" size="small" look="outlined" onClick={onAddLabels} aria-label="Add labels">
-          Add
-        </Button>
+        <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
+          <Button type="button" size="small" look="outlined" onClick={onAddLabels} aria-label="Add labels">
+            添加
+          </Button>
+          {api && (
+            <Button
+              type="button"
+              size="small"
+              look="outlined"
+              onClick={() => setDataSeriesModalOpen(true)}
+              aria-label="Select data series"
+            >
+              选择数据系列
+            </Button>
+          )}
+        </div>
       </form>
-      <div className={configClass.elem("current-labels")}>
+      <div className={configClass.elem("current-labels")} key={labelUpdateKey}>
         <h3>
-          {tagname === "Choices" ? "Choices" : "Labels"} ({control.children.length})
+          {tagname === "Choices" ? "选项" : "标签"} ({control.children.length})
         </h3>
         <ul>
           {Array.from(control.children).map((label) => (
@@ -122,10 +340,18 @@ const ConfigureControl = ({ control, template }) => {
               template={template}
               key={label.getAttribute("value")}
               color={label.getAttribute("background") || palette.next().value}
+              onLabelsUpdate={wrappedOnLabelsUpdate}
             />
           ))}
         </ul>
       </div>
+      {dataSeriesModalOpen && api && (
+        <DataSeriesSelectModal
+          open={dataSeriesModalOpen}
+          onClose={() => setDataSeriesModalOpen(false)}
+          onSelect={handleSelectDataSeries}
+        />
+      )}
     </div>
   );
 };
@@ -219,7 +445,7 @@ const ConfigureSettings = ({ template }) => {
   return (
     <ul className={configClass.elem("settings")}>
       <li>
-        <h4>Configure settings</h4>
+        <h4>配置设置</h4>
         <ul className={configClass.elem("object-settings")}>{items}</ul>
       </li>
     </ul>
@@ -280,13 +506,13 @@ const ConfigureColumn = ({ template, obj, columns }) => {
     const cols = (columns ?? []).map((col) => {
       return {
         value: col,
-        label: col === DEFAULT_COLUMN ? "<imported file>" : `$${col}`,
+        label: col === DEFAULT_COLUMN ? "<导入的文件>" : `$${col}`,
       };
     });
     if (!columns?.length) {
-      cols.push({ value, label: "<imported file>" });
+      cols.push({ value, label: "<导入的文件>" });
     }
-    cols.push({ value: "-", label: "<set manually>" });
+    cols.push({ value: "-", label: "<手动设置>" });
     return cols;
   }, [columns, DEFAULT_COLUMN, value]);
 
@@ -318,14 +544,13 @@ const ConfigureColumns = ({ columns, template }) => {
 
   return (
     <div className={configClass.elem("object")}>
-      <h4>Configure data</h4>
+      <h4>配置数据</h4>
       {template.objects.length > 1 && columns?.length > 0 && columns.length < template.objects.length && (
-        <p className={configClass.elem("object-error")}>This template requires more data then you have for now</p>
+        <p className={configClass.elem("object-error")}>此模板需要比您现在更多的数据</p>
       )}
       {columns?.length === 0 && (
         <p className={configClass.elem("object-error")}>
-          To select which field(s) to label you need to upload the data. Alternatively, you can provide it using Code
-          mode.
+          要选择要标注的字段，您需要上传数据。或者，您可以使用代码模式提供数据。
         </p>
       )}
       {template.objects.map((obj) => (
@@ -347,6 +572,8 @@ const Configurator = ({
   disableSaveButton,
   warning,
   hasChanges,
+  api: externalApi,
+  onLabelsUpdate,
 }) => {
   const [configure, setConfigure] = React.useState(isEmptyConfig(config) ? "code" : "visual");
   const [visualLoaded, loadVisual] = React.useState(configure === "visual");
@@ -364,7 +591,33 @@ const Configurator = ({
   const [configToDisplay, setConfigToDisplay] = React.useState(config);
 
   const debounceTimer = React.useRef();
-  const api = useAPI();
+  const internalApi = useAPI();
+  // 使用传入的api或内部的api
+  const api = externalApi || internalApi;
+
+  // 确保 template.onConfigUpdate 始终指向 onLabelsUpdate
+  React.useEffect(() => {
+    if (template && onLabelsUpdate) {
+      template.onConfigUpdate = onLabelsUpdate;
+    }
+  }, [template, onLabelsUpdate]);
+
+  // 当 config prop 变化时，同步更新 template 对象（仅在可视化模式下，避免循环更新）
+  React.useEffect(() => {
+    if (config && template && template.config !== config && configure === "visual") {
+      // 只有当配置确实变化且当前在可视化模式下时才更新 template
+      // 这样可以避免在代码模式下编辑时触发不必要的更新
+      try {
+        const newTemplate = new Template({ config });
+        // 保持原有的 onConfigUpdate 回调
+        newTemplate.onConfigUpdate = onLabelsUpdate || template.onConfigUpdate;
+        setTemplate(newTemplate);
+      } catch (e) {
+        // 如果解析失败，忽略错误（可能是临时无效的配置）
+        console.warn("Failed to update template from config:", e);
+      }
+    }
+  }, [config, template, setTemplate, configure, onLabelsUpdate]);
 
   React.useEffect(() => {
     // config may change during init, so wait for that, but for a very short time only
@@ -375,6 +628,19 @@ const Configurator = ({
   React.useEffect(() => {
     const validate = async () => {
       if (!configToCheck) return;
+
+      // 如果是临时项目ID（用于模板配置等场景），跳过API验证
+      const projectIdStr = project?.id?.toString() || "";
+      const isTempProject = projectIdStr && (projectIdStr.startsWith("temp-") || projectIdStr === "temp");
+      if (isTempProject) {
+        // 对于临时项目，生成示例数据用于预览
+        const sampleTask = generateSampleTaskFromConfig(configToCheck);
+        setData(sampleTask);
+        setConfigToDisplay(configToCheck);
+        setError(null);
+        setLoading(false);
+        return;
+      }
 
       setLoading(true);
 
@@ -474,19 +740,19 @@ const Configurator = ({
 
   const extra = (
     <p className={configClass.elem("tags-link")}>
-      Configure the labeling interface with tags.
+      使用标签配置标注界面。
       <br />
       <a href="https://labelstud.io/tags/" target="_blank" rel="noreferrer">
-        See all available tags
+        查看所有可用标签
       </a>
-      .
+      。
     </p>
   );
 
   return (
     <div className={configClass}>
       <div className={configClass.elem("container")}>
-        <h1>Labeling Interface{hasChanges ? " *" : ""}</h1>
+        <h1>标注界面{hasChanges ? " *" : ""}</h1>
         <header>
           <Button
             type="button"
@@ -496,14 +762,15 @@ const Configurator = ({
             look="outlined"
             aria-label="Browse templates"
           >
-            Browse Templates
+            浏览模板
           </Button>
-          <ToggleItems items={{ code: "Code", visual: "Visual" }} active={configure} onSelect={onSelect} />
+          <ToggleItems items={{ code: "代码", visual: "可视化" }} active={configure} onSelect={onSelect} />
         </header>
         <div className={configClass.elem("editor")}>
           {configure === "code" && (
             <div className={configClass.elem("code")} style={{ display: configure === "code" ? undefined : "none" }}>
               <CodeEditor
+                key={config} // 使用 config 作为 key，确保配置变化时重新渲染
                 name="code"
                 id="edit_code"
                 value={config}
@@ -541,7 +808,13 @@ const Configurator = ({
               {isEmptyConfig(config) && <EmptyConfigPlaceholder />}
               <ConfigureColumns columns={columns} project={project} template={template} />
               {template.controls.map((control) => (
-                <ConfigureControl control={control} template={template} key={control.getAttribute("name")} />
+                <ConfigureControl
+                  control={control}
+                  template={template}
+                  key={control.getAttribute("name")}
+                  api={api}
+                  onLabelsUpdate={onLabelsUpdate}
+                />
               ))}
               <ConfigureSettings template={template} />
             </div>
@@ -551,7 +824,9 @@ const Configurator = ({
           <Form.Actions size="small" extra={configure === "code" && extra} valid>
             {saved && (
               <div className={cn("form-indicator").toClassName()}>
-                <span className={cn("form-indicator").elem("item").mod({ type: "success" }).toClassName()}>Saved!</span>
+                <span className={cn("form-indicator").elem("item").mod({ type: "success" }).toClassName()}>
+                  已保存!
+                </span>
               </div>
             )}
             <Button
@@ -561,7 +836,7 @@ const Configurator = ({
               waiting={waiting}
               aria-label="Save configuration"
             >
-              {waiting ? "Saving..." : "Save"}
+              {waiting ? "保存中..." : "保存"}
             </Button>
             {isFF(FF_UNSAVED_CHANGES) && <UnsavedChanges hasChanges={hasChanges} onSave={onSave} />}
           </Form.Actions>
@@ -588,13 +863,16 @@ export const ConfigPage = ({
   disableSaveButton,
   show = true,
   hasChanges,
+  api,
 }) => {
   const [config, _setConfig] = React.useState("");
   const [mode, setMode] = React.useState("list"); // view | list
   const [selectedGroup, _setSelectedGroup] = React.useState(null);
   const [selectedRecipe, setSelectedRecipe] = React.useState(null);
   const [template, setCurrentTemplate] = React.useState(null);
-  const api = useAPI();
+  const internalApi = useAPI();
+  // 使用传入的api或内部的api
+  const finalApi = api || internalApi;
 
   const setSelectedGroup = React.useCallback(
     (group) => {
@@ -633,6 +911,13 @@ export const ConfigPage = ({
 
   React.useEffect(() => {
     const fetchData = async () => {
+      // 如果是临时项目ID，跳过数据列获取
+      const projectIdStr = project?.id?.toString() || "";
+      const isTempProject = projectIdStr && (projectIdStr.startsWith("temp-") || projectIdStr === "temp");
+      if (isTempProject) {
+        return;
+      }
+
       if (!externalColumns || (project && !columns)) {
         const res = await api.callApi("dataSummary", {
           params: { pk: project.id },
@@ -708,6 +993,8 @@ export const ConfigPage = ({
           onSaveClick={onSaveClick}
           warning={warning}
           hasChanges={hasChanges}
+          api={finalApi}
+          onLabelsUpdate={setConfig}
         />
       )}
     </div>

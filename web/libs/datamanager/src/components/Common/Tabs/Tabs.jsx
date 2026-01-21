@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { DragDropContext, Droppable } from "react-beautiful-dnd";
+import { DragDropContext } from "react-beautiful-dnd";
+import { StrictModeDroppable } from "./StrictModeDroppable";
 import { IconEllipsisVertical, IconPlus } from "@humansignal/icons";
 import { cn } from "../../../utils/bem";
 import { Button } from "@humansignal/ui";
@@ -46,7 +47,7 @@ export const Tabs = ({
       <div className={tabsCN.toString()}>
         <span className={tabsCN.elem("list").toString()}>
           <DragDropContext onDragEnd={onDragEnd}>
-            <Droppable droppableId="droppable" direction="horizontal">
+            <StrictModeDroppable droppableId="droppable" direction="horizontal">
               {(provided) => (
                 <div
                   className={tabsCN.elem("droppable").toString()}
@@ -57,7 +58,7 @@ export const Tabs = ({
                   {provided.placeholder}
                 </div>
               )}
-            </Droppable>
+            </StrictModeDroppable>
           </DragDropContext>
           {allowedActions.add !== false && (
             <Button size="small" look="string" variant="neutral" onClick={onAdd} data-leave>

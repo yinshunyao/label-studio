@@ -104,12 +104,7 @@ export const ErrorWrapper = ({
 
             <Space size="small">
               {preparedStackTrace && (
-                <Button
-                  disabled={copied}
-                  onClick={copyStacktrace}
-                  className="w-[100px]"
-                  aria-label="复制错误堆栈"
-                >
+                <Button disabled={copied} onClick={copyStacktrace} className="w-[100px]" aria-label="复制错误堆栈">
                   {copied ? "已复制" : "复制堆栈"}
                 </Button>
               )}

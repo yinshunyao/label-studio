@@ -82,10 +82,10 @@ const Model = types
         const errors = [];
 
         if (isDefined(self.min) && value < self.min) {
-          errors.push(`Value must be greater than or equal to ${self.min}`);
+          errors.push(`值必须大于或等于 ${self.min}`);
         }
         if (isDefined(self.max) && value > self.max) {
-          errors.push(`Value must be less than or equal to ${self.max}`);
+          errors.push(`值必须小于或等于 ${self.max}`);
         }
         if (isDefined(self.step)) {
           const step = Number.parseFloat(self.step);
@@ -100,11 +100,11 @@ const Model = types
             const lower = Math.floor(diff / step) * step + basis;
             const upper = lower + step;
             const decimals = step.toString().split(".")[1]?.length || 0;
-            errors.push(`The two nearest valid values are ${lower.toFixed(decimals)} and ${upper.toFixed(decimals)}`);
+            errors.push(`两个最接近的有效值是 ${lower.toFixed(decimals)} 和 ${upper.toFixed(decimals)}`);
           }
         }
         if (errors.length) {
-          InfoModal.warning(`Number "${value}" is not valid: ${errors.join(", ")}.`);
+          InfoModal.warning(`数字 "${value}" 无效：${errors.join("，")}。`);
           return false;
         }
         return true;
@@ -168,7 +168,7 @@ const Model = types
       },
 
       requiredModal() {
-        InfoModal.warning(self.requiredmessage || `Number "${self.name}" is required.`);
+        InfoModal.warning(self.requiredmessage || `数字 "${self.name}" 是必需的。`);
       },
 
       increaseValue() {

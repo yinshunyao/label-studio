@@ -25,15 +25,15 @@ export const DataStandardSelectModal = ({ onClose, onSelect }) => {
 
     try {
       const params = {};
-      
+
       if (searchValue.trim()) {
         params.search = searchValue.trim();
       }
-      
+
       if (statusFilter !== "all") {
         params.status = statusFilter;
       }
-      
+
       if (categoryFilter !== "all") {
         params.category = categoryFilter;
       }
@@ -44,7 +44,7 @@ export const DataStandardSelectModal = ({ onClose, onSelect }) => {
         errorFilter: (e) => e.error && e.error.includes("aborted"),
       });
 
-      if (data && typeof data === 'object') {
+      if (data && typeof data === "object") {
         setDataStandards(data.results || (Array.isArray(data) ? data : []));
       } else {
         setDataStandards([]);
@@ -147,7 +147,7 @@ export const DataStandardSelectModal = ({ onClose, onSelect }) => {
                   ]}
                 />
               </div>
-              
+
               <div className={rootClass.elem("filter-select")}>
                 <Select
                   value={categoryFilter}
@@ -159,7 +159,7 @@ export const DataStandardSelectModal = ({ onClose, onSelect }) => {
                   ]}
                 />
               </div>
-              
+
               <div className={rootClass.elem("search-input")}>
                 <Input
                   placeholder="搜索数据标准名称"
@@ -184,9 +184,9 @@ export const DataStandardSelectModal = ({ onClose, onSelect }) => {
               rowSelection={selectedStandard ? { [selectedStandard.id]: true } : {}}
               onRowSelectionChange={(updater) => {
                 const newSelection = typeof updater === "function" ? updater({}) : updater;
-                const selectedId = Object.keys(newSelection).find(key => newSelection[key]);
+                const selectedId = Object.keys(newSelection).find((key) => newSelection[key]);
                 if (selectedId) {
-                  const selected = dataStandards.find(std => std.id === parseInt(selectedId));
+                  const selected = dataStandards.find((std) => std.id === Number.parseInt(selectedId));
                   if (selected) {
                     setSelectedStandard(selected);
                   }
@@ -212,4 +212,3 @@ export const DataStandardSelectModal = ({ onClose, onSelect }) => {
     </div>
   );
 };
-

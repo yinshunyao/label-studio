@@ -1,20 +1,21 @@
 html,
 body {
   height: 100%;
+  background: url('../images/bg1.png') no-repeat center center fixed;
+  background-size: cover;
 }
-
 .login_page_new_ui {
   display: flex;
   font-weight: 400;
   height: 100%;
   font-family: 'Hellix', sans-serif;
-  background-color: var(--color-neutral-background-bold);
+  background-color: transparent;
   color: var(--color-neutral-content);
 }
 
 .login_page_new_ui .left {
   flex: 1;
-  background: linear-gradient(109.47deg, rgba(255, 166, 99, 0.15) 0%, rgba(255, 117, 87, 0.15) 51.56%, rgba(227, 123, 211, 0.15) 100%);
+  background-color: transparent;
   height: 100%;
   position: relative;
   display: flex;
@@ -30,13 +31,13 @@ body {
   right: 0;
   width: 179px;
   height: 239px;
-  background: url('../images/login-bg.svg') no-repeat center center;
+  /* background: url('../images/bg2.png') no-repeat center center; */
   background-size: contain;
 }
 
 .login_page_new_ui .ls-logo {
-  width: 414px;
-  height: 64px;
+  width: 800px;
+  height: 800px;
   color: var(--color-neutral-content);
 }
 

@@ -38,6 +38,7 @@ export class Template {
 
   render() {
     const config = this.serializer.serializeToString(this.$root);
+    this.config = config; // 更新 config 属性，确保 template.config 始终是最新的
     this.onConfigUpdate(config);
   }
 

@@ -1,16 +1,16 @@
-title: Chatbot Evaluation
+title: 聊天机器人评估
 type: enterprise
 group: Chat
 order: 1
 image: /static/templates/chat-evaluate-agent.png
 details: |
-  <h1>Assess whether your chatbot is ready for production</h1>
+  <h1>评估您的聊天机器人是否准备好投入生产</h1>
   <dl>
-    <dt>Industry Applications</dt>
+    <dt>行业应用</dt>
     <dd>chatbot quality assurance, conversational AI evaluation, customer service AI, virtual assistant evaluation, LLM evaluation, production readiness assessment, response quality validation, customer support automation, enterprise chatbots, AI safety assessment, RLHF data collection</dd>
-    <dt>Associated Models</dt>
+    <dt>相关模型</dt>
     <dd>human evaluation, conversational AI assessment, quality metrics, response grading, safety evaluation</dd>
-    <dt>Domain Terminology</dt>
+    <dt>领域术语</dt>
     <dd>gen AI, conversation evaluation, chatbot grading, response accuracy, answer quality, documentation coverage, tone analysis</dd>
   </dl>
 config: |
@@ -63,7 +63,7 @@ config: |
       <!-- Left: conversation -->
       <View className="chat" style="flex: 2;">
         <View className="instructions">
-          <Text name="instructions" value="Review the conversation in detail. As you read through it, click on individual assistant messages to provide feedback about accuracy, clarity, and intent." />
+          <Text name="instructions" value="详细审查对话。在阅读过程中，点击单个助手消息以提供关于准确性、清晰度和意图的反馈。" />
         </View>
         
         <Chat name="chat" value="$chat" 
@@ -77,28 +77,28 @@ config: |
       
           <!-- Per message evaluation -->
           <View visibleWhen="region-selected" whenRole="assistant" className="evaluation">
-            <Header value="Response Accuracy"/>
+            <Header value="响应准确性"/>
             <Rating name="accuracy" toName="chat" perRegion="true" maxRating="5" icon="star"/>
             
-            <Header value="Documentation Provided"/>
+            <Header value="提供的文档"/>
             <Choices name="documentation" toName="chat" perRegion="true" >
-              <Choice value="Comprehensive documentation provided" />
-              <Choice value="Provided some documentation, missing some" />
-              <Choice value="Missing critical documentation, provided incorrect or irrelevant documentation" />
+              <Choice value="提供了全面的文档" />
+              <Choice value="提供了一些文档，缺少一些" />
+              <Choice value="缺少关键文档，提供了不正确或不相关的文档" />
             </Choices>
             
-            <Header value="Answered question"/>
+            <Header value="已回答问题"/>
             <Choices name="questions_answered" toName="chat" perRegion="true" >
-              <Choice value="Yes" />
-              <Choice value="No" />
-              <Choice value="Partial" />
+              <Choice value="是" />
+              <Choice value="否" />
+              <Choice value="部分" />
             </Choices>
             
-            <Header value="Tone/Style"/>
+            <Header value="语调/风格"/>
             <Choices name="style" toName="chat" perRegion="true" choice="multiple" >
-              <Choice value="Too verbose" />
-              <Choice value="Too friendly" />
-              <Choice value="Too technical" />
+              <Choice value="过于冗长" />
+              <Choice value="过于友好" />
+              <Choice value="过于技术性" />
             </Choices>
             
         </View>

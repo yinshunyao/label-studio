@@ -553,7 +553,7 @@ Form.Indicator = () => {
     <div className={cn("form-indicator").toClassName()}>
       <Oneof value={state}>
         <span className={cn("form-indicator").elem("item").mod({ type: state }).toClassName()} case="success">
-          Saved!
+          已保存!
         </span>
       </Oneof>
     </div>

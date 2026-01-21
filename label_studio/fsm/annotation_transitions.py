@@ -46,17 +46,47 @@ class AnnotationSubmittedTransition(ModelChangeTransition):
         Post-transition hook for annotation submission.
 
         Updates task state to COMPLETED when annotation is submitted.
+        Updates task_status based on current status:
+        - If task_status is "标注中" (ANNOTATING), change to "质检中" (QUALITY_CHECKING)
         Then updates project state based on task completion status.
         Handles "cold start" scenarios where task may not have state record yet.
         """
+        import logging
         from fsm.project_transitions import update_project_state_after_task_change
         from fsm.state_choices import TaskStateChoices
         from fsm.state_manager import StateManager
         from fsm.utils import get_or_initialize_state
+        from tasks.choices import TaskStatusChoices
 
+        logger = logging.getLogger(__name__)
         annotation = context.entity
         task = annotation.task
         project = annotation.project
+
+        # Update task_status based on current status
+        # "标注中" 状态的任务可以 "提交"标注结果，任务状态变更为 "质检中"
+        current_task_status = str(task.task_status).strip()
+        # Django TextChoices store values as strings in the database
+        annotating_status_value = '标注中'
+        quality_checking_status_value = '质检中'
+        logger.info(
+            f"AnnotationSubmittedTransition: Checking task_status update for task {task.id}, "
+            f"current_status='{current_task_status}'"
+        )
+        
+        if current_task_status == annotating_status_value or current_task_status == '标注中':
+            logger.info(
+                f"AnnotationSubmittedTransition: Updating task {task.id} status from '{current_task_status}' "
+                f"to '{quality_checking_status_value}'"
+            )
+            task.task_status = quality_checking_status_value
+            task.save(update_fields=['task_status'], skip_fsm=True)
+            logger.info(f"AnnotationSubmittedTransition: Task {task.id} status successfully updated to '{task.task_status}'")
+        else:
+            logger.info(
+                f"AnnotationSubmittedTransition: Task {task.id} status is '{current_task_status}', "
+                f"not '{annotating_status_value}', skipping status update"
+            )
 
         # Get current task state (initialize if needed)
         current_task_state = StateManager.get_current_state_value(task)
@@ -108,5 +138,53 @@ class AnnotationUpdatedTransition(ModelChangeTransition):
         }
 
     def post_transition_hook(self, context: TransitionContext, state_record: StateModelType) -> None:
-        """Post-transition hook for annotation updates."""
-        pass
+        """
+        Post-transition hook for annotation updates.
+        
+        Updates task_status based on current status:
+        - "质检中" 和 "复检中" 状态的任务可以 "更新" 标注结果，任务状态不变
+        - "整改中" 状态的任务可以 "更新" 标注结果，任务状态变更为 "复检中"
+        """
+        import logging
+        from tasks.choices import TaskStatusChoices
+        from tasks.models import Task
+
+        logger = logging.getLogger(__name__)
+        annotation = context.entity
+        
+        # 从数据库重新获取 task 对象，确保获取最新的状态
+        try:
+            task = Task.objects.get(pk=annotation.task_id)
+        except Task.DoesNotExist:
+            logger.error(f"Task {annotation.task_id} not found for annotation {annotation.id}")
+            return
+
+        # Update task_status based on current status
+        current_task_status = str(task.task_status).strip()
+        # Django TextChoices store values as strings in the database
+        correction_status_value = '整改中'
+        recheck_status_value = '复检中'
+        
+        logger.info(
+            f"AnnotationUpdatedTransition: annotation_id={annotation.id}, "
+            f"task_id={task.id}, current_task_status='{current_task_status}', "
+            f"correction_status_value='{correction_status_value}'"
+        )
+        
+        # 使用字符串比较，确保能正确匹配
+        if current_task_status == correction_status_value or current_task_status == '整改中':
+            # "整改中" 状态的任务可以 "更新" 标注结果，任务状态变更为 "复检中"
+            logger.info(
+                f"AnnotationUpdatedTransition: Updating task {task.id} status from '{current_task_status}' to '{recheck_status_value}'"
+            )
+            task.task_status = recheck_status_value
+            # 使用 skip_fsm=True 避免触发 task 的 FSM transition，因为我们只是在更新 task_status
+            task.save(update_fields=['task_status'], skip_fsm=True)
+            logger.info(f"AnnotationUpdatedTransition: Task {task.id} status successfully updated to '{task.task_status}'")
+        else:
+            logger.info(
+                f"AnnotationUpdatedTransition: Task {task.id} status is '{current_task_status}', "
+                f"not '{correction_status_value}', skipping status update"
+            )
+        # "质检中" 和 "复检中" 状态的任务可以 "更新" 标注结果，任务状态不变
+        # 不需要额外处理

@@ -135,10 +135,10 @@ const Model = types
     hideable: true,
 
     editableFields: [
-      { property: "x", label: "X" },
-      { property: "y", label: "Y" },
-      { property: "radiusX", label: "Rx" },
-      { property: "radiusY", label: "Ry" },
+      { property: "x", label: "X轴" },
+      { property: "y", label: "Y轴" },
+      { property: "radiusX", label: "半径X" },
+      { property: "radiusY", label: "半径Y" },
       { property: "rotation", label: "icon:angle" },
     ],
   }))

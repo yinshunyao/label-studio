@@ -64,7 +64,7 @@ export const Filters = injector(({ views, currentView, filters }) => {
             />
           ))
         ) : (
-          <div className={cn("filters").elem("empty").toClassName()}>No filters applied</div>
+          <div className={cn("filters").elem("empty").toClassName()}>未应用筛选条件</div>
         )}
       </div>
       <div className={cn("filters").elem("actions").toClassName()}>
@@ -82,9 +82,9 @@ export const Filters = injector(({ views, currentView, filters }) => {
             look="string"
             type="link"
             size="small"
-            tooltip="Pin to sidebar"
+            tooltip="固定到侧边栏"
             onClick={() => views.expandFilters()}
-            aria-label="Pin filters to sidebar"
+            aria-label="将筛选条件固定到侧边栏"
           >
             <IconChevronRight className="!w-4 !h-4" />
           </Button>

@@ -81,10 +81,10 @@ examples.slice(1).forEach((example) =>
         // so click the bin button in entity's info block
         AtDetails.clickDeleteRegion();
         AtOutliner.seeRegions(count - 1);
-        AtTopbar.clickAria("Reset");
+        AtTopbar.clickAria("重置");
         AtOutliner.seeRegions(count);
         // Reset is undoable
-        AtTopbar.clickAria("Undo");
+        AtTopbar.clickAria("撤销");
 
         // so after all these manipulations first region should be deleted
         restored = await I.executeScript(serialize);
@@ -94,7 +94,7 @@ examples.slice(1).forEach((example) =>
         );
       }
       // Click on annotation copy button
-      AtTopbar.clickAria("Copy Annotation");
+      AtTopbar.clickAria("复制标注");
 
       // Check if new annotation exists
       AtTopbar.seeAnnotationAt(2);

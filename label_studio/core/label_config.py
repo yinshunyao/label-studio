@@ -143,27 +143,41 @@ def extract_data_types(label_config):
     data_type = {}
     parent = xml.findall('.//*[@value]')
     for match in parent:
-        if not match.get('name'):
-            continue
         name = match.get('value')
+        has_name = match.get('name') is not None
 
         # simple one
         if len(name) > 1 and (name[0] == '$'):
-            name = name[1:]
+            var_name = name[1:]
             # video has highest priority, e.g.
             # for <Video value="url"/> <Audio value="url"> it must be data_type[url] = Video
-            if data_type.get(name) != 'Video':
-                data_type[name] = match.tag
+            if data_type.get(var_name) != 'Video':
+                # For tags with 'name' attribute, use the tag type (Image, Audio, etc.)
+                # For tags without 'name' (like Header), use 'String' as default type
+                if has_name:
+                    data_type[var_name] = match.tag
+                else:
+                    # Only add if not already present with a higher priority type
+                    if var_name not in data_type:
+                        data_type[var_name] = 'String'
 
-        # regex
+        # regex - extract all variables from value attribute
         else:
             pattern = r'\$\w+'  # simple one: r'\$\w+'
             regex = re.findall(pattern, name)
-            first = regex[0][1:] if len(regex) > 0 else ''
-
-            if first:
-                if data_type.get(first) != 'Video':
-                    data_type[first] = match.tag
+            
+            for var_match in regex:
+                var_name = var_match[1:]  # Remove the '$' prefix
+                if var_name:
+                    # For tags with 'name' attribute, use the tag type
+                    # For tags without 'name', use 'String' as default type
+                    if has_name:
+                        if data_type.get(var_name) != 'Video':
+                            data_type[var_name] = match.tag
+                    else:
+                        # Only add if not already present with a higher priority type
+                        if var_name not in data_type:
+                            data_type[var_name] = 'String'
 
     return data_type
 
@@ -196,6 +210,33 @@ def get_all_control_tag_tuples(label_config):
 
 def get_all_object_tag_names(label_config):
     return set(extract_data_types(label_config))
+
+
+def extract_json_value_type_fields(label_config):
+    """Extract field names that have valueType='json' from label config
+    
+    Returns:
+        dict: Mapping of field_name -> tag_name for fields with valueType='json'
+    """
+    xml = parse_config_to_xml(label_config)
+    if xml is None:
+        return {}
+    
+    json_fields = {}
+    # Find all tags with value and valueType attributes
+    for match in xml.findall('.//*[@value]'):
+        value_attr = match.get('value')
+        value_type = match.get('valueType') or match.get('valuetype')
+        
+        if value_type and value_type.lower() == 'json' and value_attr:
+            # Extract variable name from value attribute
+            # Support both simple ($field) and complex (text with $field) formats
+            pattern = r'\$(\w+)'
+            matches = re.findall(pattern, value_attr)
+            for field_name in matches:
+                json_fields[field_name] = match.tag
+    
+    return json_fields
 
 
 def config_line_stipped(c):

@@ -2,7 +2,16 @@ import { useState, useEffect, useMemo } from "react";
 import { useHistory } from "react-router";
 import { useFixedLocation } from "../../providers/RoutesProvider";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
-import { IconBell, IconHelp, IconPersonInCircle, IconDoor, IconSearch, IconTerminal, IconFolder, IconPeople } from "@humansignal/icons";
+import {
+  IconBell,
+  IconHelp,
+  IconPersonInCircle,
+  IconDoor,
+  IconSearch,
+  IconTerminal,
+  IconFolder,
+  IconPeople,
+} from "@humansignal/icons";
 import { DropdownTrigger } from "@humansignal/ui";
 import { Menu } from "../Menu/Menu";
 import { pages } from "@humansignal/app-common";
@@ -15,9 +24,7 @@ const getMenuConfig = () => [
   {
     title: "任务管理",
     icon: IconTerminal,
-    children: [
-      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" },
-    ],
+    children: [{ title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" }],
   },
   {
     title: "数据资产",
@@ -50,12 +57,12 @@ const getMenuConfig = () => [
 // Logo图标组件
 const BrandMark = () => (
   <div className="brandMark" aria-hidden="true">
-    <svg 
-      viewBox="0 0 24 24" 
-      fill="none" 
-      strokeLinecap="round" 
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      strokeLinecap="round"
       strokeLinejoin="round"
-      style={{ width: '16px', height: '16px', display: 'block' }}
+      style={{ width: "16px", height: "16px", display: "block" }}
     >
       <path d="M4 10.5 12 4l8 6.5v8.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
       <path d="M9 20v-7h6v7" />
@@ -98,7 +105,7 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
   }
 
   const userRoleCode = user?.role_code;
-  
+
   // 安全地获取菜单权限
   let menuPermissions = {};
   try {
@@ -117,22 +124,25 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
   // 根据当前路径找到对应的菜单项，只显示当前页面对应的"一级菜单 > 二级菜单"
   const currentMenuItem = useMemo(() => {
     if (!location || !location.pathname) return null;
-    
+
     const path = location.pathname;
     const permissionMap = {
-      "任务管理": menuPermissions.tasksCenter,
-      "数据资产": menuPermissions.dataAssets,
-      "高质量数据集": menuPermissions.hqDataset,
-      "系统设置": menuPermissions.systemSettings,
+      任务管理: menuPermissions.tasksCenter,
+      数据资产: menuPermissions.dataAssets,
+      高质量数据集: menuPermissions.hqDataset,
+      系统设置: menuPermissions.systemSettings,
     };
 
     // 遍历菜单配置，找到匹配当前路径的菜单项
     for (const group of MENU_CONFIG) {
       if (!permissionMap[group.title]) continue;
-      
+
       for (const child of group.children) {
         // 精确匹配或前缀匹配（确保匹配完整路径段）
-        if (path === child.path || (path.startsWith(child.path) && (path[child.path.length] === undefined || path[child.path.length] === '/'))) {
+        if (
+          path === child.path ||
+          (path.startsWith(child.path) && (path[child.path.length] === undefined || path[child.path.length] === "/"))
+        ) {
           return {
             value: `${group.title}-${child.title}`,
             label: `${group.title} > ${child.title}`,
@@ -143,9 +153,16 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
         }
       }
     }
-    
+
     return null;
-  }, [location?.pathname, menuPermissions.tasksCenter, menuPermissions.dataAssets, menuPermissions.hqDataset, menuPermissions.systemSettings, MENU_CONFIG]);
+  }, [
+    location?.pathname,
+    menuPermissions.tasksCenter,
+    menuPermissions.dataAssets,
+    menuPermissions.hqDataset,
+    menuPermissions.systemSettings,
+    MENU_CONFIG,
+  ]);
 
   // 根据当前菜单项更新状态
   useEffect(() => {
@@ -211,19 +228,33 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
         <div className="brand">
           <BrandMark />
           <div className="brandText">
-            <div className="title">高质量数据集建设系统</div>
+            <div className="titleLine">
+              <span className="titleFirst">高质量数据集</span>
+            </div>
+            <div className="titleLine">
+              <span className="titleSecond">建设系统</span>
+            </div>
           </div>
         </div>
       </div>
     );
   }
 
+  const handleBrandClick = () => {
+    history.push("/tasks-center");
+  };
+
   return (
     <div className="titlebar">
-      <div className="brand">
+      <div className="brand" onClick={handleBrandClick} style={{ cursor: "pointer" }}>
         <BrandMark />
         <div className="brandText">
-          <div className="title">高质量数据集建设系统</div>
+          <div className="titleLine">
+            <span className="titleFirst">高质量数据集</span>
+          </div>
+          <div className="titleLine">
+            <span className="titleSecond">建设系统</span>
+          </div>
           <div className="sub" title="数据集">
             {/* 数据集名称可以在这里显示 */}
           </div>
@@ -231,22 +262,13 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
       </div>
 
       {currentMenuItem && (
-        <SegmentedControl
-          items={[currentMenuItem]}
-          activeValue={currentFlowState}
-          onChange={handleFlowChange}
-        />
+        <SegmentedControl items={[currentMenuItem]} activeValue={currentFlowState} onChange={handleFlowChange} />
       )}
 
       <div className="topSearch" aria-label="全局搜索">
         <form className="searchBox" onSubmit={handleSearchSubmit}>
           <IconSearch className="searchIcon" />
-          <input
-            id="globalSearch"
-            placeholder="搜索任务、数据、标注…"
-            value={searchValue}
-            onChange={handleSearch}
-          />
+          <input id="globalSearch" placeholder="搜索任务、数据、标注…" value={searchValue} onChange={handleSearch} />
           <button type="submit" className="searchButton" title="搜索">
             <IconSearch />
           </button>
@@ -265,11 +287,7 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
           align="right"
           content={
             <Menu>
-              <Menu.Item
-                icon={<IconPersonInCircle />}
-                label="账户设置"
-                href={pages.AccountSettingsPage.path}
-              />
+              <Menu.Item icon={<IconPersonInCircle />} label="账户设置" href={pages.AccountSettingsPage.path} />
               <Menu.Item icon={<IconDoor />} label="退出登录" href={absoluteURL("/logout")} data-external />
             </Menu>
           }
@@ -284,4 +302,3 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
     </div>
   );
 };
-

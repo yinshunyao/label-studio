@@ -32,7 +32,7 @@ export const Comments: FC<{ annotationStore: any; commentStore: any; cacheKey?: 
     useEffect(() => {
       const confirmCommentsLoss = (e: any) => {
         if (commentStore.hasUnsaved) {
-          e.returnValue = "You have unpersisted comments which will be lost if continuing.";
+          e.returnValue = "您有未保存的评论，如果继续将丢失。";
         }
 
         return e;

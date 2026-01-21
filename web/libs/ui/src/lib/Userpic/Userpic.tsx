@@ -73,9 +73,9 @@ export const Userpic = forwardRef(
       medium: 32,
       large: 48,
     };
-    
+
     const numericSize = typeof size === "string" ? sizeMap[size] : size;
-    
+
     if (numericSize && typeof numericSize === "number") {
       style = Object.assign({ width: numericSize, height: numericSize, fontSize: numericSize * 0.4 }, style ?? {});
     }

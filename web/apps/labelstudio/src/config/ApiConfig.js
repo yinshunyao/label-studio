@@ -26,6 +26,12 @@ export const API_CONFIG = {
     createProject: "POST:/projects",
     deleteProject: "DELETE:/projects/:pk",
     projectResetCache: "POST:/projects/:pk/summary/reset",
+    // Quality Report
+    projectQualityReport: "/projects/:pk/quality-report",
+    projectQualityReportCompliance: "PATCH:/projects/:pk/quality-report/compliance",
+    projectQualityReportDetails: "PATCH:/projects/:pk/quality-report/details",
+    projectQualityReportSubmit: "POST:/projects/:pk/quality-report/submit",
+    projectQualityReportReview: "POST:/projects/:pk/quality-report/review",
 
     // Tasks Center
     "tasks-center": "/tasks-center",
@@ -38,6 +44,7 @@ export const API_CONFIG = {
     "tasks-center-config-retrieve": "/tasks-center/config/:pk/retrieve",
     "tasks-center-start": "POST:/tasks-center/:pk/start",
     "tasks-center-reset": "POST:/tasks-center/:pk/reset",
+    "tasks-center-submit": "POST:/tasks-center/:pk/submit",
 
     // Roles and Permissions
     roles: "/roles",

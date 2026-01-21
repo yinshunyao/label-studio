@@ -48,11 +48,7 @@ const displayErrorModal = (errorDetails: FormattedError) => {
     unique: "network-error",
     allowClose: !isShutdown,
     body: isShutdown ? (
-      <ErrorWrapper
-        possum={false}
-        title={"Connection refused"}
-        message={"Server not responding. Is it still running?"}
-      />
+      <ErrorWrapper possum={false} title={"连接被拒绝"} message={"服务器无响应，是否仍在运行？"} />
     ) : (
       <ErrorWrapper
         {...formattedError}
@@ -138,7 +134,7 @@ export const ApiProvider = forwardRef<ApiContextType, PropsWithChildren<Record<s
         redirectUrl = absoluteURL("/projects");
       }
 
-      sessionStorage.setItem("redirectMessage", "The page or resource you were looking for does not exist.");
+      sessionStorage.setItem("redirectMessage", "您查找的页面或资源不存在。");
       location.href = redirectUrl;
     }
   }, []);

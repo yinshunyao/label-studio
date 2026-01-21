@@ -65,7 +65,7 @@ def save_user(request, next_page, user_form):
         org = Organization.objects.first()
         org.add_user(user)
     else:
-        org = Organization.create_organization(created_by=user, title='Label Studio')
+        org = Organization.create_organization(created_by=user, title='高质量数据集建设系统')
     user.active_organization = org
     user.save(update_fields=['active_organization'])
 

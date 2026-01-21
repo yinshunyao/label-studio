@@ -335,7 +335,7 @@ export class LSFWrapper {
     this.datamanager.invoke("navigate", "projects");
   }
 
-  selectTask(task, annotationID, fromHistory = false) {
+  async selectTask(task, annotationID, fromHistory = false) {
     const needsAnnotationsMerge = task && this.task?.id === task.id;
     const annotations = needsAnnotationsMerge ? [...this.annotations] : [];
 
@@ -347,16 +347,31 @@ export class LSFWrapper {
 
     this.loadUserLabels();
 
-    this.setLSFTask(task, annotationID, fromHistory);
+    await this.setLSFTask(task, annotationID, fromHistory);
   }
 
-  setLSFTask(task, annotationID, fromHistory, selectPrediction = false) {
+  async setLSFTask(task, annotationID, fromHistory, selectPrediction = false) {
     if (!this.lsf) return;
 
     const hasChangedTasks = this.lsf?.task?.id !== task?.id && task?.id;
 
     this.setLoading(true, hasChangedTasks);
-    const lsfTask = taskToLSFormat(task);
+    let lsfTask = taskToLSFormat(task);
+
+    // Expand JSON file fields in labeling/review interface
+    // Extract all $ variables from template and expand JSON fields if needed
+    if (lsfTask && lsfTask.data && this.lsf.config) {
+      try {
+        const { expandJsonFileFields } = await import("../../../editor/src/utils/data");
+        lsfTask = {
+          ...lsfTask,
+          data: await expandJsonFileFields(lsfTask.data, this.lsf.config),
+        };
+      } catch (e) {
+        console.warn("Failed to expand JSON file fields:", e);
+      }
+    }
+
     const isRejectedQueue = isDefined(task.default_selected_annotation);
     const taskList = this.datamanager.store.taskStore.list;
     // annotations are set in LSF only and order in DM only, so combine them
@@ -393,7 +408,7 @@ export class LSFWrapper {
     // undefined or true for backward compatibility
     this.lsf.toggleInterface("postpone", this.task.allow_postpone !== false);
     this.lsf.toggleInterface("topbar:task-counter", true);
-    this.lsf.assignTask(task);
+    this.lsf.assignTask(lsfTask);
     this.lsf.initializeStore(lsfTask);
     this.setAnnotation(annotationID, fromHistory || isRejectedQueue, selectPrediction);
     this.setLoading(false);

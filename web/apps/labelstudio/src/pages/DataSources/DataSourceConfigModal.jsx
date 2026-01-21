@@ -118,7 +118,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [hasMore, setHasMore] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const previewPageSize = 10; // 每页显示10条
-  
+
   // 服务器文件存储目录浏览相关状态
   const [browsingPath, setBrowsingPath] = useState("");
   const [browseDirectories, setBrowseDirectories] = useState([]);
@@ -181,13 +181,13 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   // 浏览服务器文件存储目录
   const browseLocalStorage = async (path = "") => {
     if (formData.storage_type !== "local") return;
-    
+
     setLoadingBrowse(true);
     try {
       const result = await api.callApi("localStorageBrowse", {
         params: path ? { path } : {},
       });
-      
+
       if (result.success) {
         setBrowsingPath(result.path || "");
         setBrowseDirectories(result.directories || []);
@@ -208,7 +208,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     handleConnectionConfigChange("server_path", dirPath);
   };
 
-      // 当切换到步骤3且是服务器文件存储时，自动加载根目录
+  // 当切换到步骤3且是服务器文件存储时，自动加载根目录
   useEffect(() => {
     if (currentStep === 3 && formData.storage_type === "local") {
       const currentPath = formData.connection_config?.server_path || "";
@@ -251,7 +251,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   // 验证当前步骤
   const validateStep = (step) => {
     const newErrors = {};
-    
+
     if (step === 1) {
       if (!formData.name.trim()) {
         newErrors.name = "数据源名称不能为空";
@@ -291,7 +291,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         newErrors.confirmed = "请确认信息无误";
       }
     }
-    
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -301,12 +301,12 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     if (!validateStep(currentStep)) {
       return;
     }
-    
+
     if (currentStep === 3) {
       // 步骤3完成后，加载文件预览
       loadPreview();
     }
-    
+
     if (currentStep < 4) {
       setCurrentStep(currentStep + 1);
     }
@@ -324,19 +324,19 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     setLoadingPreview(true);
     try {
       const config = formData.connection_config || {};
-      
+
       // 如果是服务器文件存储，直接使用浏览接口
       if (formData.storage_type === "local") {
         const relativePath = config.server_path || "";
         const result = await api.callApi("localStorageBrowse", {
           params: relativePath ? { path: relativePath } : {},
         });
-        
+
         if (result.success) {
           // 合并目录和文件
           const allItems = [
-            ...(result.directories || []).map(d => ({ ...d, isDirectory: true })),
-            ...(result.files || []).map(f => ({ ...f, isDirectory: false })),
+            ...(result.directories || []).map((d) => ({ ...d, isDirectory: true })),
+            ...(result.files || []).map((f) => ({ ...f, isDirectory: false })),
           ];
           setAllPreviewFiles(allItems);
           // 初始只显示前10条
@@ -358,11 +358,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           const result = await api.callApi("localStorageBrowse", {
             params: relativePath ? { path: relativePath } : {},
           });
-          
+
           if (result.success) {
             const allItems = [
-              ...(result.directories || []).map(d => ({ ...d, isDirectory: true })),
-              ...(result.files || []).map(f => ({ ...f, isDirectory: false })),
+              ...(result.directories || []).map((d) => ({ ...d, isDirectory: true })),
+              ...(result.files || []).map((f) => ({ ...f, isDirectory: false })),
             ];
             setAllPreviewFiles(allItems);
             const initialFiles = allItems.slice(0, previewPageSize);
@@ -381,13 +381,13 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             const filesResult = await api.callApi("dataSourcePreviewFiles", {
               params: { id: dataSource.id, limit: 100 },
             });
-            
+
             if (filesResult.success) {
               const files = filesResult.files || [];
               // 处理返回的文件列表，确保格式一致
-              const formattedFiles = files.map(file => ({
+              const formattedFiles = files.map((file) => ({
                 ...file,
-                isDirectory: file.type === 'directory',
+                isDirectory: file.type === "directory",
                 file_type: file.file_type || file.type,
               }));
               setAllPreviewFiles(formattedFiles);
@@ -427,7 +427,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   // 加载更多文件
   const loadMoreFiles = () => {
     if (loadingMore || !hasMore) return;
-    
+
     setLoadingMore(true);
     try {
       const currentCount = displayedFiles.length;
@@ -453,18 +453,21 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const handlePreviewFile = (file) => {
     if (formData.storage_type === "local") {
       // 优先使用 relative_path，如果没有则尝试构建路径
-      const filePath = file.relative_path || file.path || (file.name ? `${formData.connection_config?.server_path || ''}/${file.name}`.replace(/^\/+/, '') : '');
-      
+      const filePath =
+        file.relative_path ||
+        file.path ||
+        (file.name ? `${formData.connection_config?.server_path || ""}/${file.name}`.replace(/^\/+/, "") : "");
+
       if (!filePath) {
         alert("无法获取文件路径");
         return;
       }
-      
+
       // 构建预览页面URL，使用专门的预览页面路由
       const previewPageUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/data-sources/preview?path=${encodeURIComponent(filePath)}`;
-      
+
       // 在新窗口打开预览页面
-      window.open(previewPageUrl, '_blank');
+      window.open(previewPageUrl, "_blank");
     } else {
       alert("文件预览功能仅支持服务器文件存储");
     }
@@ -527,21 +530,22 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         {STEPS.map((step, index) => {
           const isActive = currentStep === step.id;
           const isCompleted = currentStep > step.id;
-          
+
           return (
             <div
               key={step.id}
-              className={rootClass.elem("step").mod({ active: isActive, completed: isCompleted, clickable: true }).toClassName()}
+              className={rootClass
+                .elem("step")
+                .mod({ active: isActive, completed: isCompleted, clickable: true })
+                .toClassName()}
               onClick={() => {
                 // 允许点击任意步骤进行跳转
                 setCurrentStep(step.id);
               }}
-              style={{ cursor: 'pointer' }}
+              style={{ cursor: "pointer" }}
             >
               <div className={rootClass.elem("step-content-wrapper")}>
-                <div className={rootClass.elem("step-number")}>
-                  {step.id}
-                </div>
+                <div className={rootClass.elem("step-number")}>{step.id}</div>
                 <div className={rootClass.elem("step-info")}>
                   <div className={rootClass.elem("step-title")}>{step.title}</div>
                   <div className={rootClass.elem("step-index")}>{step.id}/4</div>
@@ -558,12 +562,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const renderStep1 = () => {
     return (
       <div className={rootClass.elem("step-form")}>
-
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
             1. 数据源核心信息
           </Typography>
-          
+
           <div className={rootClass.elem("form-row")}>
             <div className={rootClass.elem("form-group").mod({ half: true })}>
               <label className={rootClass.elem("form-label")}>
@@ -576,24 +579,18 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 placeholder="请输入数据源名称"
                 className={errors.name ? rootClass.elem("form-input-error") : ""}
               />
-              {errors.name && (
-                <div className={rootClass.elem("error-message")}>{errors.name}</div>
-              )}
+              {errors.name && <div className={rootClass.elem("error-message")}>{errors.name}</div>}
             </div>
 
             <div className={rootClass.elem("form-group").mod({ half: true })}>
-              <label className={rootClass.elem("form-label")}>
-                数据源编号
-              </label>
+              <label className={rootClass.elem("form-label")}>数据源编号</label>
               <Input
                 type="text"
                 value={formData.code}
                 onChange={(e) => handleFieldChange("code", e.target.value)}
                 placeholder="系统自动生成，可编辑"
               />
-              <div className={rootClass.elem("form-hint")}>
-                系统自动生成，可编辑
-              </div>
+              <div className={rootClass.elem("form-hint")}>系统自动生成，可编辑</div>
             </div>
           </div>
 
@@ -613,7 +610,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           <Typography variant="h5" className={rootClass.elem("section-title")}>
             2. 数据源分类
           </Typography>
-          
+
           <div className={rootClass.elem("form-group")}>
             <label className={rootClass.elem("form-label")}>
               请选择分类 <span className={rootClass.elem("required")}>*</span>
@@ -626,9 +623,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 placeholder="请选择数据源分类"
               />
             </div>
-            {errors.category && (
-              <div className={rootClass.elem("error-message")}>{errors.category}</div>
-            )}
+            {errors.category && <div className={rootClass.elem("error-message")}>{errors.category}</div>}
           </div>
         </div>
 
@@ -636,11 +631,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           <Typography variant="h5" className={rootClass.elem("section-title")}>
             3. 数据源分组
           </Typography>
-          
+
           <div className={rootClass.elem("form-group")}>
-            <label className={rootClass.elem("form-label")}>
-              请选择分组
-            </label>
+            <label className={rootClass.elem("form-label")}>请选择分组</label>
             <div className={rootClass.elem("select-wrapper")}>
               <Select
                 value={formData.group}
@@ -663,7 +656,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const renderStep2 = () => {
     return (
       <div className={rootClass.elem("step-form")}>
-
         <div className={rootClass.elem("storage-types")}>
           {Object.entries(storageTypesByCategory).map(([category, types]) => (
             <div key={category} className={rootClass.elem("storage-category")}>
@@ -695,9 +687,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             </div>
           ))}
         </div>
-        {errors.storage_type && (
-          <div className={rootClass.elem("error-message")}>{errors.storage_type}</div>
-        )}
+        {errors.storage_type && <div className={rootClass.elem("error-message")}>{errors.storage_type}</div>}
       </div>
     );
   };
@@ -705,10 +695,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   // 渲染步骤3：连接配置
   const renderStep3 = () => {
     const config = formData.connection_config || {};
-    
+
     return (
       <div className={rootClass.elem("step-form")}>
-
         {formData.storage_type === "local" && (
           <div className={rootClass.elem("connection-form")}>
             <div className={rootClass.elem("form-group")}>
@@ -722,27 +711,21 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 placeholder="选择或输入相对路径，如 project_a/dataset1"
                 readOnly
               />
-              {errors.server_path && (
-                <div className={rootClass.elem("error-message")}>{errors.server_path}</div>
-              )}
-              <div className={rootClass.elem("form-hint")}>
-                在下方目录浏览器中选择路径，或直接输入相对路径
-              </div>
+              {errors.server_path && <div className={rootClass.elem("error-message")}>{errors.server_path}</div>}
+              <div className={rootClass.elem("form-hint")}>在下方目录浏览器中选择路径，或直接输入相对路径</div>
             </div>
 
             {/* 目录浏览器 */}
             {browsingPath !== undefined && (
               <div className={rootClass.elem("directory-browser")}>
                 <div className={rootClass.elem("browser-header")}>
-                  <Typography variant="body2">
-                    当前路径: {browsingPath || "(根目录)"}
-                  </Typography>
+                  <Typography variant="body2">当前路径: {browsingPath || "(根目录)"}</Typography>
                   {browsingPath && (
                     <Button
                       variant="ghost"
                       size="small"
                       onClick={() => {
-                        const parentPath = browsingPath.split('/').slice(0, -1).join('/');
+                        const parentPath = browsingPath.split("/").slice(0, -1).join("/");
                         browseLocalStorage(parentPath);
                       }}
                     >
@@ -789,18 +772,14 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             )}
 
             <div className={rootClass.elem("form-group")}>
-              <label className={rootClass.elem("form-label")}>
-                （可选）文件过滤规则
-              </label>
+              <label className={rootClass.elem("form-label")}>（可选）文件过滤规则</label>
               <Input
                 type="text"
                 value={config.file_filter || ""}
                 onChange={(e) => handleConnectionConfigChange("file_filter", e.target.value)}
                 placeholder="*.jpg, *.png"
               />
-              <div className={rootClass.elem("form-hint")}>
-                例如：*.jpg, *.png
-              </div>
+              <div className={rootClass.elem("form-hint")}>例如：*.jpg, *.png</div>
             </div>
           </div>
         )}
@@ -817,9 +796,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 onChange={(e) => handleConnectionConfigChange("endpoint", e.target.value)}
                 placeholder="http://minio.example.com:9000"
               />
-              {errors.endpoint && (
-                <div className={rootClass.elem("error-message")}>{errors.endpoint}</div>
-              )}
+              {errors.endpoint && <div className={rootClass.elem("error-message")}>{errors.endpoint}</div>}
             </div>
 
             <div className={rootClass.elem("form-row")}>
@@ -833,9 +810,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                   onChange={(e) => handleConnectionConfigChange("access_key", e.target.value)}
                   placeholder="Access Key"
                 />
-                {errors.access_key && (
-                  <div className={rootClass.elem("error-message")}>{errors.access_key}</div>
-                )}
+                {errors.access_key && <div className={rootClass.elem("error-message")}>{errors.access_key}</div>}
               </div>
 
               <div className={rootClass.elem("form-group").mod({ half: true })}>
@@ -848,9 +823,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                   onChange={(e) => handleConnectionConfigChange("secret_key", e.target.value)}
                   placeholder="Secret Key"
                 />
-                {errors.secret_key && (
-                  <div className={rootClass.elem("error-message")}>{errors.secret_key}</div>
-                )}
+                {errors.secret_key && <div className={rootClass.elem("error-message")}>{errors.secret_key}</div>}
               </div>
             </div>
 
@@ -864,15 +837,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 onChange={(e) => handleConnectionConfigChange("bucket_name", e.target.value)}
                 placeholder="Bucket Name"
               />
-              {errors.bucket_name && (
-                <div className={rootClass.elem("error-message")}>{errors.bucket_name}</div>
-              )}
+              {errors.bucket_name && <div className={rootClass.elem("error-message")}>{errors.bucket_name}</div>}
             </div>
 
             <div className={rootClass.elem("form-group")}>
-              <label className={rootClass.elem("form-label")}>
-                Prefix / Folder Path（可选）
-              </label>
+              <label className={rootClass.elem("form-label")}>Prefix / Folder Path（可选）</label>
               <Input
                 type="text"
                 value={config.prefix || ""}
@@ -896,9 +865,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                   onChange={(e) => handleConnectionConfigChange("host", e.target.value)}
                   placeholder="example.com"
                 />
-                {errors.host && (
-                  <div className={rootClass.elem("error-message")}>{errors.host}</div>
-                )}
+                {errors.host && <div className={rootClass.elem("error-message")}>{errors.host}</div>}
               </div>
 
               <div className={rootClass.elem("form-group").mod({ half: true })}>
@@ -922,9 +889,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 onChange={(e) => handleConnectionConfigChange("username", e.target.value)}
                 placeholder="Username"
               />
-              {errors.username && (
-                <div className={rootClass.elem("error-message")}>{errors.username}</div>
-              )}
+              {errors.username && <div className={rootClass.elem("error-message")}>{errors.username}</div>}
             </div>
 
             <div className={rootClass.elem("form-group")}>
@@ -937,12 +902,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 onChange={(e) => handleConnectionConfigChange("password", e.target.value)}
                 placeholder="Password"
               />
-              {errors.auth && (
-                <div className={rootClass.elem("error-message")}>{errors.auth}</div>
-              )}
-              <div className={rootClass.elem("form-hint")}>
-                也可以使用私钥文件进行认证
-              </div>
+              {errors.auth && <div className={rootClass.elem("error-message")}>{errors.auth}</div>}
+              <div className={rootClass.elem("form-hint")}>也可以使用私钥文件进行认证</div>
             </div>
 
             <div className={rootClass.elem("form-group")}>
@@ -955,9 +916,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 onChange={(e) => handleConnectionConfigChange("remote_path", e.target.value)}
                 placeholder="/remote/path/to/data"
               />
-              {errors.remote_path && (
-                <div className={rootClass.elem("error-message")}>{errors.remote_path}</div>
-              )}
+              {errors.remote_path && <div className={rootClass.elem("error-message")}>{errors.remote_path}</div>}
             </div>
           </div>
         )}
@@ -965,9 +924,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         {formData.storage_type === "client" && (
           <div className={rootClass.elem("connection-form")}>
             <div className={rootClass.elem("upload-area")}>
-              <Typography variant="body1">
-                文件上传区域（配置模式，不立即上传文件）
-              </Typography>
+              <Typography variant="body1">文件上传区域（配置模式，不立即上传文件）</Typography>
               <Typography variant="body2" className={rootClass.elem("form-hint")}>
                 该步骤主要是配置，文件将在创建数据源后上传
               </Typography>
@@ -988,7 +945,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const renderStep4 = () => {
     return (
       <div className={rootClass.elem("step-form")}>
-
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
             1. 数据文件预览
@@ -997,10 +953,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           {loadingPreview ? (
             <div className={rootClass.elem("loading-state")}>加载中...</div>
           ) : displayedFiles.length > 0 ? (
-            <div 
-              className={rootClass.elem("preview-table-wrapper")}
-              onScroll={handlePreviewScroll}
-            >
+            <div className={rootClass.elem("preview-table-wrapper")} onScroll={handlePreviewScroll}>
               <div className={rootClass.elem("preview-table")}>
                 <table>
                   <thead>
@@ -1018,16 +971,12 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                         <td>
                           {file.isDirectory ? "📁" : "📄"} {file.name}
                         </td>
-                        <td>{file.isDirectory ? "目录" : (file.file_type || file.type || "-")}</td>
+                        <td>{file.isDirectory ? "目录" : file.file_type || file.type || "-"}</td>
                         <td>{file.isDirectory ? "-" : formatFileSize(file.size)}</td>
                         <td>{formatDate(file.last_modified)}</td>
                         <td>
                           {!file.isDirectory && formData.storage_type === "local" && (
-                            <Button
-                              variant="ghost"
-                              size="small"
-                              onClick={() => handlePreviewFile(file)}
-                            >
+                            <Button variant="ghost" size="small" onClick={() => handlePreviewFile(file)}>
                               预览
                             </Button>
                           )}
@@ -1037,22 +986,14 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                   </tbody>
                 </table>
               </div>
-              {loadingMore && (
-                <div className={rootClass.elem("loading-more")}>
-                  加载更多...
-                </div>
-              )}
+              {loadingMore && <div className={rootClass.elem("loading-more")}>加载更多...</div>}
               {!hasMore && displayedFiles.length > 0 && (
-                <div className={rootClass.elem("no-more")}>
-                  已显示全部 {allPreviewFiles.length} 条记录
-                </div>
+                <div className={rootClass.elem("no-more")}>已显示全部 {allPreviewFiles.length} 条记录</div>
               )}
             </div>
           ) : (
             <div className={rootClass.elem("empty-state")}>
-              <Typography variant="body2">
-                暂无文件或连接失败，请检查连接配置
-              </Typography>
+              <Typography variant="body2">暂无文件或连接失败，请检查连接配置</Typography>
             </div>
           )}
         </div>
@@ -1071,13 +1012,10 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 className={rootClass.elem("checkbox")}
               />
               <span>
-                我已确认以上信息无误，并授权访问此数据源。{" "}
-                <span className={rootClass.elem("required")}>*</span>
+                我已确认以上信息无误，并授权访问此数据源。 <span className={rootClass.elem("required")}>*</span>
               </span>
             </label>
-            {errors.confirmed && (
-              <div className={rootClass.elem("error-message")}>{errors.confirmed}</div>
-            )}
+            {errors.confirmed && <div className={rootClass.elem("error-message")}>{errors.confirmed}</div>}
           </div>
         </div>
       </div>
@@ -1130,9 +1068,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           {/* 左侧主要内容区域 */}
           <div className={rootClass.elem("main-content").toClassName()}>
             <div className={rootClass.elem("header").toClassName()}>
-              <div className={rootClass.elem("title").toClassName()}>
-                {isEditMode ? "编辑数据源" : "新建数据源"}
-              </div>
+              <div className={rootClass.elem("title").toClassName()}>{isEditMode ? "编辑数据源" : "新建数据源"}</div>
             </div>
 
             {/* 步骤内容 */}
@@ -1154,15 +1090,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
             {/* 底部按钮 */}
             <div className={rootClass.elem("footer").toClassName()}>
-              <Button 
-                onClick={handlePrev} 
-                disabled={saving || currentStep === 1}
-                look="outlined"
-              >
+              <Button onClick={handlePrev} disabled={saving || currentStep === 1} look="outlined">
                 上一步
               </Button>
-              <Button 
-                onClick={handleSaveDraft} 
+              <Button
+                onClick={handleSaveDraft}
                 disabled={saving}
                 look="outlined"
                 className={rootClass.elem("save-draft-btn")}
@@ -1185,12 +1117,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           <div className={rootClass.elem("sidebar").toClassName()}>
             {/* 返回数据源列表按钮 */}
             <div className={rootClass.elem("sidebar-header").toClassName()}>
-              <Button 
-                onClick={onClose} 
-                look="outlined" 
-                size="small" 
-                className={rootClass.elem("back-btn")}
-              >
+              <Button onClick={onClose} look="outlined" size="small" className={rootClass.elem("back-btn")}>
                 返回数据源列表
               </Button>
             </div>

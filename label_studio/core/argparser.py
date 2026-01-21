@@ -24,7 +24,7 @@ def parse_input_args(input_args):
         return os.path.normpath(raw_name)
 
     root_parser = argparse.ArgumentParser(add_help=False)
-    root_parser.add_argument('--version', dest='version', action='store_true', help='Show Label Studio version')
+    root_parser.add_argument('--version', dest='version', action='store_true', help='展示高质量数据集建设系统版本')
     root_parser.add_argument(
         '-b',
         '--no-browser',
@@ -118,7 +118,7 @@ def parse_input_args(input_args):
 
     subparsers.add_parser('user', help='Print user info', parents=[root_parser])
 
-    parser_init = subparsers.add_parser('init', help='Initialize Label Studio', parents=[root_parser])
+    parser_init = subparsers.add_parser('init', help='Initialize 高质量数据集建设系统', parents=[root_parser])
     parser_init.add_argument(
         'project_name', help='Path to directory where project state will be initialized', type=project_name, nargs='?'
     )
@@ -133,7 +133,7 @@ def parse_input_args(input_args):
 
     # start sub-command parser
 
-    parser_start = subparsers.add_parser('start', help='Start Label Studio server', parents=[root_parser])
+    parser_start = subparsers.add_parser('start', help='Start 高质量数据集建设系统 server', parents=[root_parser])
     parser_start.add_argument('project_name', help='Project name', type=project_name, default='', nargs='?')
     parser_start.add_argument(
         '--init', dest='init', action='store_true', help='Initialize if project is not initialized yet'

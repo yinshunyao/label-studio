@@ -5,12 +5,12 @@
 
 // 角色代码定义
 export const ROLE_CODES = {
-  ADMIN: 'admin',
-  SUPER_ADMIN: 'super_admin',
-  ANNOTATOR: 'annotator',
-  QC: 'qc',
-  REVIEWER: 'reviewer',
-  EXTERNAL: 'external',
+  ADMIN: "admin",
+  SUPER_ADMIN: "super_admin",
+  ANNOTATOR: "annotator",
+  QC: "qc",
+  REVIEWER: "reviewer",
+  EXTERNAL: "external",
 };
 
 // 菜单权限配置
@@ -118,4 +118,3 @@ export const getUserMenuPermissions = (userRoleCode) => {
     resourceLibrary: canAccessResourceLibrary(userRoleCode),
   };
 };
-

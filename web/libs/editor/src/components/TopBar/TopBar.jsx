@@ -38,11 +38,11 @@ export const TopBar = observer(({ store }) => {
             <Button
               className={"topbar__button"}
               type={isViewAll ? undefined : "string"}
-              aria-label="Compare all annotations"
+              aria-label="比较所有标注"
               onClick={annotationStore.toggleViewingAllAnnotations}
               variant={isViewAll ? "primary" : "neutral"}
               look={isViewAll ? "filled" : "string"}
-              tooltip="Compare all annotations"
+              tooltip="比较所有标注"
               size="small"
             >
               <IconViewAll />
@@ -52,11 +52,11 @@ export const TopBar = observer(({ store }) => {
             <Button
               className={"topbar__button"}
               type={isViewAll ? undefined : "text"}
-              aria-label="Create an annotation"
+              aria-label="创建标注"
               variant="neutral"
               size="small"
               look="string"
-              tooltip="Create a new annotation"
+              tooltip="创建新标注"
               onClick={(event) => {
                 event.preventDefault();
                 const created = store.annotationStore.createAnnotation();

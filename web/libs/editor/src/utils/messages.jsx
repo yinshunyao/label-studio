@@ -4,42 +4,42 @@ const URL_CORS_DOCS = "https://labelstud.io/guide/storage.html#Troubleshoot-CORS
 const URL_TAGS_DOCS = "https://labelstud.io/tags";
 
 export default {
-  DONE: "Done!",
-  NO_COMP_LEFT: "No more annotations",
-  NO_NEXT_TASK: "No More Tasks Left in Queue",
-  NO_ACCESS: "You don't have access to this task",
+  DONE: "完成！",
+  NO_COMP_LEFT: "没有更多标注",
+  NO_NEXT_TASK: "队列中没有更多任务",
+  NO_ACCESS: "您无权访问此任务",
 
-  CONFIRM_TO_DELETE_ALL_REGIONS: "Please confirm you want to delete all labeled regions",
+  CONFIRM_TO_DELETE_ALL_REGIONS: "请确认您要删除所有已标注的区域",
 
   // Tree validation messages
   ERR_REQUIRED: ({ modelName, field }) => {
-    return `Attribute <b>${field}</b> is required for <b>${modelName}</b>`;
+    return `标签 <b>${modelName}</b> 需要属性 <b>${field}</b>`;
   },
 
   ERR_UNKNOWN_TAG: ({ modelName, field, value }) => {
-    return `Tag with name <b>${value}</b> is not registered. Referenced by <b>${modelName}#${field}</b>.`;
+    return `名称为 <b>${value}</b> 的标签未注册。被 <b>${modelName}#${field}</b> 引用。`;
   },
 
   ERR_TAG_NOT_FOUND: ({ modelName, field, value }) => {
-    return `Tag with name <b>${value}</b> does not exist in the config. Referenced by <b>${modelName}#${field}</b>.`;
+    return `名称为 <b>${value}</b> 的标签在配置中不存在。被 <b>${modelName}#${field}</b> 引用。`;
   },
 
   ERR_TAG_UNSUPPORTED: ({ modelName, field, value, validType }) => {
-    return `Invalid attribute <b>${field}</b> for <b>${modelName}</b>: referenced tag is <b>${value}</b>, but <b>${modelName}</b> can only control <b>${[]
+    return `标签 <b>${modelName}</b> 的属性 <b>${field}</b> 无效：引用的标签是 <b>${value}</b>，但 <b>${modelName}</b> 只能控制 <b>${[]
       .concat(validType)
       .join(", ")}</b>`;
   },
 
   ERR_PARENT_TAG_UNEXPECTED: ({ validType, value }) => {
-    return `Tag <b>${value}</b> must be a child of one of the tags <b>${[].concat(validType).join(", ")}</b>.`;
+    return `标签 <b>${value}</b> 必须是以下标签之一的子标签：<b>${[].concat(validType).join(", ")}</b>。`;
   },
 
   ERR_BAD_TYPE: ({ modelName, field, validType }) => {
-    return `Attribute <b>${field}</b> of tag <b>${modelName}</b> has invalid type. Valid types are: <b>${validType}</b>.`;
+    return `标签 <b>${modelName}</b> 的属性 <b>${field}</b> 类型无效。有效类型为：<b>${validType}</b>。`;
   },
 
   ERR_INTERNAL: ({ value }) => {
-    return `Internal error. See browser console for more info. Try again or contact developers.<br/>${value}`;
+    return `内部错误。有关更多信息，请参阅浏览器控制台。请重试或联系开发人员。<br/>${value}`;
   },
 
   ERR_GENERAL: ({ value }) => {
@@ -54,10 +54,10 @@ export default {
     return (
       <div data-testid="error:audio">
         <p>
-          Error while loading audio. Check <code>{attr}</code> field in task.
+          加载音频时出错。请检查任务中的 <code>{attr}</code> 字段。
         </p>
-        <p>Technical description: {error}</p>
-        <p>URL: {htmlEscape(url)}</p>
+        <p>技术描述：{error}</p>
+        <p>URL：{htmlEscape(url)}</p>
       </div>
     );
   },
@@ -66,11 +66,11 @@ export default {
     return `
     <div>
       <p>
-        There was an issue loading URL from <code>${attr}</code> value.
-        The request parameters are invalid.
-        If you are using S3, make sure you’ve specified the right bucket region name.
+        从 <code>${attr}</code> 值加载 URL 时出现问题。
+        请求参数无效。
+        如果您使用的是 S3，请确保指定了正确的存储桶区域名称。
       </p>
-      <p>URL: <code><a href="${encodeURI(url)}" target="_blank" rel="noreferrer">${htmlEscape(url)}</a></code></p>
+      <p>URL：<code><a href="${encodeURI(url)}" target="_blank" rel="noreferrer">${htmlEscape(url)}</a></code></p>
     </div>`;
   },
 
@@ -78,18 +78,18 @@ export default {
     return `
     <div>
       <p>
-        There was an issue loading URL from <code>${attr}</code> value.
-        Most likely that's because static server has wide-open CORS.
-        <a href="${URL_CORS_DOCS}" target="_blank">Read more on that here.</a>
+        从 <code>${attr}</code> 值加载 URL 时出现问题。
+        最可能的原因是静态服务器的 CORS 设置过于宽松。
+        <a href="${URL_CORS_DOCS}" target="_blank">在此处了解更多信息。</a>
       </p>
       <p>
-        Also check that:
+        还请检查：
         <ul>
-          <li>URL is valid</li>
-          <li>Network is reachable</li>
+          <li>URL 是否有效</li>
+          <li>网络是否可访问</li>
         </ul>
       </p>
-      <p>URL: <code><a href="${encodeURI(url)}" target="_blank" rel="noreferrer">${htmlEscape(url)}</a></code></p>
+      <p>URL：<code><a href="${encodeURI(url)}" target="_blank" rel="noreferrer">${htmlEscape(url)}</a></code></p>
     </div>`;
   },
 
@@ -97,23 +97,23 @@ export default {
     return `
     <div data-testid="error:http">
       <p>
-        There was an issue loading URL from <code>${attr}</code> value
+        从 <code>${attr}</code> 值加载 URL 时出现问题
       </p>
       <p>
-        Things to look out for:
+        请注意以下事项：
         <ul>
-          <li>URL is valid</li>
-          <li>URL scheme matches the service scheme, i.e. https and https</li>
+          <li>URL 是否有效</li>
+          <li>URL 方案是否与服务方案匹配，例如 https 与 https</li>
           <li>
-            The static server has wide-open CORS,
-            <a href=${URL_CORS_DOCS} target="_blank">more on that here</a>
+            静态服务器的 CORS 设置是否过于宽松，
+            <a href=${URL_CORS_DOCS} target="_blank">在此处了解更多信息</a>
           </li>
         </ul>
       </p>
       <p>
-        Technical description: <code>${error}</code>
+        技术描述：<code>${error}</code>
         <br />
-        URL: <code><a href="${encodeURI(url)}" target="_blank" rel="noreferrer">${htmlEscape(url)}</a></code>
+        URL：<code><a href="${encodeURI(url)}" target="_blank" rel="noreferrer">${htmlEscape(url)}</a></code>
       </p>
     </div>`;
   },

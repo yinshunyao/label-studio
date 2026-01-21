@@ -21,13 +21,29 @@ class PreviewGenerator {
     this.running = false;
     this.queue = [];
 
+    // 确保 .offscreen 元素存在
     this.root = document.querySelector(".offscreen");
+    if (!this.root) {
+      // 如果不存在，创建一个隐藏的 offscreen 元素
+      this.root = document.createElement("div");
+      this.root.className = "offscreen";
+      this.root.style.position = "absolute";
+      this.root.style.left = "-9999px";
+      this.root.style.top = "-9999px";
+      this.root.style.width = "1px";
+      this.root.style.height = "1px";
+      this.root.style.overflow = "hidden";
+      this.root.style.visibility = "hidden";
+      document.body.appendChild(this.root);
+    }
 
     this.lsf = new window.LabelStudio(this.root, {
       user: { id: 1 },
       interfaces: [],
       config: labelingConfig ?? "",
-      onLabelStudioLoad: () => {
+      onLabelStudioLoad: (store) => {
+        // store the store reference for later use
+        this.store = store;
         this.loaded = true;
         this.startQueue();
       },
@@ -66,10 +82,21 @@ class PreviewGenerator {
       data: taskRaw.data,
     };
 
-    this.lsf.resetState();
-    this.lsf.assignTask(task);
-    this.lsf.initializeStore(taskToLSFormat(task));
-    this.lsf.annotationStore.selectAnnotation(annotation.pk ?? annotation.id);
+    // Use store instead of lsf directly - methods are on the store, not the LabelStudio instance
+    const store = this.store || this.lsf.store;
+    if (!store) {
+      console.error("Store not available yet");
+      resolve(null);
+      if (this.queue.length) {
+        await this.processJob();
+      }
+      return;
+    }
+
+    store.resetState();
+    store.assignTask(task);
+    store.initializeStore(taskToLSFormat(task));
+    store.annotationStore.selectAnnotation(annotation.pk ?? annotation.id);
 
     await wait(1500);
     const preview = await this.createPreviews(5);
@@ -85,7 +112,11 @@ class PreviewGenerator {
     if (attempts === 0) return;
 
     try {
-      return this.lsf.annotationStore.selected.generatePreviews();
+      const store = this.store || this.lsf.store;
+      if (!store || !store.annotationStore || !store.annotationStore.selected) {
+        throw new Error("Store or annotation not available");
+      }
+      return store.annotationStore.selected.generatePreviews();
     } catch (err) {
       await wait(1000);
       return this.createPreviews(attempts - 1);
@@ -101,6 +132,22 @@ const injector = inject(({ store }) => {
 
 export const AnnotationPreview = injector(
   observer(({ labelingConfig, name, task, annotation, style, ...props }) => {
+    // 直接使用原始图片，不生成标注预览
+    // 只展示 fallbackImage（原始图片URL）
+    if (props.fallbackImage) {
+      return (
+        <img
+          {...imgDefaultProps}
+          src={props.fallbackImage}
+          alt=""
+          style={style}
+          width={props.width}
+          height={props.height}
+        />
+      );
+    }
+
+    // 如果没有 fallbackImage，保持原有逻辑（用于向后兼容）
     const generator = React.useMemo(() => {
       if (labelingConfig) return PreviewGenerator.getInstance(labelingConfig);
     }, [labelingConfig]);
@@ -142,13 +189,6 @@ export const AnnotationPreview = injector(
             transform: "translate3d(-50%, -50%, 0)",
             zIndex: 100,
           }}
-        />
-        <img
-          src={props.fallbackImage}
-          style={{ ...(style ?? {}), opacity: 0.5 }}
-          alt=""
-          width={props.width}
-          height={props.height}
         />
       </div>
     );

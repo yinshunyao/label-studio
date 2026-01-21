@@ -39,7 +39,7 @@ export const MachineLearningSettings = () => {
   const startTrainingModal = useCallback(
     (backend) => {
       const modalProps = {
-        title: "Start Model Training",
+        title: "开始模型训练",
         style: { width: 760 },
         closeOnClickOutside: false,
         body: <StartModelTraining backend={backend} />,
@@ -53,7 +53,7 @@ export const MachineLearningSettings = () => {
   const showRequestModal = useCallback(
     (backend) => {
       const modalProps = {
-        title: "Test Request",
+        title: "测试请求",
         style: { width: 760 },
         closeOnClickOutside: false,
         body: <TestRequest backend={backend} />,
@@ -68,7 +68,7 @@ export const MachineLearningSettings = () => {
     (backend) => {
       const action = backend ? "updateMLBackend" : "addMLBackend";
       const modalProps = {
-        title: `${backend ? "Edit" : "Connect"} Model`,
+        title: `${backend ? "编辑" : "连接"} 模型`,
         style: { width: 760 },
         closeOnClickOutside: false,
         body: (
@@ -99,7 +99,7 @@ export const MachineLearningSettings = () => {
     <section>
       <div className="w-[42rem]">
         <Typography variant="headline" size="medium" className="mb-base">
-          Model
+          模型
         </Typography>
         {loading && <Spinner size={32} />}
         {loaded && backends.length === 0 && (
@@ -108,16 +108,11 @@ export const MachineLearningSettings = () => {
               size="medium"
               variant="primary"
               icon={<IconModels />}
-              title="Let's connect your first model"
-              description="Connect a machine learning model to generate live predictions for your project. Compare predictions, accelerate labeling with automatic prelabeling, and direct your team to the most impactful tasks through active learning."
+              title="让我们连接您的第一个模型"
+              description="连接机器学习模型为您的项目生成实时预测。比较预测结果，通过自动预标注加速标注过程，并通过主动学习将团队引导至最有影响力的任务。"
               actions={
-                <Button
-                  variant="primary"
-                  look="filled"
-                  onClick={() => showMLFormModal()}
-                  aria-label="Add machine learning model"
-                >
-                  Connect Model
+                <Button variant="primary" look="filled" onClick={() => showMLFormModal()} aria-label="添加机器学习模型">
+                  连接模型
                 </Button>
               }
               footer={
@@ -131,7 +126,7 @@ export const MachineLearningSettings = () => {
                       aria-label="Learn more about machine learning models (opens in new window)"
                       className="inline-flex items-center gap-1 hover:underline"
                     >
-                      Learn more
+                      了解更多
                       <IconExternal width={16} height={16} />
                     </a>
                   </Typography>
@@ -182,12 +177,12 @@ export const MachineLearningSettings = () => {
           {backends.length > 0 && (
             <div className="p-wide border border-neutral-border rounded-md">
               <Form.Row columnCount={1}>
-                <Label text="Configuration" large />
+                <Label text="配置" large />
 
                 <div>
                   <Toggle
-                    label="Start model training on annotation submission"
-                    description="This option will send a request to /train with information about annotations. You can use this to enable an Active Learning loop. You can also manually start training through model menu in its card."
+                    label="标注提交时开始模型训练"
+                    description="此选项将发送请求到 /train 并包含标注信息。您可以使用此功能启用主动学习循环。您也可以通过模型卡片中的菜单手动开始训练。"
                     name="start_training_on_annotation_update"
                   />
                 </div>
@@ -198,10 +193,10 @@ export const MachineLearningSettings = () => {
           {backends.length > 0 && (
             <Form.Actions>
               <Form.Indicator>
-                <span case="success">Saved!</span>
+                <span case="success">已保存！</span>
               </Form.Indicator>
-              <Button type="submit" look="primary" className="w-[120px]" aria-label="Save machine learning settings">
-                Save
+              <Button type="submit" look="primary" className="w-[120px]" aria-label="保存机器学习设置">
+                保存
               </Button>
             </Form.Actions>
           )}
@@ -211,5 +206,5 @@ export const MachineLearningSettings = () => {
   );
 };
 
-MachineLearningSettings.title = "Model";
+MachineLearningSettings.title = "模型设置";
 MachineLearningSettings.path = "/ml";

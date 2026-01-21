@@ -52,6 +52,10 @@ def async_import_background(
     # TODO: Stop passing request to load_tasks function, make all validation before
     tasks, file_upload_ids, found_formats, data_columns = load_tasks_for_async_import(project_import, user)
 
+    # Process JSON file paths: extract fields from JSON files when valueType="json"
+    from data_import.uploader import expand_json_file_fields
+    tasks = expand_json_file_fields(tasks, project)
+
     if project_import.preannotated_from_fields:
         # turn flat task JSONs {"column1": value, "column2": value} into {"data": {"column1"..}, "predictions": [{..."column2"}]
         raise_errors = flag_set(
@@ -431,6 +435,10 @@ def _async_import_background_streaming(project_import, user):
                 final_file_upload_ids = file_upload_ids
             final_found_formats.update(found_formats)
             final_data_columns.update(data_columns)
+
+            # Process JSON file paths: extract fields from JSON files when valueType="json"
+            from data_import.uploader import expand_json_file_fields
+            batch_tasks = expand_json_file_fields(batch_tasks, project)
 
             if project_import.preannotated_from_fields:
                 raise_errors = flag_set(

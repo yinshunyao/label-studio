@@ -209,19 +209,25 @@ export const AppStore = types
 
     setTask: flow(function* ({ taskID, annotationID, pushState }) {
       if (pushState !== false) {
+        // 获取当前URL参数，保留quality_check等参数
+        const currentParams = History.getParams();
         History.navigate({
           task: taskID,
           annotation: annotationID ?? null,
           interaction: null,
           region: null,
+          // 保留quality_check参数
+          quality_check: currentParams.quality_check || null,
         });
       } else if (isFF(FF_REGION_VISIBILITY_FROM_URL)) {
-        const { task, region, annotation } = History.getParams();
+        const { task, region, annotation, quality_check } = History.getParams();
         History.navigate(
           {
             task,
             region,
             annotation,
+            // 保留quality_check参数
+            quality_check: quality_check || null,
           },
           true,
         );
@@ -305,7 +311,14 @@ export const AppStore = types
       }
 
       if (options?.pushState !== false) {
-        History.navigate({ task: null, annotation: null });
+        // 获取当前URL参数，保留quality_check等参数
+        const currentParams = History.getParams();
+        History.navigate({
+          task: null,
+          annotation: null,
+          // 保留quality_check参数
+          quality_check: currentParams.quality_check || null,
+        });
       }
     },
 
@@ -431,7 +444,13 @@ export const AppStore = types
       }
 
       if (isDefined(viewId)) {
-        History.forceNavigate({ tab: viewId });
+        // 获取当前URL参数，保留quality_check等参数
+        const currentParams = History.getParams();
+        History.forceNavigate({
+          tab: viewId,
+          // 保留quality_check参数
+          quality_check: currentParams.quality_check || null,
+        });
       }
 
       SDK.setMode("explorer");

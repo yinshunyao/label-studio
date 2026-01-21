@@ -5,7 +5,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.5);
+    background: rgb(0 0 0 / 50%);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -15,11 +15,11 @@
   &__modal {
     width: 600px;
     max-height: 90vh;
-    background: var(--color-neutral-background-base, #ffffff);
+    background: var(--color-neutral-background-base, #fff);
     border-radius: 8px;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
     overflow: hidden;
   }
 
@@ -63,7 +63,7 @@
     margin-bottom: 8px;
     font-size: 14px;
     font-weight: 500;
-    color: var(--color-neutral-content-base, #333333);
+    color: var(--color-neutral-content-base, #333);
   }
 
   &__required {

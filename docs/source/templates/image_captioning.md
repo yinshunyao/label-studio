@@ -21,7 +21,7 @@ If you want to train a machine learning model to caption or add alt text to imag
 ```html
 <View>
   <Image name="image" value="$captioning"/>
-  <Header value="Describe the image:"/>
+  <Header value="描述这张图片:"/>
   <TextArea name="caption" toName="image" placeholder="Enter description here..." rows="5" maxSubmissions="1"/>
 </View>
 ```
@@ -37,7 +37,7 @@ Use the [Image](/tags/image.html) object tag to specify the image to caption:
 
 You can add a [header](/tags/header.html) to provide instructions to the annotator:
 ```xml
-<Header value="Describe the image:"/>
+<Header value="描述这张图片:"/>
 ```
 
 Use the [TextArea](/tags/textarea.html) control tag to provide a 5 row text box that annotators can type a caption into:

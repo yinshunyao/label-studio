@@ -4,11 +4,4 @@ import { StandardSeriesForm } from "./StandardSeriesForm";
 import { StandardItemsModal } from "./StandardItemsModal";
 import { StandardItemForm } from "./StandardItemForm";
 
-export {
-  DataStandardsPage,
-  DataStandardConfigModal,
-  StandardSeriesForm,
-  StandardItemsModal,
-  StandardItemForm,
-};
-
+export { DataStandardsPage, DataStandardConfigModal, StandardSeriesForm, StandardItemsModal, StandardItemForm };

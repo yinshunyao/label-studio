@@ -258,6 +258,15 @@ export const DataStore = (modelName, { listItemType, apiMethod, properties, asso
 
         if (interaction) Object.assign(params, { interaction });
 
+        // 如果URL中包含quality_check参数，传递给API（用于后端判断是否需要包含annotations）
+        if (typeof window !== "undefined") {
+          const urlParams = new URLSearchParams(window.location.search);
+          const qualityCheck = urlParams.get("quality_check");
+          if (qualityCheck) {
+            params.quality_check = qualityCheck;
+          }
+        }
+
         const data = yield root.apiCall(apiMethod, params, {}, { allowToCancel: root.SDK.type === "DE" });
 
         // We cancel current request processing if request id

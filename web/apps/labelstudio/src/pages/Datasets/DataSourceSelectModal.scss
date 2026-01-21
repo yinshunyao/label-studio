@@ -5,7 +5,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.5);
+    background: rgb(0 0 0 / 50%);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -16,11 +16,11 @@
     width: 80vw;
     max-width: 1000px;
     max-height: 90vh;
-    background: var(--color-neutral-background-base, #ffffff);
+    background: var(--color-neutral-background-base, #fff);
     border-radius: 8px;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
     overflow: hidden;
   }
 
@@ -91,11 +91,11 @@
   &__name-text {
     font-weight: 500;
     font-size: 14px;
-    color: #333333;
+    color: #333;
   }
 
   &__url-text {
-    color: #999999;
+    color: #999;
     font-size: 11px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -121,7 +121,7 @@
 
     &_not-tested {
       background: #f5f5f5 !important; // 灰底
-      color: #666666 !important; // 灰色文字
+      color: #666 !important; // 灰色文字
     }
   }
 

@@ -28,8 +28,8 @@ export const ViewAll = ({ store: annotationStore, annotations, root }: Props) =>
     return (
       <div>
         <div className={styles.tabs}>
-          <Tab title="Summary" active={tab === "summary"} onSelect={() => setTab("summary")} />
-          <Tab title="Compare" active={tab === "compare"} onSelect={() => setTab("compare")} />
+          <Tab title="摘要" active={tab === "summary"} onSelect={() => setTab("summary")} />
+          <Tab title="对比" active={tab === "compare"} onSelect={() => setTab("compare")} />
         </div>
         {tab === "summary" && (
           <div>

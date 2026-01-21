@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Button, Typography } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
 import { Input, TextArea } from "../../components/Form";
@@ -58,9 +58,7 @@ export const StandardItemForm = ({ item, seriesId, onClose, onSave }) => {
     <div className={rootClass.elem("overlay")}>
       <div className={rootClass.elem("modal")}>
         <div className={rootClass.elem("header")}>
-          <Typography variant="h3">
-            {isEditMode ? "修改标准条目" : "新增标准条目"}
-          </Typography>
+          <Typography variant="h3">{isEditMode ? "修改标准条目" : "新增标准条目"}</Typography>
           <Button variant="ghost" size="small" onClick={onClose}>
             ×
           </Button>
@@ -77,9 +75,7 @@ export const StandardItemForm = ({ item, seriesId, onClose, onSave }) => {
               placeholder="请输入标准名称"
               className={errors.name ? rootClass.elem("form-input-error") : ""}
             />
-            {errors.name && (
-              <div className={rootClass.elem("error-message")}>{errors.name}</div>
-            )}
+            {errors.name && <div className={rootClass.elem("error-message")}>{errors.name}</div>}
           </div>
 
           <div className={rootClass.elem("form-group")}>
@@ -111,4 +107,3 @@ export const StandardItemForm = ({ item, seriesId, onClose, onSave }) => {
     </div>
   );
 };
-

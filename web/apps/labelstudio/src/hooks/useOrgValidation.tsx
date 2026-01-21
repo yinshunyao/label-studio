@@ -11,11 +11,7 @@ export const useOrgValidation = (): void => {
   useEffect(() => {
     if (window.APP_SETTINGS?.flags?.storage_persistence) return;
     toast.show({
-      message: (
-        <>
-          Data will be persisted on the node running this container, but all data will be lost if this node goes away.
-        </>
-      ),
+      message: <>数据将持久化在运行此容器的节点上，但如果此节点消失，所有数据将丢失。</>,
       type: ToastType.alertError,
       duration: -1,
     });

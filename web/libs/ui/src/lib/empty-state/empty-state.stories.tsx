@@ -82,7 +82,7 @@ export const Default: Story = {
     footer: (
       <Typography variant="label" size="small" className="text-primary-link">
         <a href="/docs/labeling-interface" className="inline-flex items-center gap-1 hover:underline">
-          Learn more
+          Learn more了解更多
           <IconExternal width={16} height={16} />
         </a>
       </Typography>
@@ -182,7 +182,7 @@ export const SizeComparison: Story = {
             footer={
               <Typography variant="label" size="small" className="text-primary-link">
                 <a href="/docs/labeling-interface" className="inline-flex items-center gap-1 hover:underline">
-                  Learn more
+                  了解更多
                   <IconExternal width={16} height={16} />
                 </a>
               </Typography>

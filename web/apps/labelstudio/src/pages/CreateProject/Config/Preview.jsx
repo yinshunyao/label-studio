@@ -30,11 +30,16 @@ export const Preview = ({ config, data, error, loading, project }) => {
   projectRef.current = project;
 
   const currentTask = useMemo(() => {
+    // 如果 data 已经是完整的 task 对象（包含 id, data, annotations, predictions），直接使用
+    // 否则，将其作为 task.data 使用
+    if (data && typeof data === 'object' && 'id' in data && 'data' in data) {
+      return data;
+    }
     return {
       id: 1,
       annotations: [],
       predictions: [],
-      data,
+      data: data || {},
     };
   }, [data]);
 
@@ -141,7 +146,7 @@ export const Preview = ({ config, data, error, loading, project }) => {
 
   return (
     <div className={configClass.elem("preview")}>
-      <h3>UI Preview</h3>
+      <h3>界面预览</h3>
       {error && (
         <div className={configClass.elem("preview-error")}>
           <h2>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Button, Typography, Select } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
 import { Input, TextArea } from "../../components/Form";
@@ -41,7 +41,12 @@ export const StandardSeriesForm = ({ series, onClose, onSave }) => {
         dataType: series.dataType || series.data_type || "string",
         length: series.length ? String(series.length) : "255",
         precision: series.precision ? String(series.precision) : "2",
-        allowNull: series.allowNull !== undefined ? series.allowNull : (series.allow_null !== undefined ? series.allow_null : false),
+        allowNull:
+          series.allowNull !== undefined
+            ? series.allowNull
+            : series.allow_null !== undefined
+              ? series.allow_null
+              : false,
         description: series.description || "",
         enumValues: series.enumValues || series.enum_values || "",
       });
@@ -95,9 +100,7 @@ export const StandardSeriesForm = ({ series, onClose, onSave }) => {
     <div className={rootClass.elem("overlay")}>
       <div className={rootClass.elem("modal")}>
         <div className={rootClass.elem("header")}>
-          <Typography variant="h3">
-            {isEditMode ? "修改标准系列" : "新增标准系列"}
-          </Typography>
+          <Typography variant="h3">{isEditMode ? "修改标准系列" : "新增标准系列"}</Typography>
           <Button variant="ghost" size="small" onClick={onClose}>
             ×
           </Button>
@@ -115,9 +118,7 @@ export const StandardSeriesForm = ({ series, onClose, onSave }) => {
                 placeholder="请输入英文名称"
                 className={errors.englishName ? rootClass.elem("form-input-error") : ""}
               />
-              {errors.englishName && (
-                <div className={rootClass.elem("error-message")}>{errors.englishName}</div>
-              )}
+              {errors.englishName && <div className={rootClass.elem("error-message")}>{errors.englishName}</div>}
             </div>
             <div className={rootClass.elem("form-group")}>
               <label className={rootClass.elem("form-label")}>
@@ -129,9 +130,7 @@ export const StandardSeriesForm = ({ series, onClose, onSave }) => {
                 placeholder="请输入中文名称"
                 className={errors.chineseName ? rootClass.elem("form-input-error") : ""}
               />
-              {errors.chineseName && (
-                <div className={rootClass.elem("error-message")}>{errors.chineseName}</div>
-              )}
+              {errors.chineseName && <div className={rootClass.elem("error-message")}>{errors.chineseName}</div>}
             </div>
           </div>
 
@@ -205,9 +204,7 @@ export const StandardSeriesForm = ({ series, onClose, onSave }) => {
                 rows={6}
                 className={errors.enumValues ? rootClass.elem("form-input-error") : ""}
               />
-              {errors.enumValues && (
-                <div className={rootClass.elem("error-message")}>{errors.enumValues}</div>
-              )}
+              {errors.enumValues && <div className={rootClass.elem("error-message")}>{errors.enumValues}</div>}
             </div>
           )}
 
@@ -231,4 +228,3 @@ export const StandardSeriesForm = ({ series, onClose, onSave }) => {
     </div>
   );
 };
-

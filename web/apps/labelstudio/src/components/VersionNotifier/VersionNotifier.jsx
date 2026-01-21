@@ -1,6 +1,5 @@
 import { format } from "date-fns";
 import { createContext, useCallback, useContext, useEffect, useReducer } from "react";
-import { Link } from "react-router-dom";
 import { useAPI } from "../../providers/ApiProvider";
 import { cn } from "../../utils/bem";
 import "./VersionNotifier.scss";
@@ -61,8 +60,6 @@ export const VersionNotifier = ({ showNewVersion, showCurrentVersion }) => {
       </a>
     </li>
   ) : version && showCurrentVersion ? (
-    <span className={cn("current-version").toClassName()}>
-      v1.22.0
-    </span>
+    <span className={cn("current-version").toClassName()}>v1.22.0</span>
   ) : null;
 };

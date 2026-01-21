@@ -47,7 +47,7 @@
   }
 
   &[data-required] &__text::after {
-    content: "Required";
+    content: "必填";
     color: var(--color-neutral-content-subtler);
   }
 

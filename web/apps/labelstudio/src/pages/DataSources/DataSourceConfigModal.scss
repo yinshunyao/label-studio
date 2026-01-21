@@ -20,7 +20,7 @@
     width: 100%;
     min-height: calc(100vh - var(--header-height, 60px));
     background: var(--color-neutral-background);
-    padding: 24px 40px 24px 40px;
+    padding: 24px 40px;
   }
 
   &__main-wrapper {
@@ -109,7 +109,7 @@
       align-items: stretch;
       border-bottom: none;
       border-left: none;
-      padding: 0 0 24px 0;
+      padding: 0 0 24px;
       margin-bottom: 0;
       gap: 8px;
       flex: 1;
@@ -255,8 +255,7 @@
 
   &__step-content {
     flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden auto;
     padding: 0;
     min-height: 0;
     padding-bottom: 24px;
@@ -313,7 +312,7 @@
     font-size: 16px;
     font-weight: 600;
     margin-bottom: 8px;
-    color: var(--color-neutral-content-base, #333333);
+    color: var(--color-neutral-content-base, #333);
   }
 
   // 表单样式
@@ -355,7 +354,7 @@
     margin-bottom: 8px;
     font-size: 14px;
     font-weight: 500;
-    color: var(--color-neutral-content-base, #333333);
+    color: var(--color-neutral-content-base, #333);
     font-family: inherit;
   }
 
@@ -385,7 +384,7 @@
   &__form-hint {
     margin-top: 4px;
     font-size: 12px;
-    color: var(--color-neutral-content-subtler, #999999);
+    color: var(--color-neutral-content-subtler, #999);
     font-family: inherit;
   }
 
@@ -419,7 +418,7 @@
     font-size: 16px;
     font-weight: 600;
     margin-bottom: 12px;
-    color: var(--color-neutral-content-base, #333333);
+    color: var(--color-neutral-content-base, #333);
   }
 
   &__storage-list {
@@ -436,16 +435,16 @@
     border-radius: 8px;
     cursor: pointer;
     transition: all 0.3s;
-    background: var(--color-neutral-background-base, #ffffff);
+    background: var(--color-neutral-background-base, #fff);
 
     &:hover {
       border-color: var(--color-primary, #1890ff);
-      box-shadow: 0 2px 8px rgba(24, 144, 255, 0.1);
+      box-shadow: 0 2px 8px rgb(24 144 255 / 10%);
     }
 
     &_selected {
       border-color: var(--color-primary, #1890ff);
-      background: rgba(24, 144, 255, 0.05);
+      background: rgb(24 144 255 / 5%);
     }
   }
 
@@ -462,11 +461,11 @@
   &__storage-name {
     font-weight: 500;
     margin-bottom: 4px;
-    color: var(--color-neutral-content-base, #333333);
+    color: var(--color-neutral-content-base, #333);
   }
 
   &__storage-description {
-    color: var(--color-neutral-content-subtler, #999999);
+    color: var(--color-neutral-content-subtler, #999);
     font-size: 12px;
   }
 
@@ -485,13 +484,12 @@
     height: 400px; // 固定高度
     display: flex;
     flex-direction: column;
-    background: var(--color-neutral-background-base, #ffffff);
+    background: var(--color-neutral-background-base, #fff);
   }
 
   &__preview-table {
     flex: 1;
-    overflow-y: auto;
-    overflow-x: auto;
+    overflow: auto;
     position: relative;
 
     table {
@@ -517,11 +515,11 @@
 
     th {
       font-weight: 600;
-      color: var(--color-neutral-content-base, #333333);
+      color: var(--color-neutral-content-base, #333);
     }
 
     td {
-      color: var(--color-neutral-content-subtle, #666666);
+      color: var(--color-neutral-content-subtle, #666);
     }
 
     tbody tr:last-child td {
@@ -540,19 +538,19 @@
   &__empty-state {
     padding: 40px;
     text-align: center;
-    color: var(--color-neutral-content-subtler, #999999);
+    color: var(--color-neutral-content-subtler, #999);
   }
 
   &__loading-state {
     padding: 40px;
     text-align: center;
-    color: var(--color-neutral-content-subtler, #999999);
+    color: var(--color-neutral-content-subtler, #999);
   }
 
   &__loading-more {
     padding: 12px;
     text-align: center;
-    color: var(--color-neutral-content-subtler, #999999);
+    color: var(--color-neutral-content-subtler, #999);
     font-size: 12px;
     border-top: 1px solid var(--color-neutral-border-base, #e0e0e0);
     flex-shrink: 0;
@@ -561,7 +559,7 @@
   &__no-more {
     padding: 12px;
     text-align: center;
-    color: var(--color-neutral-content-subtler, #999999);
+    color: var(--color-neutral-content-subtler, #999);
     font-size: 12px;
     border-top: 1px solid var(--color-neutral-border-base, #e0e0e0);
     flex-shrink: 0;
@@ -574,7 +572,7 @@
     cursor: pointer;
     font-size: 14px;
     font-family: inherit;
-    color: var(--color-neutral-content-base, #333333);
+    color: var(--color-neutral-content-base, #333);
 
     input[type="checkbox"] {
       margin-right: 8px;
@@ -665,7 +663,7 @@
     transition: background-color 0.2s;
 
     &:hover {
-      background-color: var(--color-neutral-background-base, #ffffff);
+      background-color: var(--color-neutral-background-base, #fff);
     }
 
     span:first-child {
@@ -684,6 +682,6 @@
   &__loading {
     padding: 20px;
     text-align: center;
-    color: var(--color-neutral-content-subtler, #999999);
+    color: var(--color-neutral-content-subtler, #999);
   }
 }

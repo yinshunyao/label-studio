@@ -84,6 +84,21 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         
         return queryset.order_by('-created_at')
     
+    def _check_admin_permission(self, user):
+        """检查用户是否有管理员或超级管理员权限"""
+        if not user or not user.is_authenticated:
+            return False
+        
+        # 超级管理员有所有权限
+        if hasattr(user, 'role') and user.role and user.role.code == 'super_admin':
+            return True
+        
+        # 管理员有角色管理和用户管理权限
+        if hasattr(user, 'role') and user.role and user.role.code == 'admin':
+            return True
+        
+        return False
+    
     @extend_schema(
         summary='Test data source connection',
         description='Test connection to a data source',
@@ -136,8 +151,11 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         """
         data_source = self.get_object()
         
-        # 检查权限：只有创建者可以启用/停用
-        if data_source.created_by != request.user:
+        # 检查权限：创建者或管理员可以启用/停用
+        is_creator = data_source.created_by == request.user
+        is_admin = self._check_admin_permission(request.user)
+        
+        if not is_creator and not is_admin:
             return Response(
                 {'error': '只有创建者可以启用或停用数据源'},
                 status=status.HTTP_403_FORBIDDEN
@@ -220,8 +238,11 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         """
         data_source = self.get_object()
         
-        # 检查权限：只有创建者可以启用/停用
-        if data_source.created_by != request.user:
+        # 检查权限：创建者或管理员可以启用/停用
+        is_creator = data_source.created_by == request.user
+        is_admin = self._check_admin_permission(request.user)
+        
+        if not is_creator and not is_admin:
             return Response(
                 {'error': '只有创建者可以启用或停用数据源'},
                 status=status.HTTP_403_FORBIDDEN

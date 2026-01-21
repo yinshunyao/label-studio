@@ -54,34 +54,36 @@ if (typeof window !== "undefined") {
 // 设置页面标题和 favicon
 if (typeof document !== "undefined") {
   document.title = "高质量数据集建设系统";
-  
+
   // 动态设置 favicon
   const setFavicon = (href) => {
     // 移除所有现有的 favicon 链接
-    const existingFavicons = document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]');
-    existingFavicons.forEach(link => link.remove());
-    
+    const existingFavicons = document.querySelectorAll(
+      'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]',
+    );
+    existingFavicons.forEach((link) => link.remove());
+
     // 创建新的 favicon 链接
-    const link = document.createElement('link');
-    link.rel = 'icon';
-    link.type = 'image/jpeg';
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.type = "image/jpeg";
     link.href = href;
     document.head.appendChild(link);
-    
+
     // 创建 shortcut icon
-    const shortcutLink = document.createElement('link');
-    shortcutLink.rel = 'shortcut icon';
-    shortcutLink.type = 'image/jpeg';
+    const shortcutLink = document.createElement("link");
+    shortcutLink.rel = "shortcut icon";
+    shortcutLink.type = "image/jpeg";
     shortcutLink.href = href;
     document.head.appendChild(shortcutLink);
-    
+
     // 创建 apple-touch-icon
-    const appleLink = document.createElement('link');
-    appleLink.rel = 'apple-touch-icon';
+    const appleLink = document.createElement("link");
+    appleLink.rel = "apple-touch-icon";
     appleLink.href = href;
     document.head.appendChild(appleLink);
   };
-  
+
   // 使用导入的 logo 图片
   setFavicon(logoImg);
 }

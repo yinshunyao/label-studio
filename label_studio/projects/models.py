@@ -48,6 +48,7 @@ from projects.functions import (
     annotate_total_predictions_number,
     annotate_useful_annotation_number,
 )
+from projects.choices import ProjectStatusChoices
 from projects.functions.utils import make_queryset_from_iterable
 from projects.signals import ProjectSignals
 from rest_framework.exceptions import ValidationError
@@ -383,6 +384,15 @@ class Project(ProjectMixin, FsmHistoryStateModel):
         blank=True,
         default=dict,
         help_text='任务配置草稿'
+    )
+
+    # 项目状态，支持标注中、整改中、质检中、复检中、审核中、复核中、已完成
+    project_status = models.CharField(
+        _('project status'),
+        max_length=50,
+        choices=ProjectStatusChoices.choices,
+        default=ProjectStatusChoices.CREATED,
+        help_text='项目状态',
     )
 
     def __init__(self, *args, **kwargs):

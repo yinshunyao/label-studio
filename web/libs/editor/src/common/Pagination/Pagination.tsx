@@ -60,7 +60,7 @@ export const Pagination: FC<PaginationProps> = forwardRef<any, PaginationProps>(
       return pageSizeOptions.map((obj: number, index: number) => {
         return {
           value: obj,
-          label: `${obj} per page`,
+          label: `${obj} 每页`,
         };
       });
     }, [pageSizeOptions]);
@@ -122,7 +122,7 @@ export const Pagination: FC<PaginationProps> = forwardRef<any, PaginationProps>(
                   setInputMode(true);
                 }}
               >
-                {currentPage} <span>of {totalPages}</span>
+                {currentPage} <span>/ {totalPages}</span>
                 <div
                   onClick={() => {
                     /*  */

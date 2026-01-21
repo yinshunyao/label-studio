@@ -253,11 +253,17 @@ def get_user_role(user):
             # 超级管理员和管理员都视为admin角色，使用相同的状态筛选选项
             if role_code == 'super_admin' or role_code == 'admin':
                 return 'admin'
+            # 统一质检员角色代码：quality_inspector 和 quality_checker 都视为 quality_inspector
+            if role_code == 'quality_inspector' or role_code == 'quality_checker' or role_code == 'qc':
+                return 'quality_inspector'
             return role_code
         # 如果role是字符串或其他类型，直接返回
         role_str = str(user.role)
         if role_str == 'super_admin' or role_str == 'admin':
             return 'admin'
+        # 统一质检员角色代码
+        if role_str == 'quality_inspector' or role_str == 'quality_checker' or role_str == 'qc':
+            return 'quality_inspector'
         return role_str
     
     # 如果没有role字段，可以根据权限判断
@@ -287,11 +293,15 @@ def get_status_filters_for_role(role):
             'rechecking': '复核中',
             'completed': '已完成',
         })
-    elif role == 'quality_checker':  # 质检员
+    elif role == 'quality_inspector':  # 质检员（统一使用quality_inspector）
+        # 质检员可以查看所有状态，除了草稿状态
         status_filters.update({
-            'pending_quality_check': '待质检',
+            'annotating': '标注中',
+            'correction': '整改中',
             'quality_checking': '质检中',
-            'reviewing': '复核中',
+            'recheck': '复检中',
+            'reviewing': '审核中',
+            'rechecking': '复核中',
             'completed': '已完成',
         })
     elif role == 'reviewer':  # 审核员
@@ -323,8 +333,8 @@ def filter_projects_by_status(queryset, status, role):
     使用FSM状态进行筛选
     """
     # 使用FSM状态进行筛选（使用annotate添加状态注解，然后筛选）
-    # 如果是标注员，即使状态是'all'，也要排除草稿状态的任务
-    if role == 'annotator' and (not status or status == 'all'):
+    # 如果是标注员或质检员，即使状态是'all'，也要排除草稿状态的任务
+    if role in ['annotator', 'quality_inspector'] and (not status or status == 'all'):
         from fsm.state_choices import ProjectStateChoices
         # 使用子查询来筛选状态，因为状态存储在FSM表中
         from fsm.state_models import ProjectState
@@ -400,10 +410,50 @@ def filter_projects_by_status(queryset, status, role):
                 Q(_current_state=ProjectStateChoices.RECHECKING) |
                 Q(_current_state='RECHECKING')
             )
-    elif role == 'quality_checker':
-        # 质检员的状态筛选逻辑
+    elif role == 'quality_inspector':
+        # 质检员的状态筛选逻辑（与标注员类似，但可以查看质检中、复检中等状态）
         if status == 'completed':
+            # 已完成：状态为 COMPLETED
             queryset = queryset.filter(_current_state=ProjectStateChoices.COMPLETED)
+        elif status == 'annotating':
+            # 标注中：状态为 IN_PROGRESS 或 ANNOTATING
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.IN_PROGRESS) |
+                Q(_current_state=ProjectStateChoices.ANNOTATING) |
+                Q(_current_state='IN_PROGRESS') |
+                Q(_current_state='ANNOTATING') |
+                Q(_current_state='ANNOTATION_IN_PROGRESS')
+            )
+        elif status == 'correction':
+            # 整改中：状态为 CORRECTION
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.CORRECTION) |
+                Q(_current_state='CORRECTION')
+            )
+        elif status == 'quality_checking':
+            # 质检中：状态为 QUALITY_CHECKING
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.QUALITY_CHECKING) |
+                Q(_current_state='QUALITY_CHECKING')
+            )
+        elif status == 'recheck':
+            # 复检中：状态为 RECHECK
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.RECHECK) |
+                Q(_current_state='RECHECK')
+            )
+        elif status == 'reviewing':
+            # 审核中：状态为 REVIEWING
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.REVIEWING) |
+                Q(_current_state='REVIEWING')
+            )
+        elif status == 'rechecking':
+            # 复核中：状态为 RECHECKING
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.RECHECKING) |
+                Q(_current_state='RECHECKING')
+            )
     elif role == 'reviewer':
         # 审核员的状态筛选逻辑
         if status == 'completed':
@@ -478,10 +528,10 @@ class TasksCenterListAPI(generics.ListAPIView):
             '-created_at'
         )
         
-        # 如果是标注员，需要过滤任务
+        # 如果是标注员或质检员，需要过滤任务
         # 注意：由于JSONField的contains查找器在某些数据库后端不支持，
         # 我们将在list方法中进一步过滤分配给自己的任务
-        if role == 'annotator':
+        if role == 'annotator' or role == 'quality_inspector':
             # 自己作为负责人的任务（通过ProjectMember）
             queryset = Project.objects.filter(
                 organization=organization,
@@ -515,9 +565,11 @@ class TasksCenterListAPI(generics.ListAPIView):
         role = get_user_role(user)
         status_filters = get_status_filters_for_role(role)
         
-        # 如果是标注员，需要先收集所有相关的项目ID（包括负责人和分配的）
-        if role == 'annotator':
+        # 如果是标注员、质检员或审核员，需要先收集所有相关的项目ID（包括负责人和分配的）
+        if role == 'annotator' or role == 'quality_inspector' or role == 'reviewer':
             from projects.models import Project
+            from django.db.models import Q, Value
+            from django.db.models.functions import JSONObject
             organization = user.active_organization
             
             # 先获取作为负责人的项目ID
@@ -529,27 +581,256 @@ class TasksCenterListAPI(generics.ListAPIView):
                 ).values_list('id', flat=True)
             )
             
-            # 获取分配给当前用户的任务（通过task_config.task_members）
-            # 由于JSONField的contains查找器在某些数据库后端不支持，
-            # 我们需要在Python层面过滤
-            # 为了性能优化，只检查那些不在负责人列表中的项目
-            other_projects = Project.objects.filter(
-                organization=organization
-            ).exclude(id__in=manager_project_ids).only('id', 'task_config', 'task_config_draft')
+            # 优化：使用数据库级别的JSON查询来过滤分配的任务
+            # 这样可以避免在Python中遍历所有项目
+            assigned_project_ids = set()
             
-            assigned_project_ids = []
-            for project in other_projects:
-                config = project.task_config or project.task_config_draft or {}
-                task_members = config.get('task_members', [])
-                # 检查task_members列表中是否有当前用户的ID
-                if isinstance(task_members, list):
-                    for member in task_members:
-                        if isinstance(member, dict) and member.get('user_id') == user.id:
-                            assigned_project_ids.append(project.id)
-                            break
+            from django.db import connection
+            from django.db.models.expressions import RawSQL
+            import json as json_lib
+            
+            if role == 'annotator':
+                # 标注员：通过task_config.task_members查询
+                # 支持字典列表格式：task_members = [{"user_id": 1, ...}, ...]
+                if connection.vendor == 'postgresql':
+                    # PostgreSQL: 使用JSONB查询，检查数组中的字典是否包含user_id
+                    # 使用参数化查询避免SQL注入
+                    user_dict_json = json_lib.dumps([{'user_id': user.id}])
+                    assigned_by_config = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).extra(
+                        where=[
+                            """
+                            (task_config->'task_members' @> %s::jsonb
+                             OR task_config_draft->'task_members' @> %s::jsonb)
+                            """,
+                        ],
+                        params=[user_dict_json, user_dict_json]
+                    ).values_list('id', flat=True)
+                    assigned_project_ids.update(assigned_by_config)
+                else:
+                    # 非PostgreSQL数据库，回退到Python过滤（但只查询需要的字段）
+                    other_projects = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).only('id', 'task_config', 'task_config_draft')
+                    
+                    for project in other_projects:
+                        config = project.task_config or project.task_config_draft or {}
+                        task_members = config.get('task_members', [])
+                        if isinstance(task_members, list):
+                            for member in task_members:
+                                if isinstance(member, dict) and member.get('user_id') == user.id:
+                                    assigned_project_ids.add(project.id)
+                                    break
+            elif role == 'quality_inspector':
+                # 质检员：通过task_config.quality_checkers查询
+                # 支持两种格式：
+                # 1. 整数列表：quality_checkers = [1, 2, 3]
+                # 2. 字典列表：quality_checkers = [{"user_id": 1, ...}, ...]
+                logger.debug(f"Quality inspector query: user_id={user.id}, manager_project_ids={manager_project_ids}")
+                if connection.vendor == 'postgresql':
+                    # PostgreSQL: 使用JSONB查询
+                    # 先查询整数列表格式（最常见）：检查数组是否包含用户ID
+                    user_id_json = json_lib.dumps([user.id])
+                    assigned_by_int_list = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).extra(
+                        where=[
+                            """
+                            (task_config->'quality_checkers' @> %s::jsonb
+                             OR task_config_draft->'quality_checkers' @> %s::jsonb)
+                            """,
+                        ],
+                        params=[user_id_json, user_id_json]
+                    ).values_list('id', flat=True)
+                    assigned_project_ids.update(assigned_by_int_list)
+                    
+                    # 再查询字典列表格式（向后兼容）：检查数组中的字典是否包含user_id
+                    user_dict_json = json_lib.dumps([{'user_id': user.id}])
+                    assigned_by_dict_list = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).exclude(
+                        id__in=assigned_project_ids  # 避免重复
+                    ).extra(
+                        where=[
+                            """
+                            (task_config->'quality_checkers' @> %s::jsonb
+                             OR task_config_draft->'quality_checkers' @> %s::jsonb)
+                            """,
+                        ],
+                        params=[user_dict_json, user_dict_json]
+                    ).values_list('id', flat=True)
+                    assigned_project_ids.update(assigned_by_dict_list)
+                    
+                    # 方法3：检查task_members中role为"质检员"的成员（兼容现有数据）
+                    # 由于PostgreSQL的JSONB查询比较复杂，这里使用Python过滤
+                    other_projects_for_members = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).exclude(
+                        id__in=assigned_project_ids  # 避免重复
+                    ).only('id', 'task_config', 'task_config_draft')
+                    
+                    for project in other_projects_for_members:
+                        config = project.task_config or project.task_config_draft or {}
+                        task_members = config.get('task_members', [])
+                        if isinstance(task_members, list):
+                            for member in task_members:
+                                if isinstance(member, dict):
+                                    member_user_id = member.get('user_id')
+                                    member_role = member.get('role', '')
+                                    # 检查是否是质检员且用户ID匹配
+                                    if (member_role == '质检员' or member_role == 'quality_inspector' or member_role == 'quality_checker') and member_user_id == user.id:
+                                        assigned_project_ids.add(project.id)
+                                        break
+                else:
+                    # 非PostgreSQL数据库，回退到Python过滤（但只查询需要的字段）
+                    other_projects = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).only('id', 'task_config', 'task_config_draft')
+                    
+                    logger.debug(f"Quality inspector non-PG query: found {other_projects.count()} projects to check")
+                    for project in other_projects:
+                        config = project.task_config or project.task_config_draft or {}
+                        
+                        # 方法1：检查quality_checkers字段（整数列表格式：quality_checkers = [1, 2, 3]）
+                        quality_checkers = config.get('quality_checkers', [])
+                        logger.debug(f"Project {project.id}: quality_checkers={quality_checkers}, type={type(quality_checkers)}")
+                        if isinstance(quality_checkers, list) and quality_checkers:
+                            # 检查整数列表格式：quality_checkers = [1, 2, 3]
+                            # 注意：JSON中数字可能是整数或字符串，需要都检查
+                            for checker in quality_checkers:
+                                # 检查整数格式（包括字符串形式的整数）
+                                if isinstance(checker, (int, str)):
+                                    try:
+                                        checker_id = int(checker) if isinstance(checker, str) else checker
+                                        if checker_id == user.id:
+                                            assigned_project_ids.add(project.id)
+                                            break
+                                    except (ValueError, TypeError):
+                                        continue
+                                # 检查字典列表格式：quality_checkers = [{"user_id": 1, ...}, ...]
+                                elif isinstance(checker, dict):
+                                    checker_user_id = checker.get('user_id')
+                                    if checker_user_id is not None:
+                                        try:
+                                            checker_id = int(checker_user_id) if isinstance(checker_user_id, str) else checker_user_id
+                                            if checker_id == user.id:
+                                                assigned_project_ids.add(project.id)
+                                                break
+                                        except (ValueError, TypeError):
+                                            continue
+                        
+                        # 方法2：检查task_members中role为"质检员"的成员（兼容现有数据）
+                        # task_members格式：[{"user_id": 1, "role": "质检员", ...}, ...]
+                        task_members = config.get('task_members', [])
+                        if isinstance(task_members, list):
+                            for member in task_members:
+                                if isinstance(member, dict):
+                                    member_user_id = member.get('user_id')
+                                    member_role = member.get('role', '')
+                                    # 检查是否是质检员且用户ID匹配
+                                    if (member_role == '质检员' or member_role == 'quality_inspector' or member_role == 'quality_checker') and member_user_id == user.id:
+                                        assigned_project_ids.add(project.id)
+                                        break
+            elif role == 'reviewer':
+                # 审核员：通过task_config.reviewers查询，类似质检员的逻辑
+                logger.debug(f"Reviewer query: user_id={user.id}, manager_project_ids={manager_project_ids}")
+                if connection.vendor == 'postgresql':
+                    # PostgreSQL: 使用JSONB查询
+                    user_id_json = json_lib.dumps([user.id])
+                    assigned_by_int_list = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).extra(
+                        where=[
+                            """
+                            (task_config->'reviewers' @> %s::jsonb
+                             OR task_config_draft->'reviewers' @> %s::jsonb)
+                            """,
+                        ],
+                        params=[user_id_json, user_id_json]
+                    ).values_list('id', flat=True)
+                    assigned_project_ids.update(assigned_by_int_list)
+                    
+                    # 字典列表格式
+                    user_dict_json = json_lib.dumps([{'user_id': user.id}])
+                    assigned_by_dict_list = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).exclude(
+                        id__in=assigned_project_ids
+                    ).extra(
+                        where=[
+                            """
+                            (task_config->'reviewers' @> %s::jsonb
+                             OR task_config_draft->'reviewers' @> %s::jsonb)
+                            """,
+                        ],
+                        params=[user_dict_json, user_dict_json]
+                    ).values_list('id', flat=True)
+                    assigned_project_ids.update(assigned_by_dict_list)
+                    
+                    # 检查task_members中role为"审核员"的成员
+                    other_projects_for_members = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).exclude(
+                        id__in=assigned_project_ids
+                    ).only('id', 'task_config', 'task_config_draft')
+                    
+                    for project in other_projects_for_members:
+                        config = project.task_config or project.task_config_draft or {}
+                        task_members = config.get('task_members', [])
+                        if isinstance(task_members, list):
+                            for member in task_members:
+                                if isinstance(member, dict):
+                                    member_user_id = member.get('user_id')
+                                    member_role = member.get('role', '')
+                                    if (member_role == '审核员' or member_role == 'reviewer') and member_user_id == user.id:
+                                        assigned_project_ids.add(project.id)
+                                        break
+                else:
+                    # 非PostgreSQL数据库，回退到Python过滤
+                    other_projects = Project.objects.filter(
+                        organization=organization
+                    ).exclude(id__in=manager_project_ids).only('id', 'task_config', 'task_config_draft')
+                    
+                    for project in other_projects:
+                        config = project.task_config or project.task_config_draft or {}
+                        
+                        # 检查reviewers字段
+                        reviewers = config.get('reviewers', [])
+                        if isinstance(reviewers, list) and reviewers:
+                            for reviewer in reviewers:
+                                if isinstance(reviewer, (int, str)):
+                                    try:
+                                        reviewer_id = int(reviewer) if isinstance(reviewer, str) else reviewer
+                                        if reviewer_id == user.id:
+                                            assigned_project_ids.add(project.id)
+                                            break
+                                    except (ValueError, TypeError):
+                                        continue
+                                elif isinstance(reviewer, dict):
+                                    reviewer_user_id = reviewer.get('user_id')
+                                    if reviewer_user_id is not None:
+                                        try:
+                                            reviewer_id = int(reviewer_user_id) if isinstance(reviewer_user_id, str) else reviewer_user_id
+                                            if reviewer_id == user.id:
+                                                assigned_project_ids.add(project.id)
+                                                break
+                                        except (ValueError, TypeError):
+                                            continue
+                        
+                        # 检查task_members中role为"审核员"的成员
+                        task_members = config.get('task_members', [])
+                        if isinstance(task_members, list):
+                            for member in task_members:
+                                if isinstance(member, dict):
+                                    member_user_id = member.get('user_id')
+                                    member_role = member.get('role', '')
+                                    if (member_role == '审核员' or member_role == 'reviewer') and member_user_id == user.id:
+                                        assigned_project_ids.add(project.id)
+                                        break
             
             # 合并所有相关项目ID
-            all_project_ids = list(manager_project_ids | set(assigned_project_ids))
+            all_project_ids = list(manager_project_ids | assigned_project_ids)
             
             # 如果没有相关项目，返回空查询集
             if not all_project_ids:
@@ -571,7 +852,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                     'total_annotations_number',
                 ])
                 
-                # 应用状态筛选
+                # 应用状态筛选（必须在统计信息之后，因为需要状态注解）
                 status = request.query_params.get('status', 'all')
                 queryset = filter_projects_by_status(queryset, status, role)
                 
@@ -605,12 +886,28 @@ class TasksCenterListAPI(generics.ListAPIView):
             serializer = self.get_serializer(page, many=True)
             # 为每个任务添加task_config和task_members信息
             results = []
+            # 检查是否是管理员或超级管理员
+            is_admin_or_super_admin = (hasattr(user, 'role') and user.role and 
+                                       hasattr(user.role, 'code') and 
+                                       user.role.code in ['admin', 'super_admin'])
+            
             for item, instance in zip(serializer.data, page):
                 # 从task_config或task_config_draft中获取配置
                 config = instance.task_config or instance.task_config_draft or {}
                 task_members = config.get('task_members', [])
                 # 获取任务负责人ID列表
                 task_managers = list(instance.members.values_list('user__id', flat=True))
+                
+                # 直接使用 project_status 字段（已经是中文值，不需要映射）
+                project_status = instance.project_status or '草稿'
+                
+                # 检查草稿状态权限：只有创建者、管理员、超级管理员可见
+                is_draft = project_status == '草稿' or project_status == 'CREATED'
+                if is_draft:
+                    is_creator = instance.created_by_id == user.id
+                    if not (is_creator or is_admin_or_super_admin):
+                        # 如果不是创建者且不是管理员，跳过这个任务
+                        continue
                 
                 # 获取数据集名称
                 dataset_id = config.get('dataset_id') or config.get('data_source_id')
@@ -621,56 +918,31 @@ class TasksCenterListAPI(generics.ListAPIView):
                 # 将任务类型转换为中文显示
                 task_type = get_task_type_display(task_type_raw)
                 
-                # 获取任务状态显示名称
-                from fsm.state_manager import StateManager
-                from fsm.state_choices import ProjectStateChoices
-                from fsm.state_models import ProjectState
+                # 统计标注进度和质检进度（统计子任务状态）
+                from tasks.models import Task
+                from tasks.choices import TaskStatusChoices
                 
-                # 先尝试从数据库直接查询状态（不依赖FSM是否启用）
-                # 这样可以确保即使FSM未启用，也能获取到状态
-                latest_state_record = ProjectState.objects.filter(
-                    project_id=instance.id
-                ).order_by('-id').first()
+                total_tasks = instance.task_number or 0
                 
-                current_state = None
-                if latest_state_record:
-                    current_state = latest_state_record.state
-                else:
-                    # 如果数据库中没有状态记录，尝试使用StateManager获取（可能从缓存获取）
-                    current_state = StateManager.get_current_state_value(instance)
+                # 标注进度X1：统计"质检中"、"复检中"、"审核中"、"复核中"状态的子任务总数
+                annotated_count = Task.objects.filter(
+                    project=instance,
+                    task_status__in=[
+                        TaskStatusChoices.QUALITY_CHECKING,  # 质检中
+                        TaskStatusChoices.RECHECK,  # 复检中
+                        TaskStatusChoices.REVIEWING,  # 审核中
+                        TaskStatusChoices.RECHECKING,  # 复核中
+                    ]
+                ).count()
                 
-                state_display = current_state if current_state else None
-                
-                # 如果状态为空，默认设置为"草稿"（CREATED）
-                if not state_display:
-                    state_display = ProjectStateChoices.CREATED
-                
-                # 将FSM状态转换为中文显示（根据用户角色）
-                # 标注员看到真实的任务状态（和管理员相同的映射，但草稿状态对标注员不可见）
-                state_mapping = {
-                    ProjectStateChoices.CREATED: '草稿',
-                    ProjectStateChoices.STARTING: '启动中',
-                    ProjectStateChoices.IN_PROGRESS: '标注中',
-                    ProjectStateChoices.ANNOTATING: '标注中',
-                    ProjectStateChoices.CORRECTION: '整改中',
-                    ProjectStateChoices.QUALITY_CHECKING: '质检中',
-                    ProjectStateChoices.RECHECK: '复检中',
-                    ProjectStateChoices.REVIEWING: '审核中',
-                    ProjectStateChoices.RECHECKING: '复核中',
-                    ProjectStateChoices.COMPLETED: '已完成',
-                    'CREATED': '草稿',
-                    'STARTING': '启动中',
-                    'IN_PROGRESS': '标注中',
-                    'ANNOTATING': '标注中',
-                    'ANNOTATION_IN_PROGRESS': '标注中',
-                    'CORRECTION': '整改中',
-                    'QUALITY_CHECKING': '质检中',
-                    'RECHECK': '复检中',
-                    'REVIEWING': '审核中',
-                    'RECHECKING': '复核中',
-                    'COMPLETED': '已完成',
-                }
-                state_display = state_mapping.get(state_display, '草稿')  # 如果映射失败，默认显示"草稿"
+                # 质检进度X2：统计"审核中"、"复核中"状态的子任务总数
+                quality_checked_count = Task.objects.filter(
+                    project=instance,
+                    task_status__in=[
+                        TaskStatusChoices.REVIEWING,  # 审核中
+                        TaskStatusChoices.RECHECKING,  # 复核中
+                    ]
+                ).count()
                 
                 # 添加额外字段
                 item['task_config'] = config
@@ -678,7 +950,10 @@ class TasksCenterListAPI(generics.ListAPIView):
                 item['task_managers'] = task_managers
                 item['dataset_name'] = dataset_name
                 item['task_type'] = task_type
-                item['state_display'] = state_display
+                item['project_status'] = project_status
+                item['annotation_progress'] = annotated_count  # 已标注的子任务数
+                item['quality_progress'] = quality_checked_count  # 已质检的子任务数
+                item['total_tasks'] = total_tasks  # 总子任务数
                 results.append(item)
             
             response = self.get_paginated_response(results)
@@ -690,12 +965,28 @@ class TasksCenterListAPI(generics.ListAPIView):
         serializer = self.get_serializer(queryset, many=True)
         # 为每个任务添加task_config和task_members信息
         results = []
+        # 检查是否是管理员或超级管理员
+        is_admin_or_super_admin = (hasattr(user, 'role') and user.role and 
+                                   hasattr(user.role, 'code') and 
+                                   user.role.code in ['admin', 'super_admin'])
+        
         for item, instance in zip(serializer.data, queryset):
             # 从task_config或task_config_draft中获取配置
             config = instance.task_config or instance.task_config_draft or {}
             task_members = config.get('task_members', [])
             # 获取任务负责人ID列表
             task_managers = list(instance.members.values_list('user__id', flat=True))
+            
+            # 直接使用 project_status 字段（已经是中文值，不需要映射）
+            project_status = instance.project_status or '草稿'
+            
+            # 检查草稿状态权限：只有创建者、管理员、超级管理员可见
+            is_draft = project_status == '草稿' or project_status == 'CREATED'
+            if is_draft:
+                is_creator = instance.created_by_id == user.id
+                if not (is_creator or is_admin_or_super_admin):
+                    # 如果不是创建者且不是管理员，跳过这个任务
+                    continue
             
             # 获取数据集名称
             dataset_id = config.get('dataset_id') or config.get('data_source_id')
@@ -706,70 +997,31 @@ class TasksCenterListAPI(generics.ListAPIView):
             # 将任务类型转换为中文显示
             task_type = get_task_type_display(task_type_raw)
             
-            # 获取任务状态显示名称
-            from fsm.state_manager import StateManager, get_fsm_cache
-            from fsm.state_choices import ProjectStateChoices
-            from fsm.state_models import ProjectState
+            # 统计标注进度和质检进度（统计子任务状态）
+            from tasks.models import Task
+            from tasks.choices import TaskStatusChoices
             
-            # 先尝试从数据库直接查询状态（不依赖FSM是否启用）
-            # 这样可以确保即使FSM未启用，也能获取到状态
-            latest_state_record = ProjectState.objects.filter(
-                project_id=instance.id
-            ).order_by('-id').first()
+            total_tasks = instance.task_number or 0
             
-            current_state = None
-            if latest_state_record:
-                current_state = latest_state_record.state
-                logger.debug(
-                    f"Got state from DB: project_id={instance.id}, "
-                    f"state={current_state}, "
-                    f"record_id={latest_state_record.id}"
-                )
-            else:
-                # 如果数据库中没有状态记录，尝试使用StateManager获取（可能从缓存获取）
-                # 清除特定项目的缓存，确保获取最新状态
-                cache_key = StateManager.get_cache_key(instance)
-                fsm_cache = get_fsm_cache()
-                fsm_cache.delete(cache_key)
-                current_state = StateManager.get_current_state_value(instance)
-                logger.debug(
-                    f"Got state from StateManager: project_id={instance.id}, "
-                    f"state={current_state}"
-                )
+            # 标注进度X1：统计"质检中"、"复检中"、"审核中"、"复核中"状态的子任务总数
+            annotated_count = Task.objects.filter(
+                project=instance,
+                task_status__in=[
+                    TaskStatusChoices.QUALITY_CHECKING,  # 质检中
+                    TaskStatusChoices.RECHECK,  # 复检中
+                    TaskStatusChoices.REVIEWING,  # 审核中
+                    TaskStatusChoices.RECHECKING,  # 复核中
+                ]
+            ).count()
             
-            # 如果状态为空，默认设置为"草稿"（CREATED）
-            if not current_state:
-                current_state = ProjectStateChoices.CREATED
-                logger.debug(
-                    f"State is None, defaulting to CREATED: project_id={instance.id}"
-                )
-            
-            # 将FSM状态转换为中文显示（根据用户角色）
-            # 标注员看到真实的任务状态（和管理员相同的映射，但草稿状态对标注员不可见）
-            state_mapping = {
-                ProjectStateChoices.CREATED: '草稿',
-                ProjectStateChoices.STARTING: '启动中',
-                ProjectStateChoices.IN_PROGRESS: '标注中',
-                ProjectStateChoices.ANNOTATING: '标注中',
-                ProjectStateChoices.CORRECTION: '整改中',
-                ProjectStateChoices.QUALITY_CHECKING: '质检中',
-                ProjectStateChoices.RECHECK: '复检中',
-                ProjectStateChoices.REVIEWING: '审核中',
-                ProjectStateChoices.RECHECKING: '复核中',
-                ProjectStateChoices.COMPLETED: '已完成',
-                'CREATED': '草稿',
-                'STARTING': '启动中',
-                'IN_PROGRESS': '标注中',
-                'ANNOTATING': '标注中',
-                'ANNOTATION_IN_PROGRESS': '标注中',
-                'CORRECTION': '整改中',
-                'QUALITY_CHECKING': '质检中',
-                'RECHECK': '复检中',
-                'REVIEWING': '审核中',
-                'RECHECKING': '复核中',
-                'COMPLETED': '已完成',
-            }
-            state_display = state_mapping.get(current_state, '草稿')  # 如果映射失败，默认显示"草稿"
+            # 质检进度X2：统计"审核中"、"复核中"状态的子任务总数
+            quality_checked_count = Task.objects.filter(
+                project=instance,
+                task_status__in=[
+                    TaskStatusChoices.REVIEWING,  # 审核中
+                    TaskStatusChoices.RECHECKING,  # 复核中
+                ]
+            ).count()
             
             # 添加额外字段
             item['task_config'] = config
@@ -777,8 +1029,10 @@ class TasksCenterListAPI(generics.ListAPIView):
             item['task_managers'] = task_managers
             item['dataset_name'] = dataset_name
             item['task_type'] = task_type
-            item['state'] = current_state  # 返回原始状态值
-            item['state_display'] = state_display  # 返回中文显示名称
+            item['project_status'] = project_status
+            item['annotation_progress'] = annotated_count  # 已标注的子任务数
+            item['quality_progress'] = quality_checked_count  # 已质检的子任务数
+            item['total_tasks'] = total_tasks  # 总子任务数
             results.append(item)
         
         response_data = {
@@ -819,9 +1073,10 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
         template_id = data.get('template_id')
         labels = data.get('labels', [])
         
-        # 处理label_config：将标签合并到模板配置中
-        label_config = None
-        if template_id and labels:
+        # 处理label_config：优先使用前端提供的完整配置，否则将标签合并到模板配置中
+        label_config = data.get('label_config')  # 优先使用前端提供的完整配置
+        if not label_config and template_id and labels:
+            # 如果没有提供完整配置，但有模板ID和标签，则合并标签到模板配置
             template_config = get_template_config_by_id(template_id)
             if template_config:
                 label_config = merge_labels_into_config(template_config, labels)
@@ -896,26 +1151,19 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
                 current_state = StateManager.get_current_state_value(project)
                 # 如果状态为空或不是CREATED，则初始化或设置为CREATED
                 if current_state is None or current_state != ProjectStateChoices.CREATED:
-                    # 使用execute_transition来确保状态被正确初始化
-                    StateManager.execute_transition(
-                        entity=project,
-                        transition_name='project_created',
-                        user=request.user
-                    )
-            except Exception as e:
-                logger.warning(f"Failed to set project state to CREATED: {e}")
-                # 如果execute_transition失败，尝试直接设置状态
-                try:
+                    # 注意：不能使用execute_transition('project_created')，因为它只在创建时执行
+                    # 对于已存在的项目，直接使用transition_state设置状态，并强制创建状态记录
                     StateManager.transition_state(
                         entity=project,
                         new_state=ProjectStateChoices.CREATED,
-                        transition_name='project_created',
+                        transition_name='project_initialized',
                         user=request.user,
                         organization_id=request.user.active_organization_id,
-                        reason='初始化任务状态为草稿'
+                        reason='初始化任务状态为草稿',
+                        force_state_record=True  # 强制创建状态记录
                     )
-                except Exception as e2:
-                    logger.error(f"Failed to set project state to CREATED via transition_state: {e2}")
+            except Exception as e:
+                logger.warning(f"Failed to set project state to CREATED: {e}")
             
             return Response({'id': project.id, 'message': '草稿保存成功'}, status=status.HTTP_200_OK)
         else:
@@ -953,12 +1201,18 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             CurrentContext.set_user(request.user)
             try:
                 current_state = StateManager.get_current_state_value(project)
-                if current_state != ProjectStateChoices.CREATED:
-                    # 使用execute_transition来确保状态被正确初始化
-                    StateManager.execute_transition(
+                # 如果状态为空或不是CREATED，则初始化或设置为CREATED
+                # 注意：不能使用execute_transition('project_created')，因为项目已经创建完成
+                # 对于已存在的项目，直接使用transition_state设置状态，并强制创建状态记录
+                if current_state is None or current_state != ProjectStateChoices.CREATED:
+                    StateManager.transition_state(
                         entity=project,
-                        transition_name='project_created',
-                        user=request.user
+                        new_state=ProjectStateChoices.CREATED,
+                        transition_name='project_initialized',
+                        user=request.user,
+                        organization_id=request.user.active_organization_id,
+                        reason='初始化任务状态为草稿',
+                        force_state_record=True  # 强制创建状态记录
                     )
             except Exception as e:
                 logger.warning(f"Failed to set project state to CREATED: {e}")
@@ -1018,9 +1272,19 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
         if labels is None:
             labels = existing_config.get('labels', [])
         
-        # 处理label_config：将标签合并到模板配置中
+        # 处理label_config：优先使用前端提供的完整配置，否则将标签合并到模板配置中
         label_config = None
-        if template_id and labels:
+        # 优先使用前端提供的完整配置
+        if data_has_field('label_config'):
+            label_config = data.get('label_config')
+        elif request_has_field('label_config'):
+            # 如果 validated_data 中没有，但从 request.data 中有，使用 request.data 中的值
+            raw_label_config = request.data.get('label_config')
+            if raw_label_config:
+                label_config = raw_label_config
+        
+        # 如果没有提供完整配置，但有模板ID和标签，则合并标签到模板配置
+        if not label_config and template_id and labels:
             template_config = get_template_config_by_id(template_id)
             if template_config:
                 label_config = merge_labels_into_config(template_config, labels)
@@ -1098,11 +1362,17 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             try:
                 current_state = StateManager.get_current_state_value(instance)
                 if current_state is None:
-                    # 如果状态不存在，使用execute_transition初始化
-                    StateManager.execute_transition(
+                    # 如果状态不存在，使用transition_state初始化
+                    # 注意：不能使用execute_transition('project_created')，因为它只在创建时执行
+                    # 对于已存在的项目，直接使用transition_state设置状态，并强制创建状态记录
+                    StateManager.transition_state(
                         entity=instance,
-                        transition_name='project_created',
-                        user=request.user
+                        new_state=ProjectStateChoices.CREATED,
+                        transition_name='project_initialized',
+                        user=request.user,
+                        organization_id=request.user.active_organization_id,
+                        reason='初始化任务状态为草稿',
+                        force_state_record=True  # 强制创建状态记录
                     )
                 elif current_state != ProjectStateChoices.CREATED:
                     # 如果状态存在但不是CREATED，使用transition_state转换状态
@@ -1181,6 +1451,8 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
             labels = extract_labels_from_config(instance.label_config)
             config['labels'] = labels
         
+        # 确保 label_config 被正确返回（优先使用 instance.label_config，这是数据库中存储的真实值）
+        # 放在 **config 之后，确保覆盖 config 中可能存在的旧值
         response_data = {
             'id': instance.id,
             'task_name': instance.title,
@@ -1191,6 +1463,7 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
             'task_managers': task_managers,
             'task_members': task_members,  # 明确返回task_members
             **config,
+            'label_config': instance.label_config or config.get('label_config', ''),  # 明确返回label_config，放在最后确保使用数据库中的值
         }
         
         return Response(response_data)
@@ -1570,6 +1843,12 @@ class TaskStartAPI(generics.GenericAPIView):
                     fsm_cache.delete(cache_key)
                     logger.info(f"Cache cleared for project {project.id}, cache_key={cache_key}")
                 
+                # 同步更新 project_status 字段
+                from projects.choices import ProjectStatusChoices
+                project.project_status = ProjectStatusChoices.STARTING
+                project.save(update_fields=['project_status'])
+                logger.info(f"Project {project.id} project_status updated to STARTING")
+                
             except Exception as e:
                 logger.error(
                     f"Failed to transition task state to STARTING: "
@@ -1584,36 +1863,70 @@ class TaskStartAPI(generics.GenericAPIView):
                 )
             
             # 状态转换成功后，再保存is_draft和配置
-            project.is_draft = False
-            # 如果任务配置在task_config_draft中，复制到task_config
-            if project.task_config_draft and not project.task_config:
-                project.task_config = project.task_config_draft
-            
-            # 根据task_config中的labels重新生成label_config，确保标签列表正确生效
-            if project.task_config:
-                task_config = project.task_config
-                template_id = task_config.get('template_id')
-                labels = task_config.get('labels', [])
-                if template_id and labels:
-                    template_config = get_template_config_by_id(template_id)
-                    if template_config:
-                        label_config = merge_labels_into_config(template_config, labels)
-                        project.label_config = label_config
-                    elif labels:
-                        logger.warning(f"Template {template_id} not found when starting task, cannot merge labels")
-            
-            project.save()
-            
-            # 启动异步任务，从数据集迁移文件到项目的标注文件列表
+            try:
+                project.is_draft = False
+                # 如果任务配置在task_config_draft中，复制到task_config
+                if project.task_config_draft and not project.task_config:
+                    project.task_config = project.task_config_draft
+                
+                # 根据task_config中的labels重新生成label_config，确保标签列表正确生效
+                if project.task_config:
+                    task_config = project.task_config
+                    template_id = task_config.get('template_id')
+                    labels = task_config.get('labels', [])
+                    if template_id and labels:
+                        template_config = get_template_config_by_id(template_id)
+                        if template_config:
+                            label_config = merge_labels_into_config(template_config, labels)
+                            project.label_config = label_config
+                        elif labels:
+                            logger.warning(f"Template {template_id} not found when starting task, cannot merge labels")
+                
+                project.save()
+                logger.info(f"Project {project.id} saved successfully after state transition to STARTING")
+            except Exception as e:
+                logger.error(
+                    f"Failed to save project after state transition: "
+                    f"project_id={project.id}, "
+                    f"error={str(e)}",
+                    exc_info=True
+                )
+                # 不显示技术错误信息，只显示用户友好的错误
+                return Response(
+                    {'error': '保存任务配置失败，请稍后重试'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+        
+        # 事务提交成功后，再启动异步任务
+        # 这样可以确保只有在事务成功提交后才创建子任务
+        # 如果事务回滚，异步任务不会被启动，避免重复创建子任务
+        try:
             from projects.tasks import sync_dataset_files_to_project_background
             from core.redis import start_job_async_or_sync
             
-            logger.info(f"Starting async file sync for project {project.id}")
+            logger.info(f"Transaction committed successfully, starting async file sync for project {project.id}")
             start_job_async_or_sync(
                 sync_dataset_files_to_project_background,
                 project.id,
                 request.user.id,
                 queue_name='high',
+            )
+        except Exception as e:
+            logger.error(
+                f"Failed to start async file sync task: "
+                f"project_id={project.id}, "
+                f"error={str(e)}",
+                exc_info=True
+            )
+            # 即使异步任务启动失败，也返回成功，因为状态已经转换成功
+            # 管理员可以手动重试或通过其他方式触发文件同步
+            return Response(
+                {
+                    'message': '任务状态已更新，但异步文件同步任务启动失败，请稍后重试',
+                    'id': project.id,
+                    'warning': '异步任务启动失败'
+                },
+                status=status.HTTP_200_OK
             )
         
         return Response({'message': '任务启动中，正在异步同步标注文件...', 'id': project.id}, status=status.HTTP_200_OK)
@@ -1798,6 +2111,11 @@ class TaskResetAPI(generics.GenericAPIView):
                             status=status.HTTP_500_INTERNAL_SERVER_ERROR
                         )
                 
+                # 同步更新 project_status 字段
+                from projects.choices import ProjectStatusChoices
+                project.project_status = ProjectStatusChoices.CREATED
+                logger.info(f"Project {project.id} project_status updated to CREATED")
+                
             except Exception as e:
                 logger.error(
                     f"Failed to reset task state: "
@@ -1819,7 +2137,8 @@ class TaskResetAPI(generics.GenericAPIView):
             deleted_count, _ = Task.objects.filter(project=project).delete()
             logger.info(f"Deleted {deleted_count} tasks for project {project.id} during reset")
             
-            project.save()
+            # 保存项目（包括 project_status 字段）
+            project.save(update_fields=['is_draft', 'project_status'])
             
             # 最终验证：再次从数据库查询状态，确保状态记录已创建
             final_state_record = ProjectState.objects.filter(
@@ -1858,4 +2177,958 @@ class TaskResetAPI(generics.GenericAPIView):
                 )
         
         return Response({'message': '任务重置成功', 'id': project.id}, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='提交任务',
+    description='将任务状态从标注中或整改中切换为质检中',
+    responses={
+        200: OpenApiResponse(description='任务提交成功'),
+        400: OpenApiResponse(description='任务状态不正确，无法提交'),
+    },
+)
+class TaskSubmitAPI(generics.GenericAPIView):
+    """提交任务API - 将任务状态切换为质检中"""
+    queryset = Project.objects.all()
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.projects_change)
+
+    def get_queryset(self):
+        return Project.objects.filter(organization=self.request.user.active_organization)
+
+    def post(self, request, pk):
+        """提交任务：将任务状态从标注中或整改中切换为质检中"""
+        project = self.get_object()
+        
+        # 获取当前状态
+        from fsm.state_manager import StateManager
+        from fsm.state_choices import ProjectStateChoices
+        from core.current_request import CurrentContext
+        from fsm.state_models import ProjectState
+        from projects.choices import ProjectStatusChoices
+        
+        CurrentContext.set_user(request.user)
+        
+        # 检查 project.project_status 字段（这是主要的状态字段）
+        # 刷新项目对象以获取最新状态
+        project.refresh_from_db()
+        current_project_status = project.project_status or ProjectStatusChoices.CREATED
+        
+        logger.info(
+            f"Submit task - current project_status: project_id={project.id}, "
+            f"project_status='{current_project_status}'"
+        )
+        
+        # 检查状态是否为标注中或整改中
+        is_annotating = (
+            current_project_status == ProjectStatusChoices.ANNOTATING or
+            current_project_status == '标注中'
+        )
+        is_correction = (
+            current_project_status == ProjectStatusChoices.CORRECTION or
+            current_project_status == '整改中'
+        )
+        
+        if not (is_annotating or is_correction):
+            return Response(
+                {'error': f'只有标注中或整改中状态的任务才能提交，当前状态: {current_project_status}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # 使用事务确保状态转换和保存的原子性
+        with transaction.atomic():
+            try:
+                # 检查FSM是否启用
+                is_fsm_enabled = StateManager._is_fsm_enabled(user=request.user)
+                logger.info(
+                    f"Submitting task - transitioning to QUALITY_CHECKING: project_id={project.id}, "
+                    f"is_fsm_enabled={is_fsm_enabled}, "
+                    f"current_project_status={current_project_status}, "
+                    f"user_id={request.user.id}, "
+                    f"organization_id={request.user.active_organization_id}"
+                )
+                
+                # 如果FSM未启用，直接创建状态记录
+                if not is_fsm_enabled:
+                    logger.warning(f"FSM is disabled, creating state record directly for project {project.id}")
+                    
+                    # 获取之前的状态记录（如果有）
+                    previous_state_record = ProjectState.objects.filter(
+                        project_id=project.id
+                    ).order_by('-id').first()
+                    previous_state = previous_state_record.state if previous_state_record else None
+                    
+                    ProjectState.objects.create(
+                        project=project,
+                        state=ProjectStateChoices.QUALITY_CHECKING,
+                        previous_state=previous_state,
+                        transition_name='task_submit',
+                        triggered_by=request.user,
+                        context_data={},
+                        reason='标注员提交任务（FSM未启用）',
+                        organization_id=request.user.active_organization_id,
+                        created_by_id=project.created_by_id if project.created_by_id else None,
+                    )
+                    logger.info(f"State record created directly (FSM disabled) for project {project.id}, state=QUALITY_CHECKING")
+                    
+                    # 更新 project.project_status 字段
+                    project.project_status = ProjectStatusChoices.QUALITY_CHECKING
+                    project.save(update_fields=['project_status'])
+                    logger.info(f"Updated project.project_status to QUALITY_CHECKING (质检中) for project {project.id}")
+                else:
+                    # FSM已启用，使用transition_state
+                    logger.info(f"FSM is enabled, using transition_state for project {project.id}")
+                    success = StateManager.transition_state(
+                        entity=project,
+                        new_state=ProjectStateChoices.QUALITY_CHECKING,
+                        transition_name='task_submit',
+                        user=request.user,
+                        organization_id=request.user.active_organization_id,
+                        reason='标注员提交任务',
+                        force_state_record=True  # 强制创建状态记录
+                    )
+                    logger.info(f"transition_state returned: success={success} for project {project.id}")
+                    
+                    if not success:
+                        logger.error(
+                            f"State transition to QUALITY_CHECKING failed: "
+                            f"project_id={project.id}, "
+                            f"is_fsm_enabled={is_fsm_enabled}"
+                        )
+                        return Response(
+                            {'error': '提交任务失败，请稍后重试'},
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                        )
+                    
+                    # 清除特定项目的缓存，确保后续查询能获取最新状态
+                    from fsm.state_manager import get_fsm_cache
+                    cache_key = StateManager.get_cache_key(project)
+                    fsm_cache = get_fsm_cache()
+                    fsm_cache.delete(cache_key)
+                    logger.info(f"Cache cleared for project {project.id}, cache_key={cache_key}")
+                    
+                    # 验证状态记录是否真的被创建（直接查询数据库）
+                    latest_state_record = ProjectState.objects.filter(
+                        project_id=project.id
+                    ).order_by('-id').first()
+                    
+                    logger.info(
+                        f"State record verification: project_id={project.id}, "
+                        f"record_exists={latest_state_record is not None}, "
+                        f"record_state={latest_state_record.state if latest_state_record else None}"
+                    )
+                    
+                    if latest_state_record is None:
+                        logger.error(
+                            f"State record was not created in database after transition_state returned True: "
+                            f"project_id={project.id}, "
+                            f"is_fsm_enabled={is_fsm_enabled}, "
+                            f"transition_state_returned={success}, "
+                            f"target_state=QUALITY_CHECKING"
+                        )
+                        return Response(
+                            {'error': '提交任务失败，请稍后重试'},
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                        )
+                    
+                    if latest_state_record.state != ProjectStateChoices.QUALITY_CHECKING and latest_state_record.state != 'QUALITY_CHECKING':
+                        logger.error(
+                            f"State record created but with wrong state: "
+                            f"project_id={project.id}, "
+                            f"expected=QUALITY_CHECKING, "
+                            f"got={latest_state_record.state}, "
+                            f"record_id={latest_state_record.id}"
+                        )
+                        return Response(
+                            {'error': '提交任务失败，请稍后重试'},
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                        )
+                    
+                    # 更新 project.project_status 字段
+                    project.project_status = ProjectStatusChoices.QUALITY_CHECKING
+                    project.save(update_fields=['project_status'])
+                    logger.info(f"Updated project.project_status to QUALITY_CHECKING (质检中) for project {project.id}")
+                
+            except Exception as e:
+                logger.error(
+                    f"Failed to submit task state: "
+                    f"project_id={project.id}, "
+                    f"error={str(e)}",
+                    exc_info=True
+                )
+                # 不显示技术错误信息，只显示用户友好的错误
+                return Response(
+                    {'error': '提交任务失败，请稍后重试'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+        
+        return Response({'message': '任务提交成功，状态已切换为质检中', 'id': project.id}, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='获取任务文件列表',
+    description='获取任务的文件列表，支持不同角色的操作',
+    responses={
+        200: OpenApiResponse(description='文件列表'),
+    },
+)
+class TaskFileListAPI(generics.ListAPIView):
+    """
+    任务文件列表API
+    支持不同角色查看和操作文件列表
+    """
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.tasks_view)
+    pagination_class = ProjectListPagination
+    
+    def get_queryset(self):
+        """获取任务的文件列表"""
+        from tasks.models import Task
+        
+        project_id = self.kwargs.get('project_id')
+        project = generics.get_object_or_404(
+            Project.objects.filter(organization=self.request.user.active_organization),
+            pk=project_id
+        )
+        
+        # 获取任务列表
+        return Task.objects.filter(project=project).order_by('inner_id', 'id')
+    
+    def list(self, request, *args, **kwargs):
+        """重写list方法，添加角色和导航信息"""
+        from tasks.serializers import TaskSerializer
+        
+        project_id = kwargs.get('project_id')
+        project = generics.get_object_or_404(
+            Project.objects.filter(organization=request.user.active_organization),
+            pk=project_id
+        )
+        
+        # 获取用户角色
+        role = get_user_role(request.user)
+        
+        # 获取任务列表
+        queryset = self.filter_queryset(self.get_queryset())
+        
+        # 分页
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = TaskSerializer(page, many=True)
+            tasks_data = serializer.data
+        else:
+            serializer = TaskSerializer(queryset, many=True)
+            tasks_data = serializer.data
+        
+        # 根据角色确定导航名称
+        if role == 'annotator':
+            nav_title = f"{project.title}标注"
+        elif role == 'quality_inspector':
+            nav_title = f"{project.title}质检"
+        else:
+            nav_title = f"{project.title}查看"
+        
+        # 构建响应数据
+        response_data = {
+            'nav_title': nav_title,
+            'user_role': role,
+            'project_id': project.id,
+            'project_title': project.title,
+            'tasks': tasks_data,
+        }
+        
+        if page is not None:
+            # 获取分页响应并添加额外数据
+            paginated_response = self.get_paginated_response(tasks_data)
+            # 将额外数据添加到分页响应中
+            paginated_response.data.update({
+                'nav_title': nav_title,
+                'user_role': role,
+                'project_id': project.id,
+                'project_title': project.title,
+            })
+            return paginated_response
+        
+        return Response(response_data)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='批量标注操作',
+    description='标注员批量标注或撤销标注',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'action': {'type': 'string', 'enum': ['annotate_all', 'revoke_all']},
+                'task_ids': {'type': 'array', 'items': {'type': 'integer'}},
+            },
+        },
+    },
+    responses={
+        200: OpenApiResponse(description='操作成功'),
+    },
+)
+class BatchAnnotateAPI(generics.GenericAPIView):
+    """批量标注API - 标注员使用"""
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.tasks_change)
+    
+    def post(self, request, project_id):
+        """批量标注或撤销标注"""
+        from tasks.models import Task
+        from tasks.models import Annotation
+        
+        project = generics.get_object_or_404(
+            Project.objects.filter(organization=request.user.active_organization),
+            pk=project_id
+        )
+        
+        # 检查用户角色
+        role = get_user_role(request.user)
+        if role != 'annotator':
+            return Response(
+                {'error': '只有标注员可以执行此操作'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        action = request.data.get('action')
+        task_ids = request.data.get('task_ids', [])
+        
+        if action == 'annotate_all':
+            # 全部标注：为每个任务创建标注
+            with transaction.atomic():
+                tasks = Task.objects.filter(project=project, id__in=task_ids)
+                for task in tasks:
+                    # 检查是否已有标注
+                    existing_annotation = Annotation.objects.filter(
+                        task=task,
+                        completed_by=request.user,
+                        was_cancelled=False
+                    ).first()
+                    
+                    if not existing_annotation:
+                        # 创建标注（使用空结果表示已标注）
+                        Annotation.objects.create(
+                            task=task,
+                            project=project,
+                            completed_by=request.user,
+                            result=[],
+                            was_cancelled=False,
+                        )
+                    
+                    # 更新标注状态
+                    annotation_status = task.annotation_status or {}
+                    annotation_status[str(request.user.id)] = 'completed'
+                    # 检查是否所有标注员都完成
+                    task_config = project.task_config or {}
+                    task_members = task_config.get('task_members', [])
+                    annotator_ids = [
+                        str(member.get('user_id')) for member in task_members
+                        if member.get('role') == '标注员' or member.get('role') == 'annotator'
+                    ]
+                    if annotator_ids:
+                        all_completed = all(
+                            annotation_status.get(uid) == 'completed'
+                            for uid in annotator_ids
+                        )
+                        if all_completed:
+                            annotation_status['file_status'] = 'completed'
+                        else:
+                            annotation_status['file_status'] = 'in_progress'
+                    else:
+                        annotation_status['file_status'] = 'completed'
+                    
+                    task.annotation_status = annotation_status
+                    task.save()
+            
+            return Response({'message': '全部标注成功', 'count': len(task_ids)})
+        
+        elif action == 'revoke_all':
+            # 全部撤销：删除标注并更新状态
+            with transaction.atomic():
+                tasks = Task.objects.filter(project=project, id__in=task_ids)
+                for task in tasks:
+                    # 删除该用户的标注
+                    Annotation.objects.filter(
+                        task=task,
+                        completed_by=request.user,
+                        was_cancelled=False
+                    ).delete()
+                    
+                    # 更新标注状态
+                    annotation_status = task.annotation_status or {}
+                    annotation_status[str(request.user.id)] = 'pending'
+                    annotation_status['file_status'] = 'in_progress'
+                    task.annotation_status = annotation_status
+                    task.save()
+            
+            return Response({'message': '全部撤销成功', 'count': len(task_ids)})
+        
+        else:
+            return Response(
+                {'error': '无效的操作'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='批量质检操作',
+    description='质检员批量通过或驳回',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'action': {'type': 'string', 'enum': ['approve_all', 'reject_all']},
+                'task_ids': {'type': 'array', 'items': {'type': 'integer'}},
+            },
+        },
+    },
+    responses={
+        200: OpenApiResponse(description='操作成功'),
+    },
+)
+class BatchQualityCheckAPI(generics.GenericAPIView):
+    """批量质检API - 质检员使用"""
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.tasks_change)
+    
+    def post(self, request, project_id):
+        """批量通过或驳回"""
+        from tasks.models import Task
+        from django.utils import timezone
+        
+        project = generics.get_object_or_404(
+            Project.objects.filter(organization=request.user.active_organization),
+            pk=project_id
+        )
+        
+        # 检查用户角色
+        role = get_user_role(request.user)
+        if role != 'quality_inspector':
+            return Response(
+                {'error': '只有质检员可以执行此操作'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        action = request.data.get('action')
+        task_ids = request.data.get('task_ids', [])
+        
+        # 检查任务状态是否为质检中或复检中（质检员可以在质检中和复检中状态进行质检）
+        # 注意：应该检查 task.task_status（子任务状态），而不是 project.project_status（项目状态）
+        from tasks.choices import TaskStatusChoices
+        
+        # 支持的状态：质检中和复检中（兼容中文和英文状态值）
+        allowed_states = [
+            TaskStatusChoices.QUALITY_CHECKING,  # '质检中'
+            TaskStatusChoices.RECHECK,  # '复检中'
+            'QUALITY_CHECKING',
+            'RECHECK',
+            'quality_checking',
+            'recheck',
+            '质检中',  # 中文状态值
+            '复检中',  # 中文状态值
+        ]
+        
+        # 状态匹配函数：更健壮的匹配逻辑
+        def is_status_allowed(status_value, allowed_statuses):
+            if not status_value:
+                return False
+            status_str = str(status_value).strip()
+            for allowed_status in allowed_statuses:
+                allowed_str = str(allowed_status).strip()
+                # 精确匹配
+                if status_str == allowed_str:
+                    return True
+                # 忽略大小写匹配（对于英文值）
+                if status_str.lower() == allowed_str.lower():
+                    return True
+                # 对于中文状态，检查是否包含关键字符
+                if '质检' in status_str and '质检' in allowed_str:
+                    return True
+                if '复检' in status_str and '复检' in allowed_str:
+                    return True
+            return False
+        
+        with transaction.atomic():
+            tasks = Task.objects.filter(project=project, id__in=task_ids)
+            
+            # 检查所有任务的状态，只处理状态为质检中或复检中的任务
+            valid_tasks = []
+            invalid_task_ids = []
+            for task in tasks:
+                task_status = task.task_status
+                if is_status_allowed(task_status, allowed_states):
+                    valid_tasks.append(task)
+                else:
+                    invalid_task_ids.append((task.id, task_status))
+            
+            # 如果没有有效的任务，返回错误
+            if not valid_tasks:
+                if invalid_task_ids:
+                    invalid_statuses = ', '.join([f'任务{tid}: {status}' for tid, status in invalid_task_ids])
+                    return Response(
+                        {'error': f'所有任务的状态都不是质检中或复检中，无法执行质检操作。任务状态：{invalid_statuses}'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                else:
+                    return Response(
+                        {'error': '没有找到有效的任务'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+            
+            # 只处理状态正确的任务
+            for task in valid_tasks:
+                quality_status = task.quality_status or {}
+                
+                if action == 'approve_all':
+                    quality_status['status'] = 'passed'
+                    # 更新子任务状态为审核中
+                    task.task_status = TaskStatusChoices.REVIEWING
+                elif action == 'reject_all':
+                    quality_status['status'] = 'rejected'
+                    # 更新子任务状态为整改中
+                    task.task_status = TaskStatusChoices.CORRECTION
+                else:
+                    return Response(
+                        {'error': '无效的操作'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                
+                quality_status['checked_by'] = request.user.id
+                quality_status['checked_at'] = timezone.now().isoformat()
+                task.quality_status = quality_status
+                task.save()
+        
+        action_name = '通过' if action == 'approve_all' else '驳回'
+        processed_count = len(valid_tasks)
+        total_count = len(task_ids)
+        
+        if processed_count < total_count:
+            return Response({
+                'message': f'已{action_name}{processed_count}个任务（共{total_count}个，{total_count - processed_count}个任务状态不符合要求）',
+                'count': processed_count,
+                'total_count': total_count,
+                'skipped_count': total_count - processed_count
+            })
+        else:
+            return Response({'message': f'全部{action_name}成功', 'count': processed_count})
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='单个文件质检操作',
+    description='质检员对单个文件进行通过或驳回操作',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'action': {'type': 'string', 'enum': ['approve', 'reject', 'approve_with_modification']},
+                'has_modification': {'type': 'boolean', 'description': '是否有修改标注结果'},
+            },
+        },
+    },
+    responses={
+        200: OpenApiResponse(description='操作成功'),
+    },
+)
+class TaskQualityCheckAPI(generics.GenericAPIView):
+    """单个文件质检API - 质检员使用"""
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.tasks_change)
+    
+    def post(self, request, project_id, task_id):
+        """对单个文件进行通过或驳回"""
+        from tasks.models import Task
+        from django.utils import timezone
+        
+        project = generics.get_object_or_404(
+            Project.objects.filter(organization=request.user.active_organization),
+            pk=project_id
+        )
+        
+        task = generics.get_object_or_404(
+            Task.objects.filter(project=project),
+            pk=task_id
+        )
+        
+        # 检查用户角色
+        role = get_user_role(request.user)
+        if role != 'quality_inspector':
+            return Response(
+                {'error': '只有质检员可以执行此操作'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # 检查任务状态是否为质检中或复检中（质检员可以在质检中和复检中状态进行质检）
+        # 注意：应该检查 task.task_status（子任务状态），而不是 project.project_status（项目状态）
+        from tasks.choices import TaskStatusChoices
+        
+        # 获取任务的 task_status（子任务状态）
+        task_status = task.task_status
+        
+        # 支持的状态：质检中和复检中（兼容中文和英文状态值）
+        allowed_states = [
+            TaskStatusChoices.QUALITY_CHECKING,  # '质检中'
+            TaskStatusChoices.RECHECK,  # '复检中'
+            'QUALITY_CHECKING',
+            'RECHECK',
+            'quality_checking',
+            'recheck',
+            '质检中',  # 中文状态值
+            '复检中',  # 中文状态值
+        ]
+        
+        # 状态匹配函数：更健壮的匹配逻辑
+        def is_status_allowed(status_value, allowed_statuses):
+            if not status_value:
+                return False
+            status_str = str(status_value).strip()
+            for allowed_status in allowed_statuses:
+                allowed_str = str(allowed_status).strip()
+                # 精确匹配
+                if status_str == allowed_str:
+                    return True
+                # 忽略大小写匹配（对于英文值）
+                if status_str.lower() == allowed_str.lower():
+                    return True
+                # 对于中文状态，检查是否包含关键字符
+                if '质检' in status_str and '质检' in allowed_str:
+                    return True
+                if '复检' in status_str and '复检' in allowed_str:
+                    return True
+            return False
+        
+        if not is_status_allowed(task_status, allowed_states):
+            return Response(
+                {'error': f'任务状态不是质检中或复检中，无法执行质检操作。当前任务状态：{task_status}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        action = request.data.get('action')
+        has_modification = request.data.get('has_modification', False)
+        
+        with transaction.atomic():
+            # 1. 更新任务的质检状态
+            quality_status = task.quality_status or {}
+            
+            if action == 'approve' or action == 'approve_with_modification':
+                # 如果有修改或者是明确的修改接受操作，设置为修改接受
+                if action == 'approve_with_modification' or has_modification:
+                    quality_status['status'] = 'modified_passed'
+                else:
+                    quality_status['status'] = 'passed'
+            elif action == 'reject':
+                quality_status['status'] = 'rejected'
+            else:
+                return Response(
+                    {'error': '无效的操作'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            quality_status['checked_by'] = request.user.id
+            quality_status['checked_at'] = timezone.now().isoformat()
+            task.quality_status = quality_status
+            
+            # 2. 更新子任务状态 (task.task_status)
+            # 根据质检操作的结果，更新子任务状态：
+            # - 驳回 -> 整改中 (CORRECTION)
+            # - 接受/修改接受 -> 审核中 (REVIEWING)
+            from tasks.choices import TaskStatusChoices
+            
+            if action == 'reject':
+                task.task_status = TaskStatusChoices.CORRECTION
+                logger.info(
+                    f"Updated task {task_id} task_status to CORRECTION (整改中) after reject action"
+                )
+            elif action == 'approve' or action == 'approve_with_modification':
+                task.task_status = TaskStatusChoices.REVIEWING
+                logger.info(
+                    f"Updated task {task_id} task_status to REVIEWING (审核中) after approve action"
+                )
+            
+            task.save()
+            
+            # 3. 更新项目状态
+            # 根据质检操作的结果，更新项目状态：
+            # - 驳回 -> 整改中 (CORRECTION)
+            # - 接受/修改接受 -> 审核中 (REVIEWING)
+            from fsm.state_manager import StateManager
+            from fsm.state_choices import ProjectStateChoices
+            from fsm.state_models import ProjectState
+            from core.current_request import CurrentContext
+            
+            # 设置当前用户上下文（用于状态转换）
+            CurrentContext.set_user(request.user)
+            
+            # 获取当前项目状态（用于状态转换时的 previous_state）
+            latest_state_record = ProjectState.objects.filter(
+                project_id=project.id
+            ).order_by('-id').first()
+            
+            current_project_state = None
+            if latest_state_record:
+                current_project_state = latest_state_record.state
+            else:
+                # 如果数据库中没有状态记录，尝试使用StateManager获取（可能从缓存获取）
+                current_project_state = StateManager.get_current_state_value(project)
+            
+            # 检查 FSM 是否启用
+            is_fsm_enabled = StateManager._is_fsm_enabled(user=request.user)
+            logger.info(
+                f"Quality check state transition: project_id={project.id}, task_id={task_id}, "
+                f"action={action}, is_fsm_enabled={is_fsm_enabled}, current_project_state={current_project_state}"
+            )
+            
+            try:
+                if action == 'reject':
+                    # 驳回操作：将项目状态转换为整改中 (CORRECTION)
+                    target_state = ProjectStateChoices.CORRECTION
+                    transition_name = 'quality_check_rejected'
+                    reason = f'质检员{request.user.username}驳回了任务{task_id}的标注结果'
+                elif action == 'approve' or action == 'approve_with_modification':
+                    # 接受/修改接受操作：将项目状态转换为审核中 (REVIEWING)
+                    target_state = ProjectStateChoices.REVIEWING
+                    transition_name = 'quality_check_approved'
+                    if action == 'approve_with_modification' or has_modification:
+                        reason = f'质检员{request.user.username}修改并接受了任务{task_id}的标注结果'
+                    else:
+                        reason = f'质检员{request.user.username}接受了任务{task_id}的标注结果'
+                else:
+                    target_state = None
+                    transition_name = None
+                    reason = None
+                
+                if target_state:
+                    # 如果 FSM 未启用，直接创建状态记录
+                    if not is_fsm_enabled:
+                        logger.warning(
+                            f"FSM is disabled, creating state record directly for project {project.id}, "
+                            f"state={target_state}"
+                        )
+                        ProjectState.objects.create(
+                            project=project,
+                            state=target_state,
+                            previous_state=current_project_state,
+                            transition_name=transition_name,
+                            triggered_by=request.user,
+                            context_data={},
+                            reason=reason,
+                            organization_id=request.user.active_organization_id,
+                            created_by_id=request.user.id,
+                        )
+                        logger.info(
+                            f"State record created directly (FSM disabled) for project {project.id}, "
+                            f"state={target_state}"
+                        )
+                    else:
+                        # FSM已启用，使用transition_state转换状态
+                        logger.info(
+                            f"FSM is enabled, using transition_state for project {project.id}, "
+                            f"target_state={target_state}"
+                        )
+                        
+                        # 先清除缓存，确保获取最新状态
+                        try:
+                            from fsm.state_manager import get_fsm_cache
+                            cache_key = StateManager.get_cache_key(project)
+                            fsm_cache = get_fsm_cache()
+                            fsm_cache.delete(cache_key)
+                            logger.debug(f"Cache cleared before state transition for project {project.id}")
+                        except Exception as cache_error:
+                            logger.warning(f"Failed to clear cache before state transition: {cache_error}")
+                        
+                        success = StateManager.transition_state(
+                            entity=project,
+                            new_state=target_state,
+                            transition_name=transition_name,
+                            user=request.user,
+                            organization_id=request.user.active_organization_id,
+                            reason=reason,
+                            force_state_record=True  # 强制创建状态记录
+                        )
+                        
+                        if success:
+                            logger.info(
+                                f"Successfully transitioned project {project.id} state to {target_state} "
+                                f"after quality check action: {action}"
+                            )
+                            # 清除缓存，确保后续查询能获取最新状态
+                            try:
+                                from fsm.state_manager import get_fsm_cache
+                                cache_key = StateManager.get_cache_key(project)
+                                fsm_cache = get_fsm_cache()
+                                fsm_cache.delete(cache_key)
+                                logger.info(f"Cache cleared for project {project.id}, cache_key={cache_key}")
+                            except Exception as cache_error:
+                                logger.warning(f"Failed to clear cache for project {project.id}: {cache_error}")
+                        else:
+                            logger.warning(
+                                f"Failed to transition project {project.id} state to {target_state} "
+                                f"via transition_state (returned False). Attempting direct state update."
+                            )
+                            # 如果transition_state返回False，尝试直接创建状态记录
+                            try:
+                                ProjectState.objects.create(
+                                    project=project,
+                                    state=target_state,
+                                    previous_state=current_project_state,
+                                    transition_name=transition_name,
+                                    triggered_by=request.user,
+                                    context_data={},
+                                    reason=reason,
+                                    organization_id=request.user.active_organization_id,
+                                    created_by_id=request.user.id,
+                                )
+                                logger.info(
+                                    f"Created state record directly (fallback) for project {project.id}, "
+                                    f"state={target_state}"
+                                )
+                                # 清除缓存
+                                try:
+                                    from fsm.state_manager import get_fsm_cache
+                                    cache_key = StateManager.get_cache_key(project)
+                                    fsm_cache = get_fsm_cache()
+                                    fsm_cache.delete(cache_key)
+                                    logger.info(f"Cache cleared after direct state creation for project {project.id}")
+                                except Exception as cache_error:
+                                    logger.warning(f"Failed to clear cache after direct state creation: {cache_error}")
+                            except Exception as e:
+                                logger.error(
+                                    f"Failed to create state record directly for project {project.id}: {e}",
+                                    exc_info=True
+                                )
+                                # 即使状态转换失败，也不影响质检操作的结果
+                        logger.info(
+                            f"FSM is enabled, using transition_state for project {project.id}, "
+                            f"target_state={target_state}"
+                        )
+                    
+                    # 验证状态是否真的更新了
+                    try:
+                        latest_state_record = ProjectState.objects.filter(
+                            project_id=project.id
+                        ).order_by('-id').first()
+                        
+                        if latest_state_record:
+                            actual_state = latest_state_record.state
+                            logger.info(
+                                f"State verification after quality check: project_id={project.id}, "
+                                f"expected_state={target_state}, actual_state={actual_state}, "
+                                f"state_match={actual_state == target_state or str(actual_state) == str(target_state)}"
+                            )
+                            
+                            if actual_state != target_state and str(actual_state) != str(target_state):
+                                logger.error(
+                                    f"State mismatch after quality check: project_id={project.id}, "
+                                    f"expected={target_state}, actual={actual_state}"
+                                )
+                        else:
+                            logger.error(
+                                f"No state record found after quality check for project {project.id}"
+                            )
+                    except Exception as verify_error:
+                        logger.warning(f"Failed to verify state after quality check: {verify_error}")
+            except Exception as e:
+                # 状态转换失败不应该影响质检操作的结果
+                logger.error(
+                    f"Failed to transition project {project.id} state after quality check action {action}: {e}",
+                    exc_info=True
+                )
+        
+        # 最终验证状态是否更新成功（从数据库重新查询）
+        final_state = None
+        try:
+            final_state_record = ProjectState.objects.filter(
+                project_id=project.id
+            ).order_by('-id').first()
+            
+            if final_state_record:
+                final_state = final_state_record.state
+            else:
+                # 如果还是没有，尝试从StateManager获取
+                final_state = StateManager.get_current_state_value(project)
+        except Exception as e:
+            logger.warning(f"Failed to get final state after quality check: {e}")
+        
+        # 根据状态返回相应的消息
+        if action == 'approve_with_modification' or (action == 'approve' and has_modification):
+            action_name = '修改接受'
+        elif action == 'approve':
+            action_name = '接受'
+        else:
+            action_name = '驳回'
+        
+        # 返回操作结果和当前状态（用于前端验证）
+        response_data = {
+            'message': f'{action_name}成功',
+            'task_id': task_id,
+            'project_id': project.id,
+            'expected_state': str(ProjectStateChoices.REVIEWING) if action != 'reject' else str(ProjectStateChoices.CORRECTION),
+            'actual_state': str(final_state) if final_state else None,
+            'state_updated': final_state in [target_state, str(target_state)] if target_state and final_state else False
+        }
+        
+        if final_state and target_state and final_state not in [target_state, str(target_state)]:
+            logger.error(
+                f"State update verification failed: project_id={project.id}, "
+                f"expected={target_state}, actual={final_state}, action={action}"
+            )
+        
+        return Response(response_data)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='更新用户显示设置',
+    description='更新用户显示标注框等设置',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'show_annotations': {'type': 'boolean'},
+            },
+        },
+    },
+    responses={
+        200: OpenApiResponse(description='更新成功'),
+    },
+)
+class UserDisplaySettingsAPI(generics.GenericAPIView):
+    """用户显示设置API"""
+    permission_classes = [IsAuthenticated]
+    
+    def get(self, request):
+        """获取用户显示设置"""
+        # 从用户的custom_hotkeys或其他字段获取设置，如果没有则返回默认值
+        user = request.user
+        settings = getattr(user, 'custom_hotkeys', {}) or {}
+        display_settings = settings.get('display_settings', {})
+        
+        # 默认显示标注框
+        show_annotations = display_settings.get('show_annotations', True)
+        
+        return Response({
+            'show_annotations': show_annotations,
+        })
+    
+    def post(self, request):
+        """更新用户显示设置"""
+        user = request.user
+        show_annotations = request.data.get('show_annotations', True)
+        
+        # 更新用户的custom_hotkeys字段中的display_settings
+        custom_hotkeys = getattr(user, 'custom_hotkeys', {}) or {}
+        if 'display_settings' not in custom_hotkeys:
+            custom_hotkeys['display_settings'] = {}
+        custom_hotkeys['display_settings']['show_annotations'] = show_annotations
+        user.custom_hotkeys = custom_hotkeys
+        user.save(update_fields=['custom_hotkeys'])
+        
+        return Response({
+            'message': '设置更新成功',
+            'show_annotations': show_annotations,
+        })
 

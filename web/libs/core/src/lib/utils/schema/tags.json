@@ -2286,7 +2286,7 @@
     }
   },
   "Relations": {
-    "name": "Relations",
+    "name": "关系",
     "description": "The `Relations` tag is used to create label relations between regions. Use to provide many values to apply to the relationship between two labeled regions.\n\nUse with the following data types: audio, image, HTML, paragraphs, text, time series, video.",
     "attrs": {
       "choice": {

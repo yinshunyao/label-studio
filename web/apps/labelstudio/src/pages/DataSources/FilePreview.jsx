@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Typography } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
 import "./FilePreview.scss";
@@ -20,7 +20,7 @@ export const FilePreview = () => {
   useEffect(() => {
     // 设置页面标题
     document.title = "预览";
-    
+
     // 设置favicon（如果有的话）
     const link = document.querySelector("link[rel~='icon']") || document.createElement("link");
     link.rel = "icon";
@@ -85,4 +85,3 @@ export const FilePreview = () => {
 FilePreview.path = "/data-sources/preview";
 FilePreview.exact = true;
 FilePreview.title = "预览";
-

@@ -1,8 +1,8 @@
 .content-wrapper {
   display: flex;
   min-height: 100vh;
-  flex-direction: column;
-  background-color: var(--color-neutral-background, #ffffff);
+  flex-direction: row; // 改为横向布局
+  background-color: var(--color-neutral-background, #fff);
   width: 100%;
   position: relative;
 
@@ -14,21 +14,27 @@
     flex-direction: column;
   }
 
+  // 右侧区域：包含顶部菜单栏和内容
+  &__right-section {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 100vh;
+    transition: margin-left 150ms ease-out, width 150ms ease-out;
+
+    // margin-left 和 width 通过内联样式控制
+  }
+
   &__content {
     flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     min-height: calc(100vh - var(--header-height));
-    transition: background-color 400ms ease-out, margin-left 150ms ease-out;
+    transition: background-color 400ms ease-out;
     position: relative;
-    background-color: var(--color-neutral-background, #ffffff);
-    overflow-y: auto;
-    overflow-x: hidden;
+    background-color: var(--color-neutral-background, #fff);
+    overflow: hidden auto;
     box-sizing: border-box;
-    
-    &_withSidebar {
-      margin-left: var(--sidebar-width, var(--menu-sidebar-width));
-    }
   }
 
   &__page-header {

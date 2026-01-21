@@ -15,6 +15,7 @@
   background-color: var(--color-neutral-background);
   border-bottom: 1px solid var(--color-neutral-border);
   transition: background-color 400ms ease-out;
+  width: 100%; // 确保菜单栏占据整个右侧区域宽度
 
   &__spacer {
     width: var(--spacing-tight);
@@ -109,18 +110,51 @@
     gap: 2px;
     flex: 1;
     min-width: 0;
+    transition: opacity 0.2s ease, transform 0.1s ease;
+
+    &:hover {
+      opacity: 0.85;
+    }
+
+    &:active {
+      transform: scale(0.98);
+    }
+  }
+
+  &__logo-text-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
   }
 
   &__logo-text {
-    font-size: 13px;
-    color: var(--color-neutral-content);
-    font-weight: 500;
+    font-size: 18px;
+    font-weight: 700;
     text-align: center;
-    line-height: 1.4;
+    line-height: 1.3;
     white-space: nowrap;
     display: block;
     margin: 0;
     padding: 0;
+    letter-spacing: 0.3px;
+
+    &_line_first {
+      color: #52C41A; // 回退颜色
+      background: linear-gradient(135deg, #1890FF 0%, #52C41A 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    &_line_second {
+      color: #1890FF; // 回退颜色
+      background: linear-gradient(135deg, #722ED1 0%, #1890FF 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
   }
 
   &__user {

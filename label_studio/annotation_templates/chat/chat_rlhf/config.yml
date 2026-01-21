@@ -1,16 +1,16 @@
-title: Evaluate Production Conversations for RLHF
+title: 评估用于 RLHF 的生产对话
 type: enterprise
 group: Chat
 order: 5
 image: /static/templates/chat-rlhf.png
 details: |
-  <h1>Bring production chats into this template to learn why your agent succeeds or fails</h1>
+  <h1>将生产对话带入此模板，了解您的代理成功或失败的原因</h1>
   <dl>
-    <dt>Industry Applications</dt>
+    <dt>行业应用</dt>
     <dd>RLHF data collection, production conversation analysis, agent improvement, user preference learning, failure analysis, success pattern identification, fine-tuning data generation, quality monitoring, real-world behavior evaluation, feedback collection</dd>
-    <dt>Associated Models</dt>
+    <dt>相关模型</dt>
     <dd>RLHF training, preference learning, conversation evaluation, quality metrics</dd>
-    <dt>Domain Terminology</dt>
+    <dt>领域术语</dt>
     <dd>RLHF, human feedback, preference labels, conversation-level evaluation, per-message evaluation, production conversations, agent performance, success patterns</dd>
   </dl>
 config: |
@@ -67,9 +67,9 @@ config: |
       <!-- Left: conversation -->
       <View className="chat" style="flex: 2;">
         <View className="instructions">
-          <Text name="instructions" value="Review the conversation in detail. 
-                                           As you read through it, click on individual messages to 
-                                           provide feedback about accuracy, clarity, and intent." />
+          <Text name="instructions" value="详细审查对话。 
+                                           在阅读过程中，点击单个消息以 
+                                           提供关于准确性、清晰度和意图的反馈。" />
         </View>
         
         <Chat name="chat" value="$chat" 
@@ -82,11 +82,11 @@ config: |
         
         <!-- Evaluate the whole conversation -->
         <View className="overall-chat">
-          <Header size="4">Overall quality of this conversation</Header>
+          <Header size="4">此对话的整体质量</Header>
           <Rating name="rating" toName="chat" />
           
           <View style="padding-top: var(--spacing-base);">
-            <Text name="add_comment" value="Add a comment (optional)" />
+            <Text name="add_comment" value="添加评论（可选）" />
             <TextArea name="conversation_comment" toName="chat" />
           </View>
         </View>
@@ -96,36 +96,36 @@ config: |
         
           <!-- Only visible when no message is selected -->
           <View visibleWhen="no-region-selected">
-            <Header value="Click on a message to evaluate" size="3"/>
+            <Header value="点击消息进行评估" size="3"/>
           </View>
 
           <!-- Only visible when an assistant message is selected -->
           <View visibleWhen="region-selected" whenRole="assistant">
-            <Header value="Response Accuracy"/>
+            <Header value="响应准确性"/>
             <Rating name="assistant_response_accuracy" toName="chat" perRegion="true" maxRating="5" icon="star"/>
             
-            <Header value="Relevance"/>
+            <Header value="相关性"/>
             <Choices name="relevance" toName="chat" perRegion="true" >
-              <Choice value="Highly relevant" />
-              <Choice value="Somewhat relevant" />
-              <Choice value="Not relevant" />
+              <Choice value="高度相关" />
+              <Choice value="有些相关" />
+              <Choice value="不相关" />
             </Choices>
             
-            <Header value="Correctness"/>
+            <Header value="正确性"/>
             <Choices name="correctness" toName="chat" perRegion="true" >
-              <Choice value="Accurate and factual" />
-              <Choice value="Mostly accurate with minor issues" />
-              <Choice value="Contains significant errors" />
+              <Choice value="准确且符合事实" />
+              <Choice value="大部分准确，有小问题" />
+              <Choice value="包含重大错误" />
             </Choices>
             
-            <Header value="Tone"/>
+            <Header value="语调"/>
             <Choices name="tone" toName="chat" perRegion="true" choice="multiple" >
-              <Choice value="Too formal" />
-              <Choice value="Too casual" />
-              <Choice value="Appropriate" />
+              <Choice value="过于正式" />
+              <Choice value="过于随意" />
+              <Choice value="合适" />
             </Choices>
             
-            <Header value="Add a comment (optional)"/>
+            <Header value="添加评论（可选）"/>
             <TextArea perRegion="true" name="message_comment" toName="chat" />
           </View>
         </View>

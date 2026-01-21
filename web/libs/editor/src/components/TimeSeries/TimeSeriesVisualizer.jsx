@@ -829,15 +829,38 @@ class TimeSeriesVisualizerD3 extends React.Component {
     if (!fixedscale) {
       // array slice may slow it down, so just find a min-max by ourselves
       const { data, time } = this.props;
+      
+      // 防御性检查：确保 data、time 和 column 都存在
+      if (!data || !time || !data[time] || !data[column]) {
+        // 如果数据不存在，使用默认值，避免报错
+        channel.y.domain([0, 100]);
+        return;
+      }
+      
       const values = data[column];
+      const timeArray = data[time];
+      
+      // 确保 timeArray 和 values 都是数组且长度一致
+      if (!Array.isArray(timeArray) || !Array.isArray(values) || timeArray.length === 0 || values.length === 0) {
+        channel.y.domain([0, 100]);
+        return;
+      }
+      
       // indices of the first and last displayed values
-      let i = d3.bisectRight(data[time], range[0]);
-      const j = d3.bisectRight(data[time], range[1]);
+      let i = d3.bisectRight(timeArray, range[0]);
+      const j = d3.bisectRight(timeArray, range[1]);
+      
+      // 确保索引在有效范围内
+      if (i >= values.length || j > values.length) {
+        channel.y.domain([0, 100]);
+        return;
+      }
+      
       // find min-max
       let min = values[i];
       let max = values[i];
 
-      for (; i < j; i++) {
+      for (; i < j && i < values.length; i++) {
         if (min > values[i]) min = values[i];
         if (max < values[i]) max = values[i];
       }
@@ -852,6 +875,12 @@ class TimeSeriesVisualizerD3 extends React.Component {
       // calc scale and shift
       const [globalMin, globalMax] = d3.extent(values);
       const diffY = globalMax - globalMin;
+
+      // 避免除以零
+      if (max - min === 0 || diffY === 0) {
+        channel.y.domain([min, max || min + 1]);
+        return;
+      }
 
       scaleY = diffY / (max - min);
 

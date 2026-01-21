@@ -420,7 +420,7 @@ const RootTitle: FC<any> = observer(
             )}
             {(item?.isDrawing || item?.incomplete) && (
               <span className={cn("outliner-item").elem("incomplete").toClassName()}>
-                <Tooltip title={`Incomplete ${item.type?.replace("region", "") ?? "region"}`}>
+                <Tooltip title={`未完成的 ${item.type?.replace("region", "") ?? "区域"}`}>
                   <IconWarning />
                 </Tooltip>
               </span>
@@ -515,7 +515,7 @@ const RegionControls: FC<RegionControlsProps> = injector(
           .toClassName()}
       >
         {isFF(FF_DEV_3873) ? (
-          <Tooltip title={"Confidence Score"}>
+          <Tooltip title={"置信度分数"}>
             <div className={cn("outliner-item").elem("control-wrapper").toClassName()}>
               <div className={cn("outliner-item").elem("control").mod({ type: "predict" }).toClassName()}>
                 {item?.origin === "prediction" && <IconSparks style={{ width: 18, height: 18 }} />}
@@ -553,7 +553,7 @@ const RegionControls: FC<RegionControlsProps> = injector(
               onClick={onToggleLocked}
               variant="neutral"
               look="string"
-              tooltip={item?.locked ? "Unlock Region" : "Lock Region"}
+              tooltip={item?.locked ? "解锁区域" : "锁定区域"}
             />
           </div>
           <div className={cn("outliner-item").elem("control").mod({ type: "visibility" }).toClassName()}>

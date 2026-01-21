@@ -1,4 +1,3 @@
-import React from "react";
 import { useFixedLocation } from "../../providers/RoutesProvider";
 import { Typography } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
@@ -45,4 +44,3 @@ export const PagePath = () => {
     </div>
   );
 };
-

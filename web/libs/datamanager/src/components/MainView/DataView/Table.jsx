@@ -176,9 +176,9 @@ export const DataView = injector(
         if (store.SDK.type === "DE" && ["canceled", "failed"].includes(datasetStatusID)) {
           return (
             <div className={cn("syncInProgress").toClassName()}>
-              <h3 className={cn("syncInProgress").elem("title").toClassName()}>Failed to sync data</h3>
+              <h3 className={cn("syncInProgress").elem("title").toClassName()}>数据同步失败</h3>
               <div className={cn("syncInProgress").elem("text").toClassName()}>
-                Check your storage settings. You may need to recreate this dataset
+                请检查存储设置。您可能需要重新创建此数据集
               </div>
             </div>
           );
@@ -190,22 +190,16 @@ export const DataView = injector(
         ) {
           return (
             <div className={cn("syncInProgress").toClassName()}>
-              <h3 className={cn("syncInProgress").elem("title").toClassName()}>Nothing found</h3>
-              <div className={cn("syncInProgress").elem("text").toClassName()}>
-                Try adjusting the filter or similarity search parameters
-              </div>
+              <h3 className={cn("syncInProgress").elem("title").toClassName()}>未找到数据</h3>
+              <div className={cn("syncInProgress").elem("text").toClassName()}>请尝试调整筛选条件或相似度搜索参数</div>
             </div>
           );
         }
         if (store.SDK.type === "DE" && (total === 0 || data.length === 0 || !hasData)) {
           return (
             <div className={cn("syncInProgress").toClassName()}>
-              <h3 className={cn("syncInProgress").elem("title").toClassName()}>
-                Hang tight! Records are syncing in the background
-              </h3>
-              <div className={cn("syncInProgress").elem("text").toClassName()}>
-                Press the button below to see any synced records
-              </div>
+              <h3 className={cn("syncInProgress").elem("title").toClassName()}>请稍候！记录正在后台同步中</h3>
+              <div className={cn("syncInProgress").elem("text").toClassName()}>点击下方按钮查看已同步的记录</div>
               <Button
                 size="small"
                 look="outlined"
@@ -217,7 +211,7 @@ export const DataView = injector(
                   await store.currentView?.reload();
                 }}
               >
-                Refresh
+                刷新
               </Button>
             </div>
           );
@@ -300,6 +294,12 @@ export const DataView = injector(
         commonDecoration("ground_truth", 60, "center"),
         isFF(FF_DEV_2536) && commonDecoration("comment_count", 60, "center"),
         isFF(FF_DEV_2536) && commonDecoration("unresolved_comment_count", 60, "center"),
+        // 为"数据文件"列添加 decoration，确保显示正确的标题
+        {
+          resolver: (col) => col.title === "数据文件",
+          content: () => "数据文件",
+          style: { width: 150 },
+        },
         {
           resolver: (col) => col.type === "Number",
           style(col) {

@@ -20,7 +20,7 @@
     width: 100%;
     min-height: calc(100vh - var(--header-height, 60px));
     background: var(--color-neutral-background);
-    padding: 24px 40px 24px 40px; // 恢复底部padding
+    padding: 24px 40px; // 恢复底部padding
   }
 
   &__main-wrapper {
@@ -116,7 +116,7 @@
       align-items: stretch;
       border-bottom: none;
       border-left: none;
-      padding: 0 0 24px 0;
+      padding: 0 0 24px;
       margin-bottom: 0;
       gap: 8px;
       flex: 1;
@@ -271,8 +271,7 @@
 
   &__step-content {
     flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden auto;
     padding: 0;
     min-height: 0;
     padding-bottom: 24px;
@@ -304,6 +303,7 @@
   &__section {
     display: flex;
     flex-direction: column;
+
 //     gap: 2px;
 //     padding: 16px;
     background: var(--color-neutral-background-subtle);
@@ -314,6 +314,7 @@
     font-size: 15px;
     font-weight: 500;
     color: var(--color-neutral-content);
+
 //     margin-bottom: 8px;
   }
 
@@ -322,6 +323,7 @@
     flex-direction: column;
     gap: 2px;
     width: 100%;
+
 //     margin-bottom: 8px;
 
     &:last-child {
@@ -361,6 +363,7 @@
     display: flex;
     gap: 2px;
     width: 100%;
+
 //     margin-bottom: 8px;
   }
 
@@ -466,14 +469,14 @@
     overflow: hidden;
 
     &:hover {
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
       transform: translateY(-2px);
       border-color: var(--color-primary-border);
     }
 
     &_selected {
       border: 2px solid var(--color-primary-border);
-      box-shadow: 0 4px 12px rgba(47, 128, 237, 0.2);
+      box-shadow: 0 4px 12px rgb(47 128 237 / 20%);
       background: var(--color-primary-background-subtle);
 
       &::after {
@@ -491,7 +494,7 @@
         justify-content: center;
         font-size: 14px;
         font-weight: 600;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        box-shadow: 0 2px 4px rgb(0 0 0 / 10%);
       }
     }
   }
@@ -596,7 +599,7 @@
     display: inline-flex;
     align-items: center;
     padding: 8px 16px;
-    background: #ffffff;
+    background: #fff;
     border: 1px solid #10b981;
     border-radius: 4px;
     color: #10b981;
@@ -739,7 +742,7 @@
     display: inline-block;
     padding: 6px 12px;
     background: #f5f5f5;
-    color: #666666;
+    color: #666;
     border-radius: 4px;
     font-size: 13px;
     font-weight: 400;
@@ -793,7 +796,7 @@
 
   // 统一所有输入框宽度（在质检配置步骤中）
   &__form-row {
-    input:not(.task-config-wizard__input-percent):not([type="checkbox"]):not([type="radio"]):not([type="date"]) {
+    input:not(.task-config-wizard__input-percent, [type="checkbox"], [type="radio"], [type="date"]) {
       width: 30% !important;
       min-width: 200px;
       max-width: 300px;
@@ -801,7 +804,7 @@
   }
 
   &__form-col {
-    input:not(.task-config-wizard__input-percent):not([type="checkbox"]):not([type="radio"]):not([type="date"]) {
+    input:not(.task-config-wizard__input-percent, [type="checkbox"], [type="radio"], [type="date"]) {
       width: 100% !important;
     }
   }
@@ -834,7 +837,7 @@
 
   &__field-note {
     font-size: 12px;
-    color: #666666;
+    color: #666;
     margin-top: 4px;
     line-height: 1.4;
   }
@@ -842,7 +845,7 @@
   // 审核配置相关样式
   &__task-name-note {
     font-size: 12px;
-    color: #999999;
+    color: #999;
     margin-bottom: 12px;
     padding-left: 4px;
   }
@@ -946,7 +949,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.5);
+    background: rgb(0 0 0 / 50%);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -962,7 +965,7 @@
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
   }
 
   // 添加成员弹窗
@@ -974,7 +977,7 @@
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
   }
 
   // 模板选择弹窗
@@ -986,7 +989,20 @@
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
+  }
+
+  // 模板配置弹窗
+  &__template-config-modal {
+    background: var(--color-neutral-background);
+    border-radius: 8px;
+    width: 90vw;
+    height: 90vh;
+    max-width: 1400px;
+    max-height: 900px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
   }
 
   // 弹窗头部
@@ -1129,7 +1145,7 @@
   &__selected-user-tag {
     display: inline-block;
     padding: 6px 12px;
-    background: #ffffff;
+    background: #fff;
     color: #10B981;
     border: 1px solid #10B981;
     border-radius: 4px;
@@ -1139,7 +1155,7 @@
 
     &:hover {
       background: #10B981;
-      color: #ffffff;
+      color: #fff;
     }
   }
 

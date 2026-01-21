@@ -469,8 +469,70 @@ class AnnotationAPI(generics.RetrieveUpdateDestroyAPIView):
         task.update_is_labeled()
         task.save()  # refresh task metrics
 
+        # Store current task_status before update (in case we need to update it)
+        current_task_status = task.task_status
+
         result = super(AnnotationAPI, self).update(request, *args, **kwargs)
 
+        # Refresh task object to get latest state
+        task.refresh_from_db()
+        
+        # Update task_status based on business logic, regardless of FSM status
+        # This ensures task_status is updated even if FSM is disabled
+        # "标注中" 状态的任务可以 "提交"标注结果，任务状态变更为 "质检中"
+        # "整改中" 状态的任务可以 "更新" 标注结果，任务状态变更为 "复检中"
+        from tasks.choices import TaskStatusChoices
+        import logging
+        
+        logger = logging.getLogger(__name__)
+        
+        # Status values
+        annotating_status_value = '标注中'
+        correction_status_value = '整改中'
+        quality_checking_status_value = '质检中'
+        recheck_status_value = '复检中'
+        
+        # Log current status for debugging
+        logger.info(
+            f"AnnotationAPI.update: Checking task_status update for task {task.id}, "
+            f"current_status='{task.task_status}', stored_before_update='{current_task_status}'"
+        )
+        
+        # Check if task_status needs to be updated
+        # Compare directly with string value since that's what's stored in the database
+        current_status = str(task.task_status).strip()
+        new_status = None
+        
+        # "标注中" 状态 -> "质检中"
+        if current_status == annotating_status_value or current_status == '标注中':
+            new_status = quality_checking_status_value
+            logger.info(
+                f"AnnotationAPI.update: Updating task {task.id} status from '{current_status}' "
+                f"to '{new_status}' after annotation update (首次提交)"
+            )
+        # "整改中" 状态 -> "复检中"
+        elif current_status == correction_status_value or current_status == '整改中':
+            new_status = recheck_status_value
+            logger.info(
+                f"AnnotationAPI.update: Updating task {task.id} status from '{current_status}' "
+                f"to '{new_status}' after annotation update (整改后更新)"
+            )
+        
+        # Update task_status if needed
+        if new_status:
+            task.task_status = new_status
+            # Use skip_fsm=True to avoid triggering task FSM transitions
+            # Direct database update to ensure it works even when FSM is disabled
+            Task.objects.filter(id=task.id).update(task_status=new_status)
+            # Refresh task object to get updated status
+            task.refresh_from_db()
+            logger.info(f"AnnotationAPI.update: Task {task.id} status successfully updated to '{task.task_status}'")
+        else:
+            logger.info(
+                f"AnnotationAPI.update: Task {task.id} status is '{current_status}', "
+                f"no status update needed"
+            )
+        
         task.update_is_labeled()
         task.save(update_fields=['updated_at'])  # refresh task metrics
         return result
@@ -661,6 +723,36 @@ class AnnotationsListAPI(GetParentObjectMixin, generics.ListCreateAPIView):
             annotation.task.ensure_unique_groundtruth(annotation_id=annotation.id)
 
         fill_history_annotation(user, task, annotation)
+
+        # Update task_status based on business logic, regardless of FSM status
+        # This ensures task_status is updated even if FSM is disabled
+        # "标注中" 状态的任务可以 "提交"标注结果，任务状态变更为 "质检中"
+        # Only update if not skipping (was_cancelled=False)
+        if not is_skipping:
+            task.refresh_from_db()
+            current_task_status = str(task.task_status).strip()
+            annotating_status_value = '标注中'
+            quality_checking_status_value = '质检中'
+            
+            logger.info(
+                f"AnnotationsListAPI.perform_create: Checking task_status update for task {task.id}, "
+                f"current_status='{current_task_status}', is_skipping={is_skipping}"
+            )
+            
+            if current_task_status == annotating_status_value or current_task_status == '标注中':
+                logger.info(
+                    f"AnnotationsListAPI.perform_create: Updating task {task.id} status from '{current_task_status}' "
+                    f"to '{quality_checking_status_value}' after annotation creation"
+                )
+                task.task_status = quality_checking_status_value
+                # Use skip_fsm=True to avoid triggering task FSM transitions
+                task.save(update_fields=['task_status'], skip_fsm=True)
+                logger.info(f"AnnotationsListAPI.perform_create: Task {task.id} status successfully updated to '{task.task_status}'")
+            else:
+                logger.info(
+                    f"AnnotationsListAPI.perform_create: Task {task.id} status is '{current_task_status}', "
+                    f"not '{annotating_status_value}', skipping status update"
+                )
 
         return annotation
 
