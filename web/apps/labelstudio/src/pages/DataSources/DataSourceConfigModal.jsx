@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Button, Typography, Select } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
 import { Input, TextArea } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
+import { IconUpload, IconFileUpload } from "@humansignal/icons";
 import "./DataSourceConfigModal.scss";
 
 const rootClass = cn("data-source-config-modal");
@@ -18,8 +19,8 @@ const STEPS = [
 const STORAGE_TYPES = [
   {
     id: "local",
-    name: "服务器文件存储",
-    category: "服务器文件存储",
+    name: "本地存储",
+    category: "本地存储",
     description: "服务器本地文件系统",
     icon: "📁",
   },
@@ -105,7 +106,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     description: "",
     category: "",
     group: "general", // 默认分组：通用类
-    storage_type: "local", // 默认选中服务器文件存储
+    storage_type: "local", // 默认选中本地存储
     connection_config: {},
   });
   const [errors, setErrors] = useState({});
@@ -125,9 +126,20 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [browseFiles, setBrowseFiles] = useState([]);
   const [loadingBrowse, setLoadingBrowse] = useState(false);
 
+  // 客户端上传相关状态
+  const [uploadedFiles, setUploadedFiles] = useState([]); // 已上传的文件列表（包含服务器路径信息）
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState({});
+  const [uploadErrors, setUploadErrors] = useState([]);
+  const fileInputRef = useRef(null);
+  const dropzoneRef = useRef(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [tempDataSourceId, setTempDataSourceId] = useState(null); // 临时数据源ID（用于新建模式）
+
   useEffect(() => {
     if (dataSource) {
       // 编辑模式：填充现有数据
+      const config = dataSource.connection_config || {};
       setFormData({
         name: dataSource.name || "",
         code: dataSource.code || "",
@@ -135,8 +147,17 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         category: dataSource.category || "",
         group: dataSource.group || "general",
         storage_type: dataSource.storage_type || "local",
-        connection_config: dataSource.connection_config || {},
+        connection_config: config,
       });
+      
+      // 如果是客户端上传类型，加载已上传的文件信息
+      if (dataSource.storage_type === "client" && config.uploaded_files) {
+        // 从配置中恢复文件列表
+        setUploadedFiles(config.uploaded_files || []);
+      }
+      
+      // 设置临时数据源ID（编辑模式）
+      setTempDataSourceId(dataSource.id);
     } else {
       // 新建模式：自动生成编号
       generateCode();
@@ -208,6 +229,32 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     handleConnectionConfigChange("server_path", dirPath);
   };
 
+  // 当分类改变时，自动更新文件过滤规则
+  useEffect(() => {
+    if (formData.category) {
+      const defaultFilter = getDefaultFileFilter(formData.category);
+      if (defaultFilter) {
+        // 始终根据分类更新文件过滤规则，确保同步
+        const currentFilter = formData.connection_config?.file_filter || "";
+        // 只有当过滤规则与分类不匹配时才更新，避免不必要的状态更新
+        if (currentFilter !== defaultFilter) {
+          handleConnectionConfigChange("file_filter", defaultFilter);
+        }
+      } else {
+        // 如果分类没有对应的过滤规则，清空
+        if (formData.connection_config?.file_filter) {
+          handleConnectionConfigChange("file_filter", "");
+        }
+      }
+    } else {
+      // 如果分类被清空，也清空文件过滤规则
+      if (formData.connection_config?.file_filter) {
+        handleConnectionConfigChange("file_filter", "");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.category]);
+
   // 当切换到步骤3且是服务器文件存储时，自动加载根目录
   useEffect(() => {
     if (currentStep === 3 && formData.storage_type === "local") {
@@ -224,29 +271,65 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   useEffect(() => {
     if (currentStep === 4) {
       // 确保 formData 已经加载完成（编辑模式下）
-      // 如果 formData 还没有加载，等待一下
       if (isEditMode && dataSource && !formData.name) {
         return;
       }
+      
+      // 如果是客户端上传类型，直接显示已上传的文件
+      if (formData.storage_type === "client") {
+        const config = formData.connection_config || {};
+        // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
+        const fileFilter = (isEditMode && dataSource?.file_filter) 
+          ? dataSource.file_filter 
+          : (config.file_filter || "");
+        
+        // Apply file filter if configured
+        let filteredFiles = uploadedFiles;
+        if (fileFilter) {
+          // Convert wildcard pattern to regex
+          let regexPattern = fileFilter;
+          if (fileFilter.includes("*") || fileFilter.includes("?")) {
+            // Convert wildcard to regex
+            regexPattern = fileFilter
+              .replace(/\./g, "\\.")
+              .replace(/\*/g, ".*")
+              .replace(/\?/g, ".");
+            regexPattern = `^${regexPattern}$`;
+          }
+          
+          const regex = new RegExp(regexPattern, "i");
+          filteredFiles = uploadedFiles.filter((file) => {
+            const fileName = file.name || file.path || "";
+            return regex.test(fileName);
+          });
+        }
+        
+        const clientFiles = filteredFiles.map((file) => ({
+          name: file.name,
+          size: file.size,
+          type: file.type || getFileTypeFromName(file.name),
+          file_type: file.type || getFileTypeFromName(file.name),
+          last_modified: file.lastModified || file.last_modified || Math.floor(Date.now() / 1000),
+          isDirectory: false,
+          isUploaded: true,
+          relative_path: file.path || file.name, // 使用服务器返回的路径
+        }));
+        setAllPreviewFiles(clientFiles);
+        const initialFiles = clientFiles.slice(0, previewPageSize);
+        setDisplayedFiles(initialFiles);
+        setPreviewFiles(initialFiles);
+        setHasMore(clientFiles.length > previewPageSize);
+        setLoadingPreview(false);
+        return;
+      }
+      
       // 延迟一下确保 formData 已经更新
       const timer = setTimeout(() => {
         loadPreview();
       }, 100);
       return () => clearTimeout(timer);
     }
-  }, [currentStep, formData.storage_type, formData.connection_config?.server_path]);
-
-  // 当切换到步骤4时，自动加载文件预览
-  useEffect(() => {
-    if (currentStep === 4) {
-      // 确保 formData 已经加载完成（编辑模式下）
-      if (isEditMode && dataSource && !formData.name) {
-        // 如果 formData 还没加载，等待一下
-        return;
-      }
-      loadPreview();
-    }
-  }, [currentStep, formData.storage_type, formData.connection_config]);
+  }, [currentStep, formData.storage_type, formData.connection_config, uploadedFiles]);
 
   // 验证当前步骤
   const validateStep = (step) => {
@@ -285,6 +368,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           newErrors.auth = "密码或私钥至少填写一项";
         }
         if (!config.remote_path) newErrors.remote_path = "远程路径不能为空";
+      } else if (formData.storage_type === "client") {
+        // 客户端上传类型：验证是否有上传文件
+        if (!uploadedFiles || uploadedFiles.length === 0) {
+          newErrors.uploaded_files = "请至少上传一个文件";
+        }
+        // 验证服务器路径是否已设置
+        if (!formData.connection_config?.server_path) {
+          newErrors.server_path = "上传地址未生成，请先上传文件";
+        }
       }
     } else if (step === 4) {
       if (!confirmed) {
@@ -325,11 +417,69 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     try {
       const config = formData.connection_config || {};
 
+      // 如果是客户端上传类型，直接使用已上传的文件列表
+      if (formData.storage_type === "client") {
+        // 优先使用 uploadedFiles 状态，如果没有则从 connection_config 获取
+        const filesToShow = uploadedFiles.length > 0 ? uploadedFiles : (config.uploaded_files || []);
+        
+        // Apply file filter if configured
+        // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
+        const fileFilter = (isEditMode && dataSource?.file_filter) 
+          ? dataSource.file_filter 
+          : (config.file_filter || "");
+        let filteredFiles = filesToShow;
+        
+        if (fileFilter) {
+          // Convert wildcard pattern to regex
+          let regexPattern = fileFilter;
+          if (fileFilter.includes("*") || fileFilter.includes("?")) {
+            // Convert wildcard to regex
+            regexPattern = fileFilter
+              .replace(/\./g, "\\.")
+              .replace(/\*/g, ".*")
+              .replace(/\?/g, ".");
+            regexPattern = `^${regexPattern}$`;
+          }
+          
+          const regex = new RegExp(regexPattern, "i");
+          filteredFiles = filesToShow.filter((file) => {
+            const fileName = file.name || file.path || "";
+            return regex.test(fileName);
+          });
+        }
+        
+        const clientFiles = filteredFiles.map((file) => ({
+          name: file.name,
+          size: file.size,
+          type: file.type || getFileTypeFromName(file.name),
+          file_type: file.type || getFileTypeFromName(file.name),
+          last_modified: file.lastModified || file.last_modified || Math.floor(Date.now() / 1000),
+          isDirectory: false,
+          isUploaded: true,
+          relative_path: file.path || file.name,
+        }));
+        
+        setAllPreviewFiles(clientFiles);
+        const initialFiles = clientFiles.slice(0, previewPageSize);
+        setDisplayedFiles(initialFiles);
+        setPreviewFiles(initialFiles);
+        setHasMore(clientFiles.length > previewPageSize);
+        setLoadingPreview(false);
+        return;
+      }
+
       // 如果是服务器文件存储，直接使用浏览接口
       if (formData.storage_type === "local") {
         const relativePath = config.server_path || "";
+        // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
+        const fileFilter = (isEditMode && dataSource?.file_filter) 
+          ? dataSource.file_filter 
+          : (config.file_filter || "");
         const result = await api.callApi("localStorageBrowse", {
-          params: relativePath ? { path: relativePath } : {},
+          params: {
+            ...(relativePath ? { path: relativePath } : {}),
+            ...(fileFilter ? { file_filter: fileFilter } : {}),
+          },
         });
 
         if (result.success) {
@@ -355,8 +505,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         // 如果是服务器文件存储，使用浏览接口
         if (formData.storage_type === "local") {
           const relativePath = config.server_path || "";
+          // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
+          const fileFilter = (isEditMode && dataSource?.file_filter) 
+            ? dataSource.file_filter 
+            : (config.file_filter || "");
           const result = await api.callApi("localStorageBrowse", {
-            params: relativePath ? { path: relativePath } : {},
+            params: {
+              ...(relativePath ? { path: relativePath } : {}),
+              ...(fileFilter ? { file_filter: fileFilter } : {}),
+            },
           });
 
           if (result.success) {
@@ -449,6 +606,184 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
   };
 
+  // 获取文件类型（根据文件名）
+  const getFileTypeFromName = (filename) => {
+    const ext = filename.split('.').pop()?.toLowerCase() || '';
+    const typeMap = {
+      'jpg': 'image', 'jpeg': 'image', 'png': 'image', 'gif': 'image', 'bmp': 'image', 'webp': 'image',
+      'txt': 'text', 'md': 'text', 'log': 'text',
+      'mp3': 'audio', 'wav': 'audio', 'flac': 'audio', 'm4a': 'audio',
+      'mp4': 'video', 'webm': 'video', 'avi': 'video',
+      'csv': 'table', 'xlsx': 'table', 'xls': 'table',
+      'json': 'text', 'xml': 'text',
+    };
+    return typeMap[ext] || 'file';
+  };
+
+  // 处理文件选择并立即上传
+  const handleFileSelect = async (files) => {
+    if (!files || files.length === 0) return;
+    
+    setUploading(true);
+    setUploadErrors([]);
+    
+    try {
+      let dataSourceId = null;
+      
+      // 如果是新建模式，先创建数据源（草稿）获取ID
+      if (!isEditMode) {
+        // 检查是否已有临时数据源ID
+        if (!tempDataSourceId) {
+          // 验证基本信息是否已填写
+          if (!formData.name || !formData.code || !formData.category) {
+            setUploadErrors(["请先完成步骤1的基本信息填写"]);
+            setUploading(false);
+            return;
+          }
+          
+          // 创建临时数据源（草稿状态）
+          const tempDataSourceData = {
+            name: formData.name,
+            code: formData.code,
+            description: formData.description || "",
+            category: formData.category,
+            group: formData.group || "general",
+            storage_type: "client",
+            connection_config: {
+              server_path: "", // 上传后会设置
+              uploaded_files: [],
+            },
+          };
+          
+          try {
+            const result = await api.callApi("dataSourceCreate", {
+              body: tempDataSourceData,
+            });
+            dataSourceId = result?.id || result?.response?.id;
+            if (!dataSourceId && result?.response) {
+              dataSourceId = result.response.id;
+            }
+            setTempDataSourceId(dataSourceId);
+            console.log("创建临时数据源成功，ID:", dataSourceId);
+          } catch (error) {
+            console.error("创建临时数据源失败:", error);
+            const errorMsg = error?.response?.error || error?.message || "未知错误";
+            setUploadErrors([`创建临时数据源失败: ${errorMsg}`]);
+            setUploading(false);
+            return;
+          }
+        } else {
+          dataSourceId = tempDataSourceId;
+        }
+      } else {
+        // 编辑模式，使用现有数据源ID
+        dataSourceId = dataSource?.id;
+      }
+      
+      if (!dataSourceId) {
+        setUploadErrors(["无法获取数据源ID"]);
+        setUploading(false);
+        return;
+      }
+      
+      // 准备上传文件
+      const formDataUpload = new FormData();
+      const filesToUpload = Array.from(files);
+      
+      // 添加所有文件
+      filesToUpload.forEach((file) => {
+        formDataUpload.append('file', file);
+      });
+      
+      // 上传文件到后端
+      try {
+        const uploadResult = await api.callApi("dataSourceUpload", {
+          params: { id: dataSourceId },
+          body: formDataUpload,
+        });
+        
+        if (uploadResult.success && uploadResult.uploaded_files) {
+          // 更新已上传文件列表
+          const newFiles = uploadResult.uploaded_files.map(fileInfo => ({
+            name: fileInfo.name,
+            path: fileInfo.path, // 服务器返回的相对路径（相对于DATA_ROOT_DIR）
+            size: fileInfo.size,
+            lastModified: fileInfo.last_modified,
+            last_modified: fileInfo.last_modified, // 兼容两种字段名
+            type: getFileTypeFromName(fileInfo.name),
+          }));
+          
+          setUploadedFiles(prev => [...prev, ...newFiles]);
+          
+          // 更新连接配置
+          const config = formData.connection_config || {};
+          const existingFiles = config.uploaded_files || [];
+          const allFiles = [...existingFiles, ...newFiles];
+          handleConnectionConfigChange("uploaded_files", allFiles);
+          
+          // 设置服务器路径（如果还没有设置）
+          // 服务器路径格式：data-sources/{data_source_id}，作为数据源的唯一上传地址
+          if (uploadResult.server_path) {
+            handleConnectionConfigChange("server_path", uploadResult.server_path);
+          } else if (dataSourceId && !config.server_path) {
+            // 如果没有返回server_path，根据dataSourceId生成
+            handleConnectionConfigChange("server_path", `data-sources/${dataSourceId}`);
+          }
+          
+          console.log(`成功上传 ${newFiles.length} 个文件`);
+        } else {
+          const errorMsg = uploadResult.error || "文件上传失败";
+          setUploadErrors([errorMsg]);
+          console.error("文件上传失败:", uploadResult);
+        }
+      } catch (uploadError) {
+        console.error("文件上传异常:", uploadError);
+        setUploadErrors([`文件上传失败: ${uploadError.message || "未知错误"}`]);
+      }
+    } catch (error) {
+      console.error("处理文件上传失败:", error);
+      setUploadErrors([`处理文件上传失败: ${error.message || "未知错误"}`]);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // 处理文件拖放
+  const handleFileDrop = async (files) => {
+    if (!files || files.length === 0) return;
+    handleFileSelect(Array.from(files));
+  };
+
+  // 删除文件
+  const handleRemoveFile = async (index) => {
+    const fileToRemove = uploadedFiles[index];
+    const newFiles = uploadedFiles.filter((_, i) => i !== index);
+    setUploadedFiles(newFiles);
+    handleConnectionConfigChange("uploaded_files", newFiles);
+    
+    // TODO: 可以添加后端API来删除服务器上的文件
+    // 目前只从前端列表中移除
+    
+    // 如果正在预览，更新预览列表
+    if (currentStep === 4 && formData.storage_type === "client") {
+      const clientFiles = newFiles.map((file) => ({
+        name: file.name,
+        size: file.size,
+        type: file.type || getFileTypeFromName(file.name),
+        file_type: file.type || getFileTypeFromName(file.name),
+        last_modified: file.lastModified || file.last_modified || Math.floor(Date.now() / 1000),
+        isDirectory: false,
+        isUploaded: true,
+        relative_path: file.path || file.name,
+      }));
+      setAllPreviewFiles(clientFiles);
+      const initialFiles = clientFiles.slice(0, previewPageSize);
+      setDisplayedFiles(initialFiles);
+      setPreviewFiles(initialFiles);
+      setHasMore(clientFiles.length > previewPageSize);
+    }
+  };
+
   // 预览文件（新窗口打开）
   const handlePreviewFile = (file) => {
     if (formData.storage_type === "local") {
@@ -468,8 +803,23 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
       // 在新窗口打开预览页面
       window.open(previewPageUrl, "_blank");
+    } else if (formData.storage_type === "client") {
+      // 客户端上传文件预览
+      const filePath = file.relative_path || file.path || file.name;
+      
+      if (!filePath) {
+        alert("无法获取文件路径");
+        return;
+      }
+      
+      // 使用新的文件预览API
+      const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+      const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(filePath)}&storage_type=client${dataSourceId ? `&data_source_id=${dataSourceId}` : ""}`;
+      
+      // 在新窗口打开预览页面
+      window.open(previewUrl, "_blank");
     } else {
-      alert("文件预览功能仅支持服务器文件存储");
+      alert("文件预览功能仅支持本地存储和客户端上传");
     }
   };
 
@@ -477,6 +827,24 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const handleSaveDraft = async () => {
     setSaving(true);
     try {
+      // 如果是客户端上传类型且是新建模式，需要更新临时数据源
+      if (formData.storage_type === "client" && !isEditMode && tempDataSourceId) {
+        const saveData = {
+          ...formData,
+          connection_config: {
+            ...formData.connection_config,
+            uploaded_files: uploadedFiles,
+            server_path: formData.connection_config?.server_path || `data-sources/${tempDataSourceId}`,
+          },
+        };
+        
+        // 更新临时数据源
+        await api.callApi("dataSourceUpdate", {
+          params: { id: tempDataSourceId },
+          body: saveData,
+        });
+      }
+      
       // 保存草稿不需要完整验证，只保存当前已填写的数据
       await onSave(formData);
     } catch (error) {
@@ -495,7 +863,37 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
     setSaving(true);
     try {
-      await onSave(formData);
+      // 如果是客户端上传类型且是新建模式，需要更新临时数据源
+      if (formData.storage_type === "client" && !isEditMode && tempDataSourceId) {
+        // 更新临时数据源为正式数据源
+        const saveData = {
+          ...formData,
+          connection_config: {
+            ...formData.connection_config,
+            uploaded_files: uploadedFiles, // 已上传的文件列表
+            server_path: formData.connection_config?.server_path || `data-sources/${tempDataSourceId}`,
+          },
+        };
+        
+        // 更新数据源（从临时转为正式）
+        await api.callApi("dataSourceUpdate", {
+          params: { id: tempDataSourceId },
+          body: saveData,
+        });
+        
+        // 调用onSave回调，传递更新后的数据源
+        await onSave({ ...saveData, id: tempDataSourceId });
+      } else {
+        // 其他情况直接保存
+        const saveData = {
+          ...formData,
+          connection_config: {
+            ...formData.connection_config,
+            uploaded_files: uploadedFiles, // 已上传的文件列表
+          },
+        };
+        await onSave(saveData);
+      }
     } catch (error) {
       console.error("Failed to save data source:", error);
       alert("保存失败，请稍后重试");
@@ -512,7 +910,40 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     { value: "video", label: "视频" },
     { value: "table", label: "表格" },
     { value: "point_cloud", label: "点云" },
+    { value: "structure", label: "结构化数据" },
   ];
+
+  // 根据分类获取默认文件过滤规则
+  const getDefaultFileFilter = (category) => {
+    const categoryFilters = {
+      image: "*.jpg,*.jpeg,*.png,*.gif,*.bmp,*.webp,*.svg,*.tiff,*.tif,*.ico,*.heic,*.heif",
+      text: "*.txt,*.log,*.json,*.xml,*.csv,*.md,*.html,*.htm,*.css,*.js,*.py,*.java,*.cpp,*.c,*.h",
+      audio: "*.mp3,*.wav,*.flac,*.aac,*.ogg,*.wma,*.m4a",
+      video: "*.mp4,*.avi,*.mov,*.wmv,*.flv,*.mkv,*.webm,*.m4v",
+      table: "*.xlsx,*.xls,*.csv,*.tsv",
+      point_cloud: "*.ply,*.pcd,*.las,*.laz,*.xyz,*.pts",
+      structure: "*.json,*.xml,*.yaml,*.yml",
+    };
+    return categoryFilters[category] || "";
+  };
+
+  // 获取当前文件过滤规则（从 connection_config 或根据 category 生成）
+  const getCurrentFileFilter = () => {
+    // 优先使用 connection_config 中的 file_filter（如果已设置）
+    const config = formData.connection_config || {};
+    if (config.file_filter) {
+      return config.file_filter;
+    }
+    // 如果 connection_config 中没有，根据 category 生成
+    if (formData.category) {
+      return getDefaultFileFilter(formData.category);
+    }
+    // 编辑模式下，如果都没有，使用 dataSource.file_filter 作为后备
+    if (isEditMode && dataSource?.file_filter) {
+      return dataSource.file_filter;
+    }
+    return "";
+  };
 
   // 按分类分组存储类型
   const storageTypesByCategory = STORAGE_TYPES.reduce((acc, type) => {
@@ -618,12 +1049,31 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             <div className={rootClass.elem("select-wrapper")}>
               <Select
                 value={formData.category}
-                onChange={(value) => handleFieldChange("category", value)}
+                onChange={(value) => {
+                  // 只更新分类，useEffect 会自动同步更新文件过滤规则
+                  handleFieldChange("category", value);
+                }}
                 options={categoryOptions}
                 placeholder="请选择数据源分类"
               />
             </div>
             {errors.category && <div className={rootClass.elem("error-message")}>{errors.category}</div>}
+          </div>
+
+          {/* 文件过滤规则（只读，根据分类自动生成） */}
+          <div className={rootClass.elem("form-group")}>
+            <label className={rootClass.elem("form-label")}>文件过滤规则</label>
+            <Input
+              type="text"
+              value={getCurrentFileFilter()}
+              readOnly
+              disabled
+              placeholder="选择分类后自动生成"
+              style={{ backgroundColor: "#f5f5f5", cursor: "not-allowed" }}
+            />
+            <div className={rootClass.elem("form-hint")}>
+              根据数据源分类自动生成，暂不支持修改
+            </div>
           </div>
         </div>
 
@@ -771,16 +1221,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
               </div>
             )}
 
-            <div className={rootClass.elem("form-group")}>
-              <label className={rootClass.elem("form-label")}>（可选）文件过滤规则</label>
-              <Input
-                type="text"
-                value={config.file_filter || ""}
-                onChange={(e) => handleConnectionConfigChange("file_filter", e.target.value)}
-                placeholder="*.jpg, *.png"
-              />
-              <div className={rootClass.elem("form-hint")}>例如：*.jpg, *.png</div>
-            </div>
           </div>
         )}
 
@@ -923,12 +1363,119 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
         {formData.storage_type === "client" && (
           <div className={rootClass.elem("connection-form")}>
-            <div className={rootClass.elem("upload-area")}>
-              <Typography variant="body1">文件上传区域（配置模式，不立即上传文件）</Typography>
-              <Typography variant="body2" className={rootClass.elem("form-hint")}>
-                该步骤主要是配置，文件将在创建数据源后上传
-              </Typography>
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>
+                上传地址 <span className={rootClass.elem("required")}>*</span>
+              </label>
+              <Input
+                type="text"
+                value={formData.connection_config?.server_path || (tempDataSourceId ? `data-sources/${tempDataSourceId}` : "") || ""}
+                readOnly
+                placeholder={isEditMode ? "数据源的上传地址" : "上传文件后将自动生成唯一上传地址"}
+              />
+              <div className={rootClass.elem("form-hint")}>
+                每个数据源拥有唯一的上传地址，根目录与服务器文件存储根目录一致。格式：data-sources/{"{数据源ID}"}
+              </div>
             </div>
+            
+            <div className={rootClass.elem("upload-area").mod({ dragOver: isDragOver, uploading: uploading })} 
+                 ref={dropzoneRef}
+                 onDragOver={(e) => {
+                   e.preventDefault();
+                   e.stopPropagation();
+                   if (!uploading) {
+                     setIsDragOver(true);
+                   }
+                 }}
+                 onDragLeave={(e) => {
+                   e.preventDefault();
+                   e.stopPropagation();
+                   setIsDragOver(false);
+                 }}
+                 onDrop={(e) => {
+                   e.preventDefault();
+                   e.stopPropagation();
+                   setIsDragOver(false);
+                   if (!uploading) {
+                     handleFileDrop(e.dataTransfer.files);
+                   }
+                 }}
+                 onClick={() => {
+                   if (!uploading) {
+                     fileInputRef.current?.click();
+                   }
+                 }}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                style={{ display: "none" }}
+                disabled={uploading}
+                onChange={(e) => {
+                  if (e.target.files && e.target.files.length > 0 && !uploading) {
+                    handleFileSelect(Array.from(e.target.files));
+                  }
+                }}
+              />
+              {uploading ? (
+                <>
+                  <div className={rootClass.elem("upload-loading")}>上传中...</div>
+                  <Typography variant="body2" className={rootClass.elem("form-hint")}>
+                    请稍候，文件正在上传到服务器
+                  </Typography>
+                </>
+              ) : (
+                <>
+                  <IconFileUpload height="64" className={rootClass.elem("upload-icon")} />
+                  <Typography variant="body1" className={rootClass.elem("upload-text")}>
+                    在此处拖放文件
+                    <br />
+                    或点击浏览
+                  </Typography>
+                  <Typography variant="body2" className={rootClass.elem("form-hint")}>
+                    支持多文件上传，文件将立即上传到服务器，上传完成后在步骤4中预览
+                  </Typography>
+                </>
+              )}
+            </div>
+            
+            {/* 上传错误提示 */}
+            {uploadErrors.length > 0 && (
+              <div className={rootClass.elem("upload-errors")}>
+                {uploadErrors.map((error, index) => (
+                  <div key={index} className={rootClass.elem("error-message")}>
+                    {error}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* 已上传文件列表 */}
+            {uploadedFiles.length > 0 && (
+              <div className={rootClass.elem("uploaded-files")}>
+                <Typography variant="body2" className={rootClass.elem("uploaded-files-title")}>
+                  已上传文件 ({uploadedFiles.length})
+                </Typography>
+                <div className={rootClass.elem("uploaded-files-list")}>
+                  {uploadedFiles.map((file, index) => (
+                    <div key={index} className={rootClass.elem("uploaded-file-item")}>
+                      <span className={rootClass.elem("uploaded-file-name")}>{file.name}</span>
+                      <span className={rootClass.elem("uploaded-file-size")}>
+                        {formatFileSize(file.size)}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="small"
+                        onClick={() => handleRemoveFile(index)}
+                        className={rootClass.elem("remove-file-btn")}
+                      >
+                        删除
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -958,8 +1505,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 <table>
                   <thead>
                     <tr>
-                      <th>名称</th>
-                      <th>类型</th>
+                      <th>文件名</th>
+                      <th>文件类型</th>
                       <th>大小</th>
                       <th>最后修改时间</th>
                       <th>操作</th>
@@ -980,6 +1527,21 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                               预览
                             </Button>
                           )}
+                          {!file.isDirectory && formData.storage_type === "client" && file.isUploaded && (
+                            <Button 
+                              variant="ghost" 
+                              size="small" 
+                              onClick={() => {
+                                // 找到文件在uploadedFiles中的索引
+                                const fileIndex = uploadedFiles.findIndex(f => f.name === file.name);
+                                if (fileIndex >= 0) {
+                                  handleRemoveFile(fileIndex);
+                                }
+                              }}
+                            >
+                              删除
+                            </Button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -993,7 +1555,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             </div>
           ) : (
             <div className={rootClass.elem("empty-state")}>
-              <Typography variant="body2">暂无文件或连接失败，请检查连接配置</Typography>
+              <Typography variant="body2">
+                {formData.storage_type === "client" 
+                  ? "暂无文件，请在步骤3中上传文件" 
+                  : "暂无文件或连接失败，请检查连接配置"}
+              </Typography>
             </div>
           )}
         </div>

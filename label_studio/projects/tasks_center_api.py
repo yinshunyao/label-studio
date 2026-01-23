@@ -1869,18 +1869,26 @@ class TaskStartAPI(generics.GenericAPIView):
                 if project.task_config_draft and not project.task_config:
                     project.task_config = project.task_config_draft
                 
-                # 根据task_config中的labels重新生成label_config，确保标签列表正确生效
-                if project.task_config:
-                    task_config = project.task_config
-                    template_id = task_config.get('template_id')
-                    labels = task_config.get('labels', [])
-                    if template_id and labels:
-                        template_config = get_template_config_by_id(template_id)
-                        if template_config:
-                            label_config = merge_labels_into_config(template_config, labels)
-                            project.label_config = label_config
-                        elif labels:
-                            logger.warning(f"Template {template_id} not found when starting task, cannot merge labels")
+                # 处理label_config：优先使用已存在的label_config（用户在标注界面配置中修改的代码）
+                # 只有在label_config为空或不存在时，才根据template_id和labels重新生成
+                existing_label_config = project.label_config
+                if not existing_label_config or (isinstance(existing_label_config, str) and not existing_label_config.strip()):
+                    # label_config为空，根据task_config中的labels重新生成
+                    if project.task_config:
+                        task_config = project.task_config
+                        template_id = task_config.get('template_id')
+                        labels = task_config.get('labels', [])
+                        if template_id and labels:
+                            template_config = get_template_config_by_id(template_id)
+                            if template_config:
+                                label_config = merge_labels_into_config(template_config, labels)
+                                project.label_config = label_config
+                                logger.info(f"Generated label_config from template and labels for project {project.id}")
+                            elif labels:
+                                logger.warning(f"Template {template_id} not found when starting task, cannot merge labels")
+                else:
+                    # label_config已存在，保留用户在标注界面配置中修改的代码
+                    logger.info(f"Using existing label_config for project {project.id} (preserving user modifications)")
                 
                 project.save()
                 logger.info(f"Project {project.id} saved successfully after state transition to STARTING")

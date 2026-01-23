@@ -70,6 +70,7 @@ class DatasetViewSet(viewsets.ModelViewSet):
                 '视频': 'video',
                 '表格': 'table',
                 '点云': 'point_cloud',
+                '结构化数据': 'structure',
             }
             # 如果已经是英文，直接使用；如果是中文，转换为英文
             category_value = category_map.get(category_filter, category_filter)

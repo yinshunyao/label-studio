@@ -135,8 +135,12 @@ export const API_CONFIG = {
     dataSourceEnable: "POST:/data-sources/sources/:id/enable",
     dataSourceDisable: "POST:/data-sources/sources/:id/disable",
     dataSourcePreviewFiles: "GET:/data-sources/sources/:id/preview_files",
+    dataSourceListFiles: "GET:/data-sources/sources/:id/list_files",
     dataSourceBatchTest: "POST:/data-sources/sources/batch_test_connection",
     dataSourceBatchDelete: "DELETE:/data-sources/sources/batch_delete",
+    dataSourceUpload: "POST:/data-sources/sources/:id/upload",
+    dataSourceTempUpload: "POST:/data-sources/sources/temp/upload",
+    dataSourceFilePreview: "GET:/data-sources/files/preview",
     localStorageBrowse: "GET:/data-sources/local-storage/browse",
     localStoragePreview: "GET:/data-sources/local-storage/preview",
 

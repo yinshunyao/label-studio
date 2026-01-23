@@ -522,3 +522,114 @@ export const resizePanelColumns = (
 // helper to compute total height from state for a given list of keys
 const totalHeightFromState = (stateObj: Record<string, PanelBBox>, keys: string[]) =>
   keys.reduce((acc, k) => acc + (stateObj[k]?.visible ? stateObj[k].height : PANEL_HEADER_HEIGHT), 0);
+
+export const findZIndices = (state: Record<string, PanelBBox>, focusedKey: string): Record<string, PanelBBox> => {
+  const newState = { ...state };
+  const attachedPanels: string[] = [];
+  const detachedPanels: string[] = [];
+
+  // Separate panels into attached and detached
+  Object.keys(newState).forEach((key) => {
+    if (newState[key].detached) {
+      detachedPanels.push(key);
+    } else {
+      attachedPanels.push(key);
+    }
+  });
+
+  // Set z-index for attached panels (lower values)
+  attachedPanels.forEach((key) => {
+    newState[key] = { ...newState[key], zIndex: 10 };
+  });
+
+  // Sort detached panels (excluding focused) by current z-index, then assign z-indices starting from 13
+  const detachedWithoutFocused = detachedPanels.filter((key) => key !== focusedKey);
+  detachedWithoutFocused.sort((a, b) => newState[a].zIndex - newState[b].zIndex);
+
+  // Assign z-indices to detached panels (excluding focused) starting from 13
+  detachedWithoutFocused.forEach((key, index) => {
+    newState[key] = { ...newState[key], zIndex: 13 + index };
+  });
+
+  // Set the focused panel to the highest z-index (13 + number of non-focused detached panels)
+  if (newState[focusedKey] && newState[focusedKey].detached) {
+    newState[focusedKey] = { ...newState[focusedKey], zIndex: 13 + detachedWithoutFocused.length };
+  }
+
+  return newState;
+};
+
+export const findPanelViewByName = (
+  state: Record<string, PanelBBox>,
+  name: string,
+): { panelName: string; tab: PanelView; panelViewIndex: number } | undefined => {
+  for (const [panelName, panel] of Object.entries(state)) {
+    const panelViewIndex = panel.panelViews.findIndex((view) => view.name === name);
+
+    if (panelViewIndex !== -1) {
+      return {
+        panelName,
+        tab: panel.panelViews[panelViewIndex],
+        panelViewIndex,
+      };
+    }
+  }
+
+  return undefined;
+};
+
+export const newPanelInState = (
+  state: Record<string, PanelBBox>,
+  name: string,
+  movingPanel: string,
+  movingTab: number,
+  left: number,
+  top: number,
+  viewportSize: { current: ViewportSize },
+): Record<string, PanelBBox> => {
+  const newState = { ...state };
+  const sourcePanel = newState[movingPanel];
+
+  if (!sourcePanel || !sourcePanel.panelViews[movingTab]) {
+    return newState;
+  }
+
+  const movingTabComponent = { ...sourcePanel.panelViews[movingTab] };
+  movingTabComponent.active = true;
+
+  // Create new panel with the moving tab
+  const newPanel: PanelBBox = {
+    ...emptyPanel,
+    top,
+    left,
+    relativeTop: (top / viewportSize.current.height) * 100,
+    relativeLeft: (left / viewportSize.current.width) * 100,
+    zIndex: Object.keys(newState).length + 12,
+    width: DEFAULT_PANEL_WIDTH,
+    height: DEFAULT_PANEL_HEIGHT,
+    visible: true,
+    detached: true,
+    alignment: Side.left,
+    maxHeight: DEFAULT_PANEL_MAX_HEIGHT,
+    panelViews: [movingTabComponent],
+    order: 0,
+  };
+
+  // Remove the tab from the source panel
+  const updatedSourcePanel = {
+    ...sourcePanel,
+    panelViews: sourcePanel.panelViews.filter((_, index) => index !== movingTab),
+  };
+
+  // If source panel has no views left, remove it; otherwise update it
+  if (updatedSourcePanel.panelViews.length === 0) {
+    delete newState[movingPanel];
+  } else {
+    newState[movingPanel] = updatedSourcePanel;
+  }
+
+  // Add the new panel
+  newState[name] = newPanel;
+
+  return newState;
+};

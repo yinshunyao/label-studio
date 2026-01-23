@@ -92,6 +92,7 @@ class DataSource(models.Model):
         VIDEO = 'video', _('视频')
         TABLE = 'table', _('表格')
         POINT_CLOUD = 'point_cloud', _('点云')
+        STRUCTURE = 'structure', _('结构化数据')
     
     class ConnectionStatus(models.TextChoices):
         NOT_TESTED = 'not_tested', _('未测试')
@@ -117,6 +118,15 @@ class DataSource(models.Model):
     
     # Storage Configuration
     storage_type = models.CharField(_('存储类型'), max_length=50, choices=StorageType.choices, help_text='存储类型')
+    
+    # Server Path (for local storage and client upload, stored in local-storage:// format)
+    server_path = models.CharField(
+        _('服务器路径'),
+        max_length=1000,
+        blank=True,
+        null=True,
+        help_text='服务器路径，采用标准本地文件格式存储（local-storage://{path}）'
+    )
     
     # Connection Configuration (stored as JSON, sensitive fields encrypted)
     connection_config = models.JSONField(_('连接配置'), default=dict, help_text='存储连接配置信息')
@@ -198,12 +208,62 @@ class DataSource(models.Model):
         if not self.code:
             # Generate code based on name and timestamp
             base_code = self.name.lower().replace(' ', '_').replace('-', '_')
+            # Remove special characters that might cause issues
+            import re
+            base_code = re.sub(r'[^a-z0-9_]', '', base_code)
+            if not base_code:
+                base_code = 'datasource'
+            
             timestamp = timezone.now().strftime('%Y%m%d%H%M%S')
             self.code = f'{base_code}_{timestamp}'
+            
+            # Ensure code is unique - if it exists, append a random suffix
+            max_attempts = 10
+            attempt = 0
+            while DataSource.objects.filter(code=self.code).exclude(pk=self.pk if self.pk else None).exists() and attempt < max_attempts:
+                import random
+                suffix = random.randint(1000, 9999)
+                self.code = f'{base_code}_{timestamp}_{suffix}'
+                attempt += 1
+            
+            if attempt >= max_attempts:
+                # Fallback: use UUID if still not unique
+                import uuid
+                self.code = f'{base_code}_{uuid.uuid4().hex[:8]}'
         
         # Ensure connection_config is a dict (not None)
         if self.connection_config is None:
             self.connection_config = {}
+        
+        # Format server_path according to local file format for 'local' and 'client' storage types
+        # Only format if server_path is provided and not already formatted
+        if self.storage_type in ['local', 'client'] and self.server_path:
+            # If server_path doesn't start with local-storage://, format it
+            if not self.server_path.startswith('local-storage://'):
+                self.server_path = f"local-storage://{self.server_path}"
+        elif self.storage_type not in ['local', 'client']:
+            # For other storage types, clear server_path
+            self.server_path = None
+        
+        # Sync server_path from connection_config if needed (for backward compatibility)
+        # If server_path is empty but connection_config has server_path, use it
+        if not self.server_path and self.connection_config:
+            config_server_path = self.connection_config.get('server_path', '')
+            if config_server_path:
+                if not config_server_path.startswith('local-storage://'):
+                    self.server_path = f"local-storage://{config_server_path}"
+                else:
+                    self.server_path = config_server_path
+        
+        # Always update file_filter based on category (file filter is read-only, auto-generated)
+        # This ensures file_filter is always in sync with category
+        if self.category and self.storage_type in ['local', 'client']:
+            from .utils import get_default_file_filter_for_category
+            default_file_filter = get_default_file_filter_for_category(self.category)
+            if default_file_filter:
+                if not self.connection_config:
+                    self.connection_config = {}
+                self.connection_config['file_filter'] = default_file_filter
         
         # Encrypt sensitive fields before saving
         if self.connection_config:

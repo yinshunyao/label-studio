@@ -117,21 +117,18 @@ def expand_json_file_fields(tasks, project):
             # Try to determine if it's a file path and locate the file
             file_path = None
             
-            # 1. If we extracted a relative path from API URL, use DATA_ROOT_DIR
+            # 1. If we extracted a relative path from API URL, use unified interface
             if relative_path:
                 try:
-                    from django.conf import settings
-                    from pathlib import Path
-                    data_root = getattr(settings, 'DATA_ROOT_DIR', None)
-                    if data_root:
-                        data_root = Path(data_root).resolve()
-                        full_path = (data_root / relative_path).resolve()
-                        # Security check: ensure path is under data_root
-                        if str(full_path).startswith(str(data_root)) and os.path.exists(full_path):
-                            file_path = str(full_path)
-                            logger.debug(f'Resolved API URL to file path: {file_path}')
+                    # Use unified interface to resolve local storage path
+                    from data_sources.local_storage_access import format_local_storage_path, resolve_local_storage_path
+                    formatted_path = format_local_storage_path(relative_path)
+                    full_path = resolve_local_storage_path(formatted_path)
+                    if full_path.exists():
+                        file_path = str(full_path)
+                        logger.debug(f'Resolved API URL to file path: {file_path}')
                 except Exception as e:
-                    logger.warning(f'Failed to resolve relative path {relative_path} from DATA_ROOT_DIR: {e}')
+                    logger.warning(f'Failed to resolve relative path {relative_path} using unified interface: {e}')
             
             # 2. Check if it's an absolute file path
             if not file_path and os.path.isabs(field_value) and os.path.exists(field_value):

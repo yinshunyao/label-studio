@@ -10,25 +10,29 @@ logger = logging.getLogger(__name__)
 
 
 def get_data_root_dir():
-    """Get the data root directory for local storage"""
-    data_root = getattr(settings, 'DATA_ROOT_DIR', None)
-    if not data_root:
-        raise ValueError('DATA_ROOT_DIR 未配置')
-    return Path(data_root).resolve()
+    """Get the data root directory for local storage
+    
+    Note: This function is kept for backward compatibility.
+    New code should use local_storage_access.get_data_root_dir() instead.
+    """
+    from .local_storage_access import get_data_root_dir as _get_data_root_dir
+    return _get_data_root_dir()
 
 
 def get_absolute_path(relative_path):
-    """Convert relative path to absolute path, ensuring it's under DATA_ROOT_DIR"""
+    """Convert relative path to absolute path, ensuring it's under DATA_ROOT_DIR
+    
+    Note: This function is kept for backward compatibility.
+    New code should use local_storage_access.resolve_local_storage_path() instead.
+    """
+    from .local_storage_access import format_local_storage_path, resolve_local_storage_path
+    
     if not relative_path:
         return get_data_root_dir()
     
-    data_root = get_data_root_dir()
-    # Join and resolve to prevent directory traversal
-    full_path = (data_root / relative_path).resolve()
-    # Ensure the resolved path is still under data_root
-    if not str(full_path).startswith(str(data_root)):
-        raise ValueError('路径超出数据根目录范围')
-    return full_path
+    # Format path to local-storage:// format and resolve using unified interface
+    formatted_path = format_local_storage_path(relative_path)
+    return resolve_local_storage_path(formatted_path)
 
 
 def test_storage_connection(data_source) -> Dict[str, Any]:
@@ -38,7 +42,7 @@ def test_storage_connection(data_source) -> Dict[str, Any]:
     
     try:
         if storage_type == 'local':
-            return test_local_storage(config)
+            return test_local_storage(config, data_source)
         elif storage_type == 'minio':
             return test_minio_storage(config)
         elif storage_type == 'sftp':
@@ -52,9 +56,36 @@ def test_storage_connection(data_source) -> Dict[str, Any]:
         return {'success': False, 'error': str(e)}
 
 
-def test_local_storage(config: Dict) -> Dict[str, Any]:
+def _extract_relative_path_from_server_path(server_path: str) -> str:
+    """Extract relative path from server_path field (local-storage:// format)
+    
+    Note: This function is kept for backward compatibility.
+    New code should use local_storage_access.extract_relative_path() instead.
+    """
+    from .local_storage_access import extract_relative_path, is_local_storage_path
+    
+    if not server_path:
+        return ''
+    
+    if is_local_storage_path(server_path):
+        return extract_relative_path(server_path)
+    
+    return server_path
+
+
+def test_local_storage(config: Dict, data_source=None) -> Dict[str, Any]:
     """Test local storage connection using relative path"""
-    relative_path = config.get('server_path', '') or config.get('path', '')
+    # Try to get server_path from data_source.server_path first, then from config
+    relative_path = ''
+    if data_source and hasattr(data_source, 'server_path') and data_source.server_path:
+        relative_path = _extract_relative_path_from_server_path(data_source.server_path)
+    
+    if not relative_path:
+        # Fallback to connection_config (for backward compatibility)
+        relative_path = config.get('server_path', '') or config.get('path', '')
+        if relative_path.startswith('local-storage://'):
+            relative_path = _extract_relative_path_from_server_path(relative_path)
+    
     if not relative_path:
         return {'success': False, 'error': '服务器路径不能为空'}
     
@@ -160,11 +191,70 @@ def list_storage_files(data_source, limit: int = 100) -> Dict[str, Any]:
     
     try:
         if storage_type == 'local':
-            return list_local_files(config, limit)
+            return list_local_files(config, limit, data_source)
         elif storage_type == 'minio':
             return list_minio_files(config, limit)
         elif storage_type == 'sftp':
             return list_sftp_files(config, limit)
+        elif storage_type == 'client':
+            # 客户端上传类型：从connection_config中获取已上传的文件列表
+            uploaded_files = config.get('uploaded_files', [])
+            if not isinstance(uploaded_files, list):
+                uploaded_files = []
+            
+            # Setup file filter pattern
+            import re
+            file_filter = config.get('file_filter', '')
+            pattern = parse_file_filter_to_regex(file_filter)
+            
+            # 转换为文件列表格式
+            files = []
+            for file_info in uploaded_files[:limit]:
+                # file_info是字典，包含文件信息
+                if isinstance(file_info, dict):
+                    file_path = file_info.get('path', '')
+                    file_name = file_info.get('name', '')
+                    
+                    # Check file filter pattern
+                    if pattern and not pattern.match(file_name):
+                        continue
+                    
+                    # 如果文件路径存在，检查文件是否真实存在
+                    if file_path:
+                        # 文件路径是相对于 DATA_ROOT_DIR 的
+                        data_root = getattr(settings, 'DATA_ROOT_DIR', None)
+                        if not data_root:
+                            data_root = settings.MEDIA_ROOT
+                        
+                        full_path = os.path.join(data_root, file_path)
+                        if os.path.exists(full_path):
+                            file_stat = os.stat(full_path)
+                            files.append({
+                                'name': file_name,
+                                'type': 'file',
+                                'file_type': os.path.splitext(file_name)[1][1:] if os.path.splitext(file_name)[1] else 'file',
+                                'size': file_stat.st_size,
+                                'last_modified': file_stat.st_mtime,
+                                'relative_path': file_path,  # 使用保存的路径（相对于DATA_ROOT_DIR）
+                                'isDirectory': False,
+                            })
+                    else:
+                        # 兼容旧格式（只有文件名）
+                        files.append({
+                            'name': file_name,
+                            'type': 'file',
+                            'file_type': os.path.splitext(file_name)[1][1:] if os.path.splitext(file_name)[1] else 'file',
+                            'size': file_info.get('size', 0),
+                            'last_modified': file_info.get('last_modified', 0),
+                            'relative_path': file_name,
+                            'isDirectory': False,
+                        })
+            
+            return {
+                'success': True,
+                'files': files,
+                'total': len(uploaded_files),
+            }
         else:
             return {'success': False, 'error': f'不支持的存储类型: {storage_type}', 'files': []}
     except Exception as e:
@@ -172,9 +262,19 @@ def list_storage_files(data_source, limit: int = 100) -> Dict[str, Any]:
         return {'success': False, 'error': str(e), 'files': []}
 
 
-def list_local_files(config: Dict, limit: int = 100) -> Dict[str, Any]:
+def list_local_files(config: Dict, limit: int = 100, data_source=None) -> Dict[str, Any]:
     """List files from local storage using relative path"""
-    relative_path = config.get('server_path', '') or config.get('path', '')
+    # Try to get server_path from data_source.server_path first, then from config
+    relative_path = ''
+    if data_source and hasattr(data_source, 'server_path') and data_source.server_path:
+        relative_path = _extract_relative_path_from_server_path(data_source.server_path)
+    
+    if not relative_path:
+        # Fallback to connection_config (for backward compatibility)
+        relative_path = config.get('server_path', '') or config.get('path', '')
+        if relative_path.startswith('local-storage://'):
+            relative_path = _extract_relative_path_from_server_path(relative_path)
+    
     file_filter = config.get('file_filter', '')
     
     if not relative_path:
@@ -187,12 +287,13 @@ def list_local_files(config: Dict, limit: int = 100) -> Dict[str, Any]:
         
         files = []
         directories = []
-        import re
-        pattern = re.compile(file_filter) if file_filter else None
+        # Parse file filter pattern (may contain comma-separated patterns)
+        pattern = parse_file_filter_to_regex(file_filter)
         
         for item in sorted(abs_path.iterdir()):
             try:
                 if item.is_file():
+                    # Check file filter pattern
                     if pattern and not pattern.match(item.name):
                         continue
                     stat = item.stat()
@@ -317,6 +418,38 @@ def wildcard_to_regex(pattern: str) -> str:
     return f'^{pattern}$'
 
 
+def parse_file_filter_to_regex(file_filter: str):
+    """Parse file filter (may contain comma-separated patterns) to regex pattern
+    
+    Args:
+        file_filter: File filter string, may contain comma-separated patterns (e.g., "*.jpg,*.jpeg,*.png")
+    
+    Returns:
+        Compiled regex pattern or None if file_filter is empty
+    """
+    import re
+    if not file_filter:
+        return None
+    
+    # Handle comma-separated multiple patterns (e.g., "*.jpg,*.jpeg,*.png")
+    patterns = [p.strip() for p in file_filter.split(',') if p.strip()]
+    if not patterns:
+        return None
+    
+    regex_patterns = []
+    for p in patterns:
+        # Convert wildcard pattern to regex if needed
+        if '*' in p or '?' in p:
+            regex_patterns.append(wildcard_to_regex(p))
+        else:
+            # If no wildcard, treat as literal pattern
+            regex_patterns.append(f'^{re.escape(p)}$')
+    
+    # Combine all patterns with OR operator
+    combined_pattern = '|'.join(regex_patterns)
+    return re.compile(combined_pattern, re.IGNORECASE)
+
+
 def get_category_file_extensions(category: str) -> List[str]:
     """Get supported file extensions for a data category"""
     category_extensions = {
@@ -328,8 +461,32 @@ def get_category_file_extensions(category: str) -> List[str]:
         'video': ['.mp4', '.avi', '.mov', '.wmv', '.flv', '.mkv', '.webm', '.m4v'],
         'table': ['.xlsx', '.xls', '.csv', '.tsv'],
         'point_cloud': ['.ply', '.pcd', '.las', '.laz', '.xyz', '.pts'],
+        'structure': ['.json', '.xml', '.yaml', '.yml'],
     }
     return category_extensions.get(category.lower(), [])
+
+
+def get_default_file_filter_for_category(category: str) -> str:
+    """Get default file filter pattern (wildcard format) for a data category
+    
+    Args:
+        category: Data source category (e.g., 'image', 'text', 'audio')
+        
+    Returns:
+        str: File filter pattern in wildcard format (e.g., '*.jpg,*.jpeg,*.png')
+             Returns empty string if category is not recognized
+    """
+    if not category:
+        return ''
+    
+    extensions = get_category_file_extensions(category)
+    if not extensions:
+        return ''
+    
+    # Convert extensions to wildcard patterns (remove leading dot, add *)
+    # Example: ['.jpg', '.jpeg'] -> '*.jpg,*.jpeg'
+    patterns = [f'*{ext}' for ext in extensions]
+    return ','.join(patterns)
 
 
 def is_file_type_supported(file_path: str, category: str) -> bool:
@@ -345,9 +502,19 @@ def is_file_type_supported(file_path: str, category: str) -> bool:
     return file_ext in extensions
 
 
-def scan_local_files_recursive(config: Dict, category: str = None) -> List[Dict[str, Any]]:
+def scan_local_files_recursive(config: Dict, category: str = None, data_source=None) -> List[Dict[str, Any]]:
     """Recursively scan all files from local storage"""
-    relative_path = config.get('server_path', '') or config.get('path', '')
+    # Try to get server_path from data_source.server_path first, then from config
+    relative_path = ''
+    if data_source and hasattr(data_source, 'server_path') and data_source.server_path:
+        relative_path = _extract_relative_path_from_server_path(data_source.server_path)
+    
+    if not relative_path:
+        # Fallback to connection_config (for backward compatibility)
+        relative_path = config.get('server_path', '') or config.get('path', '')
+        if relative_path.startswith('local-storage://'):
+            relative_path = _extract_relative_path_from_server_path(relative_path)
+    
     file_filter = config.get('file_filter', '')
     
     if not relative_path:
@@ -359,41 +526,62 @@ def scan_local_files_recursive(config: Dict, category: str = None) -> List[Dict[
             return []
         
         files = []
-        import re
-        # Convert wildcard pattern to regex if needed
-        if file_filter:
-            # If it looks like a wildcard pattern (contains * or ?), convert it
-            if '*' in file_filter or '?' in file_filter:
-                regex_pattern = wildcard_to_regex(file_filter)
-            else:
-                regex_pattern = file_filter
-            pattern = re.compile(regex_pattern, re.IGNORECASE)
-        else:
-            pattern = None
+        # Parse file filter pattern (may contain comma-separated patterns)
+        pattern = parse_file_filter_to_regex(file_filter)
         
-        def scan_directory(dir_path: Path, base_relative_path: str):
-            """Recursively scan directory"""
+        # Statistics for debugging
+        stats = {
+            'total_files': 0,
+            'filtered_by_pattern': 0,
+            'filtered_by_category': 0,
+            'accepted': 0
+        }
+        
+        def scan_directory(dir_path: Path, base_abs_path: Path):
+            """Recursively scan directory
+            
+            Args:
+                dir_path: Absolute path of the directory to scan
+                base_abs_path: Absolute path of the base directory (server_path)
+            """
             try:
                 for item in dir_path.iterdir():
                     try:
                         if item.is_file():
+                            stats['total_files'] += 1
+                            
                             # Check file filter pattern
                             if pattern and not pattern.match(item.name):
+                                stats['filtered_by_pattern'] += 1
+                                logger.debug(f'File {item.name} filtered out by file_filter pattern')
                                 continue
                             
                             # Check file type based on category
                             if category and not is_file_type_supported(item.name, category):
+                                stats['filtered_by_category'] += 1
+                                file_ext = Path(item.name).suffix.lower()
+                                logger.debug(f'File {item.name} (ext: {file_ext}) filtered out by category {category}')
                                 continue
                             
-                            file_relative_path = str(Path(base_relative_path) / item.name) if base_relative_path else item.name
+                            stats['accepted'] += 1
+                            
+                            # Calculate relative path from base_abs_path (server_path)
+                            # This gives us the path relative to the data source root
+                            # For example: if base_abs_path is /home/data/木虱 and file is /home/data/木虱/微信图片_20251216112242.jpg
+                            # then file_relative_path should be "微信图片_20251216112242.jpg"
+                            try:
+                                file_relative_path = str(item.relative_to(base_abs_path))
+                            except ValueError:
+                                # If relative_to fails (shouldn't happen in normal cases), use just the filename
+                                file_relative_path = item.name
+                            
                             files.append({
                                 'file_type': item.suffix.lstrip('.') or 'unknown',
                                 'relative_path': file_relative_path,
                             })
                         elif item.is_dir():
                             # Recursively scan subdirectory
-                            sub_relative_path = str(Path(base_relative_path) / item.name) if base_relative_path else item.name
-                            scan_directory(item, sub_relative_path)
+                            scan_directory(item, base_abs_path)
                     except (OSError, PermissionError):
                         # Skip items we can't access
                         continue
@@ -401,7 +589,26 @@ def scan_local_files_recursive(config: Dict, category: str = None) -> List[Dict[
                 # Skip directories we can't access
                 pass
         
-        scan_directory(abs_path, relative_path)
+        # Use absolute path as base for calculating relative paths
+        scan_directory(abs_path, abs_path)
+        
+        # Log statistics for debugging
+        if stats['total_files'] > 0:
+            logger.info(
+                f'Scan statistics for {data_source.name if data_source else "data source"}: '
+                f'total={stats["total_files"]}, '
+                f'accepted={stats["accepted"]}, '
+                f'filtered_by_pattern={stats["filtered_by_pattern"]}, '
+                f'filtered_by_category={stats["filtered_by_category"]}'
+            )
+            if stats['filtered_by_category'] > 0 and category:
+                supported_exts = get_category_file_extensions(category)
+                logger.warning(
+                    f'{stats["filtered_by_category"]} files were filtered out by category "{category}". '
+                    f'Category "{category}" only accepts files with extensions: {supported_exts}. '
+                    f'If you have image files, make sure the data source category is set to "image".'
+                )
+        
         return files
     except Exception as e:
         logger.error(f'Failed to scan local files recursively: {e}', exc_info=True)
@@ -426,17 +633,8 @@ def scan_minio_files_recursive(config: Dict, category: str = None) -> List[Dict[
         client = Minio(endpoint, access_key=access_key, secret_key=secret_key, secure=use_secure)
         
         files = []
-        import re
-        # Convert wildcard pattern to regex if needed
-        if file_filter:
-            # If it looks like a wildcard pattern (contains * or ?), convert it
-            if '*' in file_filter or '?' in file_filter:
-                regex_pattern = wildcard_to_regex(file_filter)
-            else:
-                regex_pattern = file_filter
-            pattern = re.compile(regex_pattern, re.IGNORECASE)
-        else:
-            pattern = None
+        # Parse file filter pattern (may contain comma-separated patterns)
+        pattern = parse_file_filter_to_regex(file_filter)
         
         # List all objects recursively
         for obj in client.list_objects(bucket_name, prefix=prefix, recursive=True):
@@ -472,6 +670,96 @@ def scan_minio_files_recursive(config: Dict, category: str = None) -> List[Dict[
         return []
 
 
+def scan_client_files_recursive(config: Dict, category: str = None, data_source=None) -> List[Dict[str, Any]]:
+    """Recursively scan all files from client upload storage
+    
+    Client upload files are stored in connection_config.uploaded_files.
+    Files are physically stored in DATA_ROOT_DIR/data-sources/{data_source_id}/
+    """
+    uploaded_files = config.get('uploaded_files', [])
+    if not isinstance(uploaded_files, list):
+        return []
+    
+    files = []
+    data_root = getattr(settings, 'DATA_ROOT_DIR', None)
+    if not data_root:
+        data_root = settings.MEDIA_ROOT
+    
+    data_root = Path(data_root).resolve()
+    
+    # Parse file filter pattern (may contain comma-separated patterns)
+    file_filter = config.get('file_filter', '')
+    pattern = parse_file_filter_to_regex(file_filter)
+    
+    for file_info in uploaded_files:
+        try:
+            if not isinstance(file_info, dict):
+                continue
+            
+            # Get file path (relative to DATA_ROOT_DIR)
+            file_path = file_info.get('path', '')
+            file_name = file_info.get('name', '')
+            
+            # Use path if available, otherwise use name
+            if not file_path:
+                file_path = file_name
+            
+            if not file_path:
+                continue
+            
+            # Check file filter pattern
+            if pattern and not pattern.match(file_name):
+                continue
+            
+            # Check file type based on category
+            if category and not is_file_type_supported(file_name, category):
+                continue
+            
+            # Verify file exists on disk
+            full_path = data_root / file_path
+            try:
+                # Resolve path to prevent directory traversal
+                full_path = full_path.resolve()
+                if not str(full_path).startswith(str(data_root)):
+                    logger.warning(f'File path outside data root: {file_path}')
+                    continue
+                
+                if not full_path.exists() or not full_path.is_file():
+                    logger.warning(f'File does not exist: {file_path}')
+                    continue
+            except (OSError, ValueError) as e:
+                logger.warning(f'Cannot access file {file_path}: {e}')
+                continue
+            
+            # Get file extension
+            file_ext = Path(file_name).suffix.lstrip('.') or 'unknown'
+            
+            # Extract relative path from data-sources/{id}/ directory
+            # file_path is like "data-sources/9/filename.jpg" or "data-sources/9/subdir/filename.jpg"
+            # We need to extract the part relative to "data-sources/{id}/"
+            # For now, we'll extract the filename or relative path from the data-sources/{id}/ prefix
+            # This will be handled in scan_data_source_files_async when formatting the path
+            # But to avoid duplication, we should extract the relative part here
+            relative_path = file_path
+            if data_source and hasattr(data_source, 'id') and data_source.id:
+                # Extract path relative to data-sources/{id}/
+                prefix = f'data-sources/{data_source.id}/'
+                if file_path.startswith(prefix):
+                    relative_path = file_path[len(prefix):]
+                elif file_path.startswith(f'data-sources/{data_source.id}'):
+                    relative_path = file_path[len(f'data-sources/{data_source.id}'):].lstrip('/')
+            
+            files.append({
+                'file_type': file_ext,
+                'relative_path': relative_path,  # Relative path from data-sources/{id}/ directory
+            })
+        except Exception as e:
+            logger.warning(f'Error processing file {file_info}: {e}')
+            continue
+    
+    return files
+
+
 def scan_data_source_files(data_source) -> Dict[str, Any]:
     """Scan all files from a data source and return file list
     
@@ -482,25 +770,42 @@ def scan_data_source_files(data_source) -> Dict[str, Any]:
     category = data_source.category
     config = data_source.get_decrypted_config()
     
+    # Log scanning parameters for debugging
+    logger.info(f'Scanning data source: {data_source.name} (ID: {data_source.id}), '
+                f'storage_type: {storage_type}, category: {category}, '
+                f'file_filter: {config.get("file_filter", "")}')
+    
     # Check if storage type is supported
-    if storage_type not in ['local', 'minio']:
+    if storage_type not in ['local', 'minio', 'client']:
         return {
             'success': False,
-            'error': f'不支持的存储类型: {storage_type}。目前仅支持服务器文件存储和MinIO分布式存储',
+            'error': f'不支持的存储类型: {storage_type}。目前仅支持服务器文件存储、MinIO分布式存储和客户端上传',
             'files': []
         }
     
     try:
         if storage_type == 'local':
-            files = scan_local_files_recursive(config, category)
+            files = scan_local_files_recursive(config, category, data_source)
         elif storage_type == 'minio':
             files = scan_minio_files_recursive(config, category)
+        elif storage_type == 'client':
+            files = scan_client_files_recursive(config, category, data_source)
         else:
             return {
                 'success': False,
                 'error': f'不支持的存储类型: {storage_type}',
                 'files': []
             }
+        
+        # Log warning if no files found but category is set
+        if len(files) == 0 and category:
+            logger.warning(
+                f'No files found for data source {data_source.name} (ID: {data_source.id}) '
+                f'with category={category}. This might be because:\n'
+                f'1. Files in the directory do not match the category file extensions\n'
+                f'2. File filter rules are too restrictive\n'
+                f'3. Category is incorrectly set (e.g., image files with text category)'
+            )
         
         return {
             'success': True,
@@ -561,6 +866,10 @@ def scan_data_source_files_async(data_source_id: int):
         files = scan_result.get('files', [])
         file_count = len(files)
         
+        # Get data source config for path construction
+        config = data_source.get_decrypted_config()
+        storage_type = data_source.storage_type
+        
         # Update database in transaction
         with transaction.atomic():
             # Delete old file records (if any)
@@ -568,14 +877,56 @@ def scan_data_source_files_async(data_source_id: int):
             
             # Bulk create file records
             if files:
-                file_objects = [
-                    DataSourceFile(
-                        data_source=data_source,
-                        file_type=file_info.get('file_type', 'unknown'),
-                        relative_path=file_info.get('relative_path', '')
+                file_objects = []
+                
+                for file_info in files:
+                    original_path = file_info.get('relative_path', '')
+                    
+                    # Format path according to local file format for 'local' and 'client' storage types
+                    # Path format: local-storage://{data_source_path}/{file_relative_path}
+                    if storage_type == 'local':
+                        # For local storage, get server_path from data_source.server_path
+                        # original_path is relative to server_path (e.g., "subdir/file.jpg" or just "file.jpg")
+                        # Format: local-storage://{server_path}/{original_path}
+                        if data_source.server_path:
+                            # server_path is already in local-storage:// format
+                            # Extract the base path and append file path
+                            base_path = _extract_relative_path_from_server_path(data_source.server_path)
+                            if base_path:
+                                # Ensure no duplicate path segments
+                                if original_path.startswith(base_path + '/'):
+                                    # original_path already contains base_path, use it directly
+                                    formatted_path = f"local-storage://{original_path}"
+                                else:
+                                    formatted_path = f"local-storage://{base_path}/{original_path}"
+                            else:
+                                formatted_path = f"local-storage://{original_path}"
+                        else:
+                            # Fallback: original_path is already the full path
+                            formatted_path = f"local-storage://{original_path}"
+                    elif storage_type == 'client':
+                        # For client upload, get server_path from data_source.server_path
+                        # original_path from scan_client_files_recursive is now relative to data-sources/{id}/ (e.g., "filename.jpg")
+                        # Format: local-storage://{server_path}/{original_path}
+                        if data_source.server_path:
+                            # server_path is already in local-storage:// format (e.g., "local-storage://data-sources/9")
+                            # original_path is already relative to data-sources/{id}/, so just append it
+                            formatted_path = f"{data_source.server_path}/{original_path}"
+                        else:
+                            # Fallback: use data-sources/{id} format
+                            formatted_path = f"local-storage://data-sources/{data_source_id}/{original_path}"
+                    else:
+                        # For other storage types (e.g., minio), keep original path
+                        formatted_path = original_path
+                    
+                    file_objects.append(
+                        DataSourceFile(
+                            data_source=data_source,
+                            file_type=file_info.get('file_type', 'unknown'),
+                            relative_path=formatted_path
+                        )
                     )
-                    for file_info in files
-                ]
+                
                 # Use bulk_create with batch_size for better performance
                 DataSourceFile.objects.bulk_create(file_objects, batch_size=1000)
                 logger.info(f'Successfully created {file_count} file records for data source {data_source_id}')

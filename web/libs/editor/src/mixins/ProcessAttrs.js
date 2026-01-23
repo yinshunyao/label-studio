@@ -52,6 +52,20 @@ const ProcessAttrsMixin = types
         return value;
       }
 
+      // Check if value is valid before attempting to fetch
+      // "待输入" means "To be entered" in Chinese, indicating the value is undefined/null
+      if (!value || value === "待输入" || typeof value !== "string") {
+        console.warn(`Cannot resolve value: ${value} is not a valid URL`);
+        return value;
+      }
+
+      // Check if value looks like a valid URL (http://, https://, or absolute path starting with /)
+      const isValidURL = /^https?:\/\//.test(value) || value.startsWith("/");
+      if (!isValidURL) {
+        console.warn(`Cannot resolve value: ${value} is not a valid URL`);
+        return value;
+      }
+
       // @todo checks for url
       // @todo error handling
       const response = yield fetch(value);

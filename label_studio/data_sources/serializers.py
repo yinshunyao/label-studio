@@ -3,9 +3,19 @@
 from rest_framework import serializers
 from .models import DataSource
 
+# Import utils functions at module level to avoid circular imports
+def _get_default_file_filter_for_category(category: str) -> str:
+    """Helper function to get default file filter for category"""
+    from .utils import get_default_file_filter_for_category
+    return get_default_file_filter_for_category(category)
+
 
 class DataSourceSerializer(serializers.ModelSerializer):
     """Serializer for DataSource model"""
+    
+    # File filter as a read-only field displayed in basic information
+    # It's automatically generated from category and stored in connection_config
+    file_filter = serializers.SerializerMethodField(read_only=True)
     
     class Meta:
         model = DataSource
@@ -16,7 +26,9 @@ class DataSourceSerializer(serializers.ModelSerializer):
             'description',
             'category',
             'group',
+            'file_filter',  # Add file_filter to basic information fields
             'storage_type',
+            'server_path',
             'connection_config',
             'connection_status',
             'is_enabled',
@@ -29,12 +41,25 @@ class DataSourceSerializer(serializers.ModelSerializer):
             'created_by',
             'remark',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'file_filter']
+    
+    def get_file_filter(self, obj):
+        """Get file filter from connection_config"""
+        if obj.connection_config:
+            return obj.connection_config.get('file_filter', '')
+        return ''
     
     def validate_code(self, value):
         """Validate that code is unique"""
+        # Allow empty code for creation - it will be auto-generated in save()
+        if not value or (isinstance(value, str) and not value.strip()):
+            return None
+        
+        # For update, if code hasn't changed, allow it
         if self.instance and self.instance.code == value:
             return value
+        
+        # Check uniqueness
         if DataSource.objects.filter(code=value).exists():
             raise serializers.ValidationError('数据源编号已存在')
         return value
@@ -42,23 +67,99 @@ class DataSourceSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         """Create data source with current user as creator"""
         validated_data['created_by'] = self.context['request'].user
+        
+        # If code is empty or None, remove it so save() method can auto-generate
+        if 'code' in validated_data and (not validated_data['code'] or (isinstance(validated_data['code'], str) and not validated_data['code'].strip())):
+            validated_data.pop('code', None)
+        
         # Ensure connection_config is properly set (default to empty dict if not provided)
         if 'connection_config' not in validated_data:
             validated_data['connection_config'] = {}
+        
+        connection_config = validated_data.get('connection_config', {})
+        
+        # Remove file_filter from user-provided config (it's read-only, auto-generated from category)
+        if 'file_filter' in connection_config:
+            del connection_config['file_filter']
+        
+        # Always set file_filter based on category (override any user-provided value)
+        # File filter is read-only and automatically generated from category
+        category = validated_data.get('category')
+        if category:
+            default_file_filter = _get_default_file_filter_for_category(category)
+            if default_file_filter:
+                connection_config['file_filter'] = default_file_filter
+                validated_data['connection_config'] = connection_config
+        
+        # Migrate server_path from connection_config if needed (for backward compatibility)
+        if not validated_data.get('server_path') and connection_config.get('server_path'):
+            # Extract server_path from connection_config and format it
+            config_server_path = connection_config.get('server_path', '')
+            if config_server_path and not config_server_path.startswith('local-storage://'):
+                validated_data['server_path'] = f"local-storage://{config_server_path}"
+            elif config_server_path:
+                validated_data['server_path'] = config_server_path
+        
         return super().create(validated_data)
     
     def update(self, instance, validated_data):
         """Update data source"""
+        # If code is empty or None, remove it so save() method can auto-generate a new one
+        if 'code' in validated_data and (not validated_data['code'] or (isinstance(validated_data['code'], str) and not validated_data['code'].strip())):
+            validated_data.pop('code', None)
+        
+        # Get connection_config for processing
+        connection_config = validated_data.get('connection_config', {})
+        existing_config = instance.connection_config or {}
+        
+        # Always update file_filter based on category (file filter is read-only)
+        # If category is being updated, always update file_filter
+        category = validated_data.get('category', instance.category)
+        if category:
+            # Check if category is being updated
+            category_changed = 'category' in validated_data and validated_data['category'] != instance.category
+            
+            # Always set file_filter based on current category (read-only, auto-generated)
+            default_file_filter = _get_default_file_filter_for_category(category)
+            if default_file_filter:
+                if not connection_config:
+                    connection_config = existing_config.copy()
+                # Always update file_filter to match category (override any user-provided value)
+                connection_config['file_filter'] = default_file_filter
+                validated_data['connection_config'] = connection_config
+            elif category_changed:
+                # If category changed but no default filter, ensure we merge config
+                if not connection_config:
+                    connection_config = existing_config.copy()
+                validated_data['connection_config'] = connection_config
+        
+        # Migrate server_path from connection_config if needed (for backward compatibility)
+        if 'server_path' not in validated_data and connection_config.get('server_path'):
+            # Extract server_path from connection_config and format it
+            config_server_path = connection_config.get('server_path', '')
+            if config_server_path and not config_server_path.startswith('local-storage://'):
+                validated_data['server_path'] = f"local-storage://{config_server_path}"
+            elif config_server_path:
+                validated_data['server_path'] = config_server_path
+        
         # Ensure connection_config is properly merged
         if 'connection_config' in validated_data:
             # Merge with existing config to preserve fields not being updated
-            existing_config = instance.connection_config or {}
             new_config = validated_data['connection_config']
             # Only merge if new_config is not empty
             # If new_config is empty dict, keep existing config
             if new_config:
+                # Remove file_filter from user-provided config (it's read-only, auto-generated from category)
+                if 'file_filter' in new_config:
+                    del new_config['file_filter']
                 # Merge dictionaries - new values override existing ones
                 merged_config = {**existing_config, **new_config}
+                # Ensure file_filter is set based on category (read-only)
+                category = validated_data.get('category', instance.category)
+                if category:
+                    default_file_filter = _get_default_file_filter_for_category(category)
+                    if default_file_filter:
+                        merged_config['file_filter'] = default_file_filter
                 validated_data['connection_config'] = merged_config
             else:
                 # If new_config is empty, keep existing config
@@ -76,6 +177,9 @@ class DataSourceListSerializer(serializers.ModelSerializer):
     enable_status_display = serializers.CharField(source='get_enable_status_display', read_only=True)
     group_display = serializers.CharField(source='get_group_display', read_only=True)
     
+    # File filter as a read-only field
+    file_filter = serializers.SerializerMethodField(read_only=True)
+    
     class Meta:
         model = DataSource
         fields = [
@@ -87,8 +191,10 @@ class DataSourceListSerializer(serializers.ModelSerializer):
             'category_display',
             'group',
             'group_display',
+            'file_filter',  # Add file_filter to list view
             'storage_type',
             'storage_type_display',
+            'server_path',
             'connection_config',  # 添加 connection_config 以便列表显示地址等信息
             'connection_status',
             'connection_status_display',
@@ -103,6 +209,12 @@ class DataSourceListSerializer(serializers.ModelSerializer):
             'created_by_name',
             'remark',
         ]
+    
+    def get_file_filter(self, obj):
+        """Get file filter from connection_config"""
+        if obj.connection_config:
+            return obj.connection_config.get('file_filter', '')
+        return ''
 
 
 class DataSourceTestConnectionSerializer(serializers.Serializer):

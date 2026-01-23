@@ -3,9 +3,12 @@
 import logging
 import os
 import mimetypes
+import uuid
+import time
 from pathlib import Path
 from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotModified
+from django.core.files.uploadedfile import InMemoryUploadedFile, TemporaryUploadedFile
 from core.permissions import ViewClassPermission, all_permissions
 from django.db.models import Q
 from rest_framework.exceptions import ValidationError
@@ -14,6 +17,8 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.parsers import MultiPartParser, FormParser
+from rest_framework.permissions import IsAuthenticated
 from .models import DataSource, DataSourceFile
 from .serializers import (
     DataSourceSerializer,
@@ -176,10 +181,13 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             )
         
         # 检查存储类型和数据类型是否支持
-        # 目前只支持文件类的数据源（local和minio存储类型）
-        if data_source.storage_type not in ['local', 'minio']:
+        # 支持文件类的数据源（local、minio和client存储类型）
+        storage_type = data_source.storage_type
+        
+        # 检查存储类型是否支持
+        if storage_type not in ['local', 'minio', 'client']:
             return Response(
-                {'error': f'不支持的存储类型: {data_source.get_storage_type_display()}。目前仅支持服务器文件存储和MinIO分布式存储'},
+                {'error': f'不支持的存储类型: {data_source.get_storage_type_display()}。目前仅支持本地存储、MinIO分布式存储和客户端上传'},
                 status=status.HTTP_400_BAD_REQUEST
             )
         
@@ -299,6 +307,76 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             }, status=status.HTTP_400_BAD_REQUEST)
     
     @extend_schema(
+        summary='List files from data source files table',
+        description='List files from data_source_files table for dataset creation preview. Only shows file names.',
+        parameters=[
+            OpenApiParameter(name='limit', type=int, description='Maximum number of files to return', required=False),
+            OpenApiParameter(name='offset', type=int, description='Offset for pagination', required=False),
+        ],
+        responses={200: OpenApiResponse(description='File list from data_source_files table')},
+    )
+    @action(detail=True, methods=['get'])
+    def list_files(self, request, pk=None):
+        """List files from data_source_files table for dataset creation preview
+        
+        This endpoint is used when creating a dataset to preview files from a data source.
+        It reads from the data_source_files table (scanned files) and only shows file names.
+        """
+        from .models import DataSourceFile
+        from pathlib import Path
+        
+        data_source = self.get_object()
+        limit = int(request.query_params.get('limit', 100))
+        offset = int(request.query_params.get('offset', 0))
+        
+        # Check if data source has file records
+        has_file_records = DataSourceFile.objects.filter(data_source=data_source).exists()
+        
+        if not has_file_records:
+            return Response({
+                'success': True,
+                'files': [],
+                'total': 0,
+                'message': '数据源尚未扫描文件，请先启用数据源进行文件扫描'
+            }, status=status.HTTP_200_OK)
+        
+        # Get files from data_source_files table
+        file_records = DataSourceFile.objects.filter(data_source=data_source).order_by('relative_path')[offset:offset + limit]
+        total_count = DataSourceFile.objects.filter(data_source=data_source).count()
+        
+        files = []
+        for file_record in file_records:
+            # Extract file name from relative_path
+            # Handle both formatted path (local-storage://...) and original path
+            relative_path = file_record.relative_path
+            if relative_path.startswith('local-storage://'):
+                # Remove local-storage:// prefix to get the actual path
+                # Path format could be:
+                # - local-storage://datasets/project_a/subdir/file.jpg (local storage)
+                # - local-storage://data-sources/9/file.csv (client upload)
+                path_without_prefix = relative_path.replace('local-storage://', '', 1)
+                # Extract file name from the path
+                file_name = Path(path_without_prefix).name
+            else:
+                # Original path format, extract file name
+                file_name = Path(relative_path).name
+            
+            files.append({
+                'name': file_name,
+                'file_type': file_record.file_type,
+                'relative_path': relative_path,  # Keep full formatted path for selection
+                'type': 'file',
+            })
+        
+        return Response({
+            'success': True,
+            'files': files,
+            'total': total_count,
+            'limit': limit,
+            'offset': offset,
+        }, status=status.HTTP_200_OK)
+    
+    @extend_schema(
         summary='Batch test connections',
         description='Test connections for multiple data sources',
         request={'type': 'object', 'properties': {'ids': {'type': 'array', 'items': {'type': 'integer'}}}},
@@ -361,32 +439,34 @@ class LocalStorageBrowserAPI(APIView):
     )
     
     def _get_absolute_path(self, relative_path=''):
-        """Get absolute path from relative path, ensuring it's under DATA_ROOT_DIR"""
-        data_root = getattr(settings, 'DATA_ROOT_DIR', None)
-        if not data_root:
-            raise ValidationError('DATA_ROOT_DIR 未配置')
+        """Get absolute path from relative path, ensuring it's under DATA_ROOT_DIR
         
-        data_root = Path(data_root).resolve()
+        Note: This method is kept for backward compatibility.
+        New code should use local_storage_access.resolve_local_storage_path() instead.
+        """
+        from .local_storage_access import format_local_storage_path, resolve_local_storage_path
+        
+        # Format path to local-storage:// format and resolve using unified interface
         if relative_path:
-            # Join and resolve to prevent directory traversal
-            full_path = (data_root / relative_path).resolve()
-            # Ensure the resolved path is still under data_root
-            if not str(full_path).startswith(str(data_root)):
-                raise ValidationError('路径超出数据根目录范围')
-            return full_path
-        return data_root
+            formatted_path = format_local_storage_path(relative_path)
+            return resolve_local_storage_path(formatted_path)
+        else:
+            from .local_storage_access import get_data_root_dir
+            return get_data_root_dir()
     
     @extend_schema(
         summary='Browse local storage directory',
         description='Browse directories and files in local storage',
         parameters=[
             OpenApiParameter(name='path', type=str, description='Relative path from data root', required=False),
+            OpenApiParameter(name='file_filter', type=str, description='File filter pattern (wildcard or regex)', required=False),
         ],
         responses={200: OpenApiResponse(description='Directory and file list')},
     )
     def get(self, request):
         """Browse directory and file list"""
         relative_path = request.query_params.get('path', '')
+        file_filter = request.query_params.get('file_filter', '')
         
         try:
             abs_path = self._get_absolute_path(relative_path)
@@ -403,6 +483,10 @@ class LocalStorageBrowserAPI(APIView):
                     'error': '路径不是目录',
                 }, status=status.HTTP_400_BAD_REQUEST)
             
+            # Setup file filter pattern
+            from .utils import parse_file_filter_to_regex
+            pattern = parse_file_filter_to_regex(file_filter)
+            
             # List directories and files
             directories = []
             files = []
@@ -410,6 +494,10 @@ class LocalStorageBrowserAPI(APIView):
             try:
                 for item in sorted(abs_path.iterdir()):
                     try:
+                        # Apply file filter for files only
+                        if item.is_file() and pattern and not pattern.match(item.name):
+                            continue
+                        
                         stat = item.stat()
                         # Build relative path for file access
                         item_relative_path = str(Path(relative_path) / item.name) if relative_path else item.name
@@ -452,10 +540,12 @@ class LocalStorageBrowserAPI(APIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class LocalStorageFilePreviewAPI(APIView):
-    """API for previewing and downloading files from local storage
+class DataSourceFilePreviewAPI(APIView):
+    """API for previewing and downloading files from data sources (local storage and client upload)
     
-    This API provides file access service for server file storage, supporting:
+    This API provides file access service for:
+    - Local storage files
+    - Client-uploaded files
     - Image preview for annotation tasks
     - File download
     - Proper caching headers for performance
@@ -465,125 +555,114 @@ class LocalStorageFilePreviewAPI(APIView):
         GET=all_permissions.projects_view,
     )
     
-    def _get_absolute_path(self, relative_path):
-        """Get absolute path from relative path, ensuring it's under DATA_ROOT_DIR"""
-        data_root = getattr(settings, 'DATA_ROOT_DIR', None)
-        if not data_root:
-            raise ValidationError('DATA_ROOT_DIR 未配置')
+    def _get_file_path_from_local_storage(self, local_storage_path: str) -> Path:
+        """Get absolute path from local-storage:// path using unified interface
         
-        data_root = Path(data_root).resolve()
-        if not relative_path:
-            raise ValidationError('文件路径不能为空')
+        This is the unified method for accessing local files.
+        All local file access should go through this method.
         
-        # Join and resolve to prevent directory traversal
-        full_path = (data_root / relative_path).resolve()
-        # Ensure the resolved path is still under data_root
-        if not str(full_path).startswith(str(data_root)):
-            raise ValidationError('路径超出数据根目录范围')
+        Args:
+            local_storage_path: Path in local-storage:// format
+            
+        Returns:
+            Path: Absolute path to the file
+            
+        Raises:
+            ValidationError: If path is invalid or outside DATA_ROOT_DIR
+        """
+        from .local_storage_access import resolve_local_storage_path, format_local_storage_path
         
-        return full_path
+        # If path is not in local-storage:// format, format it
+        if not local_storage_path.startswith('local-storage://'):
+            local_storage_path = format_local_storage_path(local_storage_path)
+        
+        # Resolve to absolute path using unified interface
+        return resolve_local_storage_path(local_storage_path)
     
-    def _get_content_type(self, file_path):
-        """Determine content type based on file extension"""
-        file_ext = file_path.suffix.lower()
+    def _get_client_file_path(self, file_path):
+        """Get absolute path for client-uploaded file (backward compatibility)
         
-        # Image types
-        image_types = {
-            '.jpg': 'image/jpeg',
-            '.jpeg': 'image/jpeg',
-            '.png': 'image/png',
-            '.gif': 'image/gif',
-            '.bmp': 'image/bmp',
-            '.webp': 'image/webp',
-            '.svg': 'image/svg+xml',
-            '.tiff': 'image/tiff',
-            '.tif': 'image/tiff',
-            '.ico': 'image/x-icon',
-            '.heic': 'image/heic',
-            '.heif': 'image/heif',
-        }
+        Note: This method is kept for backward compatibility.
+        New code should use _get_file_path_from_local_storage() instead.
+        """
+        # If path is already in local-storage:// format, use unified interface
+        if file_path.startswith('local-storage://'):
+            return self._get_file_path_from_local_storage(file_path)
         
-        if file_ext in image_types:
-            return image_types[file_ext]
-        
-        # Text types
-        text_types = {
-            '.txt': 'text/plain; charset=utf-8',
-            '.log': 'text/plain; charset=utf-8',
-            '.json': 'application/json; charset=utf-8',
-            '.xml': 'application/xml; charset=utf-8',
-            '.csv': 'text/csv; charset=utf-8',
-            '.md': 'text/markdown; charset=utf-8',
-            '.html': 'text/html; charset=utf-8',
-            '.htm': 'text/html; charset=utf-8',
-            '.css': 'text/css; charset=utf-8',
-            '.js': 'application/javascript; charset=utf-8',
-        }
-        
-        if file_ext in text_types:
-            return text_types[file_ext]
-        
-        # Try mimetypes module as fallback
-        content_type, _ = mimetypes.guess_type(str(file_path))
-        return content_type or 'application/octet-stream'
+        # Otherwise, format it and use unified interface
+        from .local_storage_access import format_local_storage_path, resolve_local_storage_path
+        formatted_path = format_local_storage_path(file_path)
+        return resolve_local_storage_path(formatted_path)
     
-    def _is_image_file(self, file_path):
-        """Check if file is an image based on extension"""
-        image_extensions = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', 
-                           '.svg', '.tiff', '.tif', '.ico', '.heic', '.heif'}
-        return file_path.suffix.lower() in image_extensions
-    
-    def _build_etag(self, stat_result):
-        """Build ETag for caching"""
-        mtime_ns = getattr(stat_result, 'st_mtime_ns', int(stat_result.st_mtime * 1_000_000_000))
-        return f'W/"{mtime_ns:x}-{stat_result.st_size:x}"'
-    
-    def _check_if_none_match(self, request, etag):
-        """Check if client's cached version is still valid"""
-        if_none_match = request.META.get('HTTP_IF_NONE_MATCH', '')
-        if if_none_match and if_none_match == etag:
-            return True
-        return False
+    def _get_local_storage_file_path(self, relative_path):
+        """Get absolute path for local storage file (backward compatibility)
+        
+        Note: This method is kept for backward compatibility.
+        New code should use _get_file_path_from_local_storage() instead.
+        """
+        # If path is already in local-storage:// format, use unified interface
+        if relative_path.startswith('local-storage://'):
+            return self._get_file_path_from_local_storage(relative_path)
+        
+        # Otherwise, format it and use unified interface
+        from .local_storage_access import format_local_storage_path, resolve_local_storage_path
+        formatted_path = format_local_storage_path(relative_path)
+        return resolve_local_storage_path(formatted_path)
     
     @extend_schema(
-        summary='Preview or download file from server file storage',
-        description='Preview or download a file from server file storage. '
-                    'This API is used for image preview in annotation tasks and general file access.',
+        summary='Preview or download file from data source',
+        description='Preview or download a file from data source (local storage or client upload)',
         parameters=[
             OpenApiParameter(
-                name='path', 
-                type=str, 
-                description='Relative path to file from data root directory', 
+                name='data_source_id',
+                type=int,
+                location='query',
+                description='Data source ID',
+                required=False
+            ),
+            OpenApiParameter(
+                name='path',
+                type=str,
+                location='query',
+                description='File path (relative path for local storage, or upload path for client)',
                 required=True
             ),
             OpenApiParameter(
-                name='download', 
-                type=bool, 
-                description='Download file instead of preview (force download)', 
+                name='storage_type',
+                type=str,
+                location='query',
+                description='Storage type: local or client',
+                required=False
+            ),
+            OpenApiParameter(
+                name='download',
+                type=bool,
+                location='query',
+                description='Download file instead of preview',
                 required=False
             ),
         ],
         responses={
-            200: OpenApiResponse(description='File content with appropriate content-type'),
-            304: OpenApiResponse(description='Not modified (cached version is valid)'),
+            200: OpenApiResponse(description='File content'),
             404: OpenApiResponse(description='File not found'),
         },
     )
     def get(self, request):
-        """Preview or download file from server file storage
+        """Preview or download file from data source
         
-        This endpoint provides file access service for:
-        - Image preview in data source configuration
-        - Image access during annotation tasks
-        - General file download
-        
-        Supports proper caching with ETag headers for performance.
+        This endpoint provides unified access to local files through local-storage:// format.
+        All local file access (both 'local' and 'client' storage types) use the same unified interface.
         """
-        relative_path = request.query_params.get('path', '')
+        file_path = request.query_params.get('path', '')
+        storage_type = request.query_params.get('storage_type', 'local')
         download = request.query_params.get('download', 'false').lower() == 'true'
+        data_source_id = request.query_params.get('data_source_id')
         
         try:
-            abs_path = self._get_absolute_path(relative_path)
+            # Use unified interface for all local file access
+            # Both 'local' and 'client' storage types use local-storage:// format
+            # and access files through DATA_ROOT_DIR
+            abs_path = self._get_file_path_from_local_storage(file_path)
             
             if not abs_path.exists():
                 raise Http404('文件不存在')
@@ -651,8 +730,7 @@ class LocalStorageFilePreviewAPI(APIView):
             response['Cache-Control'] = 'public, max-age=3600'  # Cache for 1 hour
             response['Content-Length'] = str(file_size)
             
-            # Add CORS headers if needed (for cross-origin image access in annotation)
-            # This allows images to be loaded in iframes or cross-origin contexts
+            # Add CORS headers if needed
             response['Access-Control-Allow-Origin'] = '*'
             response['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS'
             response['Access-Control-Allow-Headers'] = 'If-None-Match, Range'
@@ -672,4 +750,339 @@ class LocalStorageFilePreviewAPI(APIView):
                 'success': False,
                 'error': f'预览文件失败: {str(e)}',
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    def _get_content_type(self, file_path):
+        """Determine content type based on file extension"""
+        file_ext = file_path.suffix.lower()
+        
+        # Image types
+        image_types = {
+            '.jpg': 'image/jpeg',
+            '.jpeg': 'image/jpeg',
+            '.png': 'image/png',
+            '.gif': 'image/gif',
+            '.bmp': 'image/bmp',
+            '.webp': 'image/webp',
+            '.svg': 'image/svg+xml',
+            '.tiff': 'image/tiff',
+            '.tif': 'image/tiff',
+            '.ico': 'image/x-icon',
+            '.heic': 'image/heic',
+            '.heif': 'image/heif',
+        }
+        
+        if file_ext in image_types:
+            return image_types[file_ext]
+        
+        # Text types
+        text_types = {
+            '.txt': 'text/plain; charset=utf-8',
+            '.log': 'text/plain; charset=utf-8',
+            '.json': 'application/json; charset=utf-8',
+            '.xml': 'application/xml; charset=utf-8',
+            '.csv': 'text/csv; charset=utf-8',
+            '.md': 'text/markdown; charset=utf-8',
+            '.html': 'text/html; charset=utf-8',
+            '.htm': 'text/html; charset=utf-8',
+            '.css': 'text/css; charset=utf-8',
+            '.js': 'application/javascript; charset=utf-8',
+        }
+        
+        if file_ext in text_types:
+            return text_types[file_ext]
+        
+        # Try mimetypes module as fallback
+        content_type, _ = mimetypes.guess_type(str(file_path))
+        return content_type or 'application/octet-stream'
+    
+    def _is_image_file(self, file_path):
+        """Check if file is an image based on extension"""
+        image_extensions = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', 
+                           '.svg', '.tiff', '.tif', '.ico', '.heic', '.heif'}
+        return file_path.suffix.lower() in image_extensions
+    
+    def _build_etag(self, stat_result):
+        """Build ETag for caching"""
+        mtime_ns = getattr(stat_result, 'st_mtime_ns', int(stat_result.st_mtime * 1_000_000_000))
+        return f'W/"{mtime_ns:x}-{stat_result.st_size:x}"'
+    
+    def _check_if_none_match(self, request, etag):
+        """Check if client's cached version is still valid"""
+        if_none_match = request.META.get('HTTP_IF_NONE_MATCH', '')
+        if if_none_match and if_none_match == etag:
+            return True
+        return False
+
+
+class LocalStorageFilePreviewAPI(DataSourceFilePreviewAPI):
+    """API for previewing and downloading files from local storage (backward compatibility)
+    
+    This API provides file access service for server file storage, supporting:
+    - Image preview for annotation tasks
+    - File download
+    - Proper caching headers for performance
+    """
+    
+    permission_required = ViewClassPermission(
+        GET=all_permissions.projects_view,
+    )
+    
+    @extend_schema(
+        summary='Preview or download file from server file storage',
+        description='Preview or download a file from server file storage. '
+                    'This API is used for image preview in annotation tasks and general file access.',
+        parameters=[
+            OpenApiParameter(
+                name='path', 
+                type=str, 
+                description='Relative path to file from data root directory', 
+                required=True
+            ),
+            OpenApiParameter(
+                name='download', 
+                type=bool, 
+                description='Download file instead of preview (force download)', 
+                required=False
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(description='File content with appropriate content-type'),
+            304: OpenApiResponse(description='Not modified (cached version is valid)'),
+            404: OpenApiResponse(description='File not found'),
+        },
+    )
+    def get(self, request):
+        """Preview or download file from server file storage
+        
+        This endpoint provides file access service for:
+        - Image preview in data source configuration
+        - Image access during annotation tasks
+        - General file download
+        
+        Supports proper caching with ETag headers for performance.
+        """
+        # 设置默认存储类型为 local，然后调用父类方法
+        request.query_params._mutable = True
+        request.query_params['storage_type'] = 'local'
+        request.query_params._mutable = False
+        return super().get(request)
+
+
+class DataSourceFileUploadAPI(APIView):
+    """API for uploading files to a client-type data source"""
+    
+    parser_classes = (MultiPartParser, FormParser)
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(
+        POST=all_permissions.projects_change,
+    )
+    
+    def _get_upload_path(self, data_source_id, filename, use_temp=False, user_id=None):
+        """Generate upload path for data source files
+        
+        Args:
+            data_source_id: Data source ID (can be None for temp upload)
+            filename: Original filename
+            use_temp: If True, use temporary path for new data sources
+            user_id: User ID for temp path generation
+        
+        Returns:
+            Relative path from DATA_ROOT_DIR (for local storage compatibility)
+        """
+        # 如果使用临时路径（新建数据源时）
+        if use_temp or data_source_id is None:
+            # 使用临时目录，基于用户ID和时间戳
+            if user_id is None:
+                user_id = getattr(self.request.user, 'id', 0) if hasattr(self, 'request') else 0
+            temp_id = f"temp_{user_id}_{int(time.time())}"
+            upload_dir = f'data-sources/{temp_id}'
+        else:
+            # 使用数据源ID作为唯一标识
+            # 路径格式：data-sources/{data_source_id}/
+            # 这个路径相对于 DATA_ROOT_DIR，与本地存储的路径格式一致
+            upload_dir = f'data-sources/{data_source_id}'
+        
+        # 确保目录存在（相对于 DATA_ROOT_DIR）
+        data_root = getattr(settings, 'DATA_ROOT_DIR', None)
+        if not data_root:
+            data_root = settings.MEDIA_ROOT
+        
+        full_upload_dir = os.path.join(data_root, upload_dir)
+        os.makedirs(full_upload_dir, exist_ok=True)
+        
+        # 生成唯一文件名
+        unique_id = str(uuid.uuid4())[:8]
+        safe_filename = filename.replace(' ', '_')  # 替换空格
+        upload_path = os.path.join(upload_dir, f'{unique_id}-{safe_filename}')
+        
+        return upload_path
+    
+    @extend_schema(
+        summary='Upload files to data source',
+        description='Upload files to a client-type data source. Files will be saved to DATA_ROOT_DIR/data-sources/{id}/',
+        parameters=[
+            OpenApiParameter(
+                name='id',
+                type=int,
+                location='path',
+                description='Data source ID (optional, can be "temp" for temporary upload)',
+                required=False
+            ),
+            OpenApiParameter(
+                name='use_temp',
+                type=bool,
+                location='query',
+                description='Use temporary path for new data sources',
+                required=False
+            ),
+        ],
+        request={
+            'multipart/form-data': {
+                'type': 'object',
+                'properties': {
+                    'file': {
+                        'type': 'string',
+                        'format': 'binary',
+                        'description': 'File to upload (can be multiple files)'
+                    }
+                }
+            }
+        },
+        responses={
+            200: OpenApiResponse(description='Files uploaded successfully'),
+            400: OpenApiResponse(description='Bad request'),
+            404: OpenApiResponse(description='Data source not found'),
+        },
+    )
+    def post(self, request, pk=None):
+        """Upload files to a client-type data source
+        
+        Supports two modes:
+        1. Upload to existing data source (pk is provided)
+        2. Temporary upload for new data source (pk is None or "temp", use_temp=True)
+        """
+        use_temp = request.query_params.get('use_temp', 'false').lower() == 'true'
+        data_source = None
+        data_source_id = None
+        
+        # 如果不是临时上传，需要验证数据源存在
+        if not use_temp and pk and pk != 'temp':
+            try:
+                data_source = DataSource.objects.get(id=pk)
+                data_source_id = data_source.id
+                
+                # 检查存储类型
+                if data_source.storage_type != 'client':
+                    return Response(
+                        {'error': '只有客户端上传类型的数据源可以上传文件'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                
+                # 检查权限
+                if data_source.created_by != request.user:
+                    # 可以添加更复杂的权限检查
+                    pass
+            except DataSource.DoesNotExist:
+                return Response(
+                    {'error': '数据源不存在'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+        
+        if not request.FILES:
+            return Response(
+                {'error': '没有提供文件'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        uploaded_files = []
+        errors = []
+        
+        # 获取数据根目录（使用统一接口）
+        from .local_storage_access import get_data_root_dir
+        data_root = get_data_root_dir()
+        
+        for file_key, uploaded_file in request.FILES.items():
+            try:
+                # 生成上传路径（相对路径，相对于DATA_ROOT_DIR）
+                upload_path = self._get_upload_path(
+                    data_source_id, 
+                    uploaded_file.name, 
+                    use_temp=use_temp,
+                    user_id=request.user.id if hasattr(request.user, 'id') else None
+                )
+                
+                # 完整路径（使用统一接口）
+                full_path = data_root / upload_path
+                full_path = full_path.resolve()
+                
+                # 安全检查：确保路径在 DATA_ROOT_DIR 下
+                if not str(full_path).startswith(str(data_root)):
+                    raise ValidationError('文件路径超出允许范围')
+                
+                # 确保目录存在
+                full_path.parent.mkdir(parents=True, exist_ok=True)
+                
+                # 保存文件
+                with open(str(full_path), 'wb+') as destination:
+                    for chunk in uploaded_file.chunks():
+                        destination.write(chunk)
+                
+                # 获取文件信息
+                file_stat = full_path.stat()
+                
+                uploaded_files.append({
+                    'name': uploaded_file.name,
+                    'path': upload_path,  # 相对路径（相对于DATA_ROOT_DIR）
+                    'size': file_stat.st_size,
+                    'last_modified': file_stat.st_mtime,
+                })
+                
+                if data_source_id:
+                    logger.info(f'文件已上传到数据源 {data_source_id}: {upload_path}')
+                else:
+                    logger.info(f'文件已上传到临时目录: {upload_path}')
+                
+            except Exception as e:
+                logger.error(f'上传文件失败: {e}', exc_info=True)
+                errors.append(f'{uploaded_file.name}: {str(e)}')
+        
+        # 如果数据源存在，更新 connection_config
+        if data_source:
+            config = data_source.connection_config or {}
+            existing_files = config.get('uploaded_files', [])
+            if not isinstance(existing_files, list):
+                existing_files = []
+            
+            # 合并新上传的文件
+            for file_info in uploaded_files:
+                existing_files.append(file_info)
+            
+            config['uploaded_files'] = existing_files
+            # 设置服务器路径（作为数据源的存储地址）
+            # 使用标准本地文件格式：local-storage://data-sources/{id}
+            if data_source_id:
+                server_path = f'local-storage://data-sources/{data_source_id}'
+                data_source.server_path = server_path
+                # 同时更新 connection_config 中的 server_path（向后兼容）
+                if 'server_path' not in config or not config['server_path']:
+                    config['server_path'] = f'data-sources/{data_source_id}'
+            
+            data_source.connection_config = config
+            data_source.data_count = len(existing_files)
+            data_source.save(update_fields=['server_path', 'connection_config', 'data_count'])
+        
+        if errors:
+            return Response({
+                'success': True,
+                'message': f'部分文件上传成功，{len(errors)} 个文件失败',
+                'uploaded_files': uploaded_files,
+                'errors': errors,
+            }, status=status.HTTP_200_OK)
+        
+        return Response({
+            'success': True,
+            'message': f'成功上传 {len(uploaded_files)} 个文件',
+            'uploaded_files': uploaded_files,
+            'server_path': f'data-sources/{data_source_id}' if data_source_id else None,
+        }, status=status.HTTP_200_OK)
 

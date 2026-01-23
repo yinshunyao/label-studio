@@ -104,26 +104,95 @@ def get_files_from_dataset(dataset: Dataset) -> List[Dict[str, Any]]:
             
             if item_type == 'file' and relative_path:
                 # 检查DataSourceFile中是否存在该文件
+                # relative_path from selected_data_items should already be formatted
+                # Try to find by the provided relative_path
                 file_record = DataSourceFile.objects.filter(
                     data_source=data_source,
                     relative_path=relative_path
                 ).first()
                 
+                # If not found and relative_path doesn't start with local-storage://,
+                # try to find by matching the filename
+                if not file_record and not relative_path.startswith('local-storage://'):
+                    from pathlib import Path
+                    filename = Path(relative_path).name
+                    # Search for files that end with this filename
+                    file_records = DataSourceFile.objects.filter(
+                        data_source=data_source,
+                        relative_path__endswith=filename
+                    )
+                    if file_records.count() == 1:
+                        file_record = file_records.first()
+                
                 if file_record:
+                    # Use the path from file_record (should already be formatted)
+                    formatted_path = file_record.relative_path
+                    # Ensure it's formatted (for backward compatibility)
+                    if not formatted_path.startswith('local-storage://'):
+                        config = data_source.get_decrypted_config()
+                        storage_type = data_source.storage_type
+                        if storage_type == 'local':
+                            formatted_path = f"local-storage://{formatted_path}"
+                        elif storage_type == 'client':
+                            formatted_path = f"local-storage://data-sources/{data_source.id}/{formatted_path}"
+                    
                     files.append({
-                        'relative_path': relative_path,
+                        'relative_path': formatted_path,
                         'file_type': file_record.file_type,
                         'type': 'file'
                     })
             elif item_type == 'directory' and relative_path:
                 # 如果是目录，获取目录下的所有文件
-                dir_files = DataSourceFile.objects.filter(
-                    data_source=data_source,
-                    relative_path__startswith=relative_path
-                )
+                dir_path = relative_path.rstrip('/')
+                
+                # Try to find files in this directory
+                if dir_path.startswith('local-storage://'):
+                    # Already formatted, use as is
+                    search_path = dir_path + '/' if dir_path else ''
+                    dir_files = DataSourceFile.objects.filter(
+                        data_source=data_source,
+                        relative_path__startswith=search_path
+                    )
+                else:
+                    # Not formatted, try both formatted and original
+                    config = data_source.get_decrypted_config()
+                    storage_type = data_source.storage_type
+                    
+                    if storage_type == 'local':
+                        formatted_dir_path = f"local-storage://{dir_path}/"
+                    elif storage_type == 'client':
+                        formatted_dir_path = f"local-storage://data-sources/{data_source.id}/{dir_path}/"
+                    else:
+                        formatted_dir_path = f"{dir_path}/"
+                    
+                    # Try formatted path first
+                    dir_files = DataSourceFile.objects.filter(
+                        data_source=data_source,
+                        relative_path__startswith=formatted_dir_path
+                    )
+                    # Also try original path for backward compatibility
+                    original_dir_path = dir_path + '/' if dir_path else ''
+                    dir_files_original = DataSourceFile.objects.filter(
+                        data_source=data_source,
+                        relative_path__startswith=original_dir_path
+                    )
+                    # Combine and deduplicate
+                    dir_files = (dir_files | dir_files_original).distinct()
+                
                 for dir_file in dir_files:
+                    # Use the path from file_record (should already be formatted)
+                    formatted_path = dir_file.relative_path
+                    # Ensure it's formatted (for backward compatibility)
+                    if not formatted_path.startswith('local-storage://'):
+                        config = data_source.get_decrypted_config()
+                        storage_type = data_source.storage_type
+                        if storage_type == 'local':
+                            formatted_path = f"local-storage://{formatted_path}"
+                        elif storage_type == 'client':
+                            formatted_path = f"local-storage://data-sources/{data_source.id}/{formatted_path}"
+                    
                     files.append({
-                        'relative_path': dir_file.relative_path,
+                        'relative_path': formatted_path,
                         'file_type': dir_file.file_type,
                         'type': 'file'
                     })
@@ -139,8 +208,21 @@ def get_files_from_dataset(dataset: Dataset) -> List[Dict[str, Any]]:
                 _, ext = os.path.splitext(relative_path)
                 file_type = ext.lstrip('.') if ext else 'unknown'
                 
+                # Format path according to local file format for 'local' and 'client' storage types
+                storage_type = data_source.storage_type if data_source else None
+                if storage_type == 'local':
+                    # For local storage, relative_path is already the full path from server_path
+                    # Format: local-storage://{relative_path}
+                    formatted_path = f"local-storage://{relative_path}"
+                elif storage_type == 'client':
+                    # For client upload, format: local-storage://data-sources/{id}/{relative_path}
+                    formatted_path = f"local-storage://data-sources/{data_source.id}/{relative_path}"
+                else:
+                    # For other storage types, keep original path
+                    formatted_path = relative_path
+                
                 files.append({
-                    'relative_path': relative_path,
+                    'relative_path': formatted_path,
                     'file_type': file_type,
                     'type': 'file'
                 })

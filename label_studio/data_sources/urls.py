@@ -13,5 +13,7 @@ urlpatterns = [
     path('api/data-sources/', include(router.urls)),
     path('api/data-sources/local-storage/browse/', api.LocalStorageBrowserAPI.as_view(), name='local-storage-browse'),
     path('api/data-sources/local-storage/preview/', api.LocalStorageFilePreviewAPI.as_view(), name='local-storage-preview'),
+    path('api/data-sources/sources/<pk>/upload/', api.DataSourceFileUploadAPI.as_view(), name='data-source-upload'),
+    path('api/data-sources/files/preview/', api.DataSourceFilePreviewAPI.as_view(), name='data-source-file-preview'),
 ]
 

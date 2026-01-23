@@ -88,6 +88,37 @@ class Dataset(models.Model):
         return False
 
 
+class DatasetFile(models.Model):
+    """Dataset File Model - stores file information for datasets"""
+    
+    dataset = models.ForeignKey(
+        Dataset,
+        on_delete=models.CASCADE,
+        related_name='files',
+        help_text='所属数据集'
+    )
+    file_type = models.CharField(_('文件类型'), max_length=50, help_text='文件类型（扩展名）')
+    relative_path = models.CharField(_('相对路径'), max_length=1000, help_text='文件相对路径，格式：local-storage://data-sources/{data_source_id}/{relative_path}')
+    
+    # Metadata
+    created_at = models.DateTimeField(_('创建时间'), auto_now_add=True, help_text='创建时间')
+    updated_at = models.DateTimeField(_('更新时间'), auto_now=True, help_text='更新时间')
+    
+    class Meta:
+        db_table = 'dataset_files'
+        verbose_name = _('数据集文件')
+        verbose_name_plural = _('数据集文件')
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['dataset', 'file_type']),
+            models.Index(fields=['dataset', 'relative_path']),
+        ]
+        unique_together = [['dataset', 'relative_path']]
+    
+    def __str__(self):
+        return f'{self.dataset.name} - {self.relative_path}'
+
+
 class DatasetTask(models.Model):
     """Dataset-Task relationship - many-to-many relationship between datasets and tasks"""
     

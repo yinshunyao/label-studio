@@ -5,8 +5,11 @@ import { extractPathFromPreviewURL, extractFilenameFromDataFile } from "../../ut
 
 export const valueToString = (value) => {
   if (typeof value === "string") {
-    // If it's a data_file field value (local-storage:// or API URL), extract and display the filename
-    if (value.startsWith("local-storage://") || value.includes("/api/data-sources/local-storage/preview")) {
+    // If it's a data_file field value (local-storage://, API URL, or data-sources path), extract and display the filename
+    if (value.startsWith("local-storage://") || 
+        value.includes("/api/data-sources/local-storage/preview") ||
+        value.startsWith("data-sources/") ||
+        (value.includes("/") && value.split("/").length > 1)) {
       const filename = extractFilenameFromDataFile(value);
       if (filename) {
         return filename;

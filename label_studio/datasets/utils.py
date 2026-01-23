@@ -87,15 +87,37 @@ def _count_local_directory_files(relative_path: str, data_source) -> int:
         File count in the directory
     """
     try:
-        from data_sources.utils import get_absolute_path, is_file_type_supported, wildcard_to_regex
+        from data_sources.utils import is_file_type_supported, wildcard_to_regex
+        from data_sources.local_storage_access import format_local_storage_path, resolve_local_storage_path, extract_relative_path
         import re
         
-        config = data_source.get_decrypted_config()
-        base_path = config.get('server_path', '') or config.get('path', '')
+        # Get server_path from data_source.server_path or connection_config
+        base_path = ''
+        if data_source and hasattr(data_source, 'server_path') and data_source.server_path:
+            base_path = extract_relative_path(data_source.server_path)
         
-        # Get absolute path
-        abs_base_path = get_absolute_path(base_path)
-        abs_dir_path = abs_base_path / relative_path if relative_path else abs_base_path
+        if not base_path:
+            config = data_source.get_decrypted_config()
+            base_path = config.get('server_path', '') or config.get('path', '')
+            if base_path.startswith('local-storage://'):
+                base_path = extract_relative_path(base_path)
+        
+        # Format and resolve using unified interface
+        if base_path:
+            if relative_path:
+                full_path = f'{base_path}/{relative_path}'
+            else:
+                full_path = base_path
+            formatted_path = format_local_storage_path(full_path)
+            abs_dir_path = resolve_local_storage_path(formatted_path)
+        else:
+            # Fallback: use relative_path directly
+            if relative_path:
+                formatted_path = format_local_storage_path(relative_path)
+                abs_dir_path = resolve_local_storage_path(formatted_path)
+            else:
+                from data_sources.local_storage_access import get_data_root_dir
+                abs_dir_path = get_data_root_dir()
         
         if not abs_dir_path.exists() or not abs_dir_path.is_dir():
             return 0

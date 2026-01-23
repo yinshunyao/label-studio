@@ -1,8 +1,174 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
+import logging
 from rest_framework import serializers
-from .models import Dataset, DatasetTask
+from .models import Dataset, DatasetTask, DatasetFile
 from .utils import count_files_in_selected_items
+
+logger = logging.getLogger(__name__)
+
+
+def _copy_data_source_files_to_dataset_files(dataset, data_source, selected_data_items):
+    """Copy selected files from data_source_files to dataset_files
+    
+    Args:
+        dataset: Dataset instance
+        data_source: DataSource instance
+        selected_data_items: List of selected items with 'relative_path' and 'type'
+    """
+    from data_sources.models import DataSourceFile
+    
+    # Check if data source has file records
+    has_file_records = DataSourceFile.objects.filter(data_source=data_source).exists()
+    
+    files_to_create = []
+    
+    for item in selected_data_items:
+        if not isinstance(item, dict):
+            continue
+            
+        relative_path = item.get('relative_path', '')
+        item_type = item.get('type', 'file')
+        
+        if item_type == 'file' and relative_path:
+            # Single file
+            if has_file_records:
+                # Get file from DataSourceFile
+                # relative_path from selected_data_items could be:
+                # 1. Formatted path (local-storage://...)
+                # 2. Original path from preview (just filename or relative path)
+                
+                # Try to find by the provided relative_path (could be formatted or not)
+                file_record = DataSourceFile.objects.filter(
+                    data_source=data_source,
+                    relative_path=relative_path
+                ).first()
+                
+                # If not found and relative_path doesn't start with local-storage://,
+                # try to find by matching the filename or constructing the path
+                if not file_record and not relative_path.startswith('local-storage://'):
+                    # Try to find by filename (extract filename from path)
+                    from pathlib import Path
+                    filename = Path(relative_path).name
+                    # Search for files that end with this filename
+                    file_records = DataSourceFile.objects.filter(
+                        data_source=data_source,
+                        relative_path__endswith=filename
+                    )
+                    if file_records.count() == 1:
+                        file_record = file_records.first()
+                
+                if file_record:
+                    # Use the path from file_record (should already be formatted)
+                    formatted_path = file_record.relative_path
+                    # Ensure it's formatted (for backward compatibility)
+                    if not formatted_path.startswith('local-storage://'):
+                        # Try to format it based on storage type
+                        config = data_source.get_decrypted_config()
+                        storage_type = data_source.storage_type
+                        if storage_type == 'local':
+                            # For local storage, use the path as is with prefix
+                            formatted_path = f"local-storage://{formatted_path}"
+                        elif storage_type == 'client':
+                            # For client, format as data-sources/{id}/{path}
+                            formatted_path = f"local-storage://data-sources/{data_source.id}/{formatted_path}"
+                    
+                    files_to_create.append(
+                        DatasetFile(
+                            dataset=dataset,
+                            file_type=file_record.file_type,
+                            relative_path=formatted_path
+                        )
+                    )
+            else:
+                # No file records, extract file type from path
+                import os
+                _, ext = os.path.splitext(relative_path)
+                file_type = ext.lstrip('.') if ext else 'unknown'
+                
+                # Format: local-storage://data-sources/{data_source_id}/{relative_path}
+                formatted_path = f"local-storage://data-sources/{data_source.id}/{relative_path}"
+                files_to_create.append(
+                    DatasetFile(
+                        dataset=dataset,
+                        file_type=file_type,
+                        relative_path=formatted_path
+                    )
+                )
+        elif item_type == 'directory' and relative_path:
+            # Directory - get all files in the directory
+            if has_file_records:
+                # Normalize directory path
+                dir_path = relative_path.rstrip('/')
+                
+                # Try to find files in this directory
+                # The directory path could be formatted or not
+                if dir_path.startswith('local-storage://'):
+                    # Already formatted, use as is
+                    search_path = dir_path + '/' if dir_path else ''
+                    dir_files = DataSourceFile.objects.filter(
+                        data_source=data_source,
+                        relative_path__startswith=search_path
+                    )
+                else:
+                    # Not formatted, try both formatted and original
+                    # For local storage, directory path should be formatted as local-storage://{dir_path}
+                    # For client, directory path should be formatted as local-storage://data-sources/{id}/{dir_path}
+                    config = data_source.get_decrypted_config()
+                    storage_type = data_source.storage_type
+                    
+                    if storage_type == 'local':
+                        formatted_dir_path = f"local-storage://{dir_path}/"
+                    elif storage_type == 'client':
+                        formatted_dir_path = f"local-storage://data-sources/{data_source.id}/{dir_path}/"
+                    else:
+                        formatted_dir_path = f"{dir_path}/"
+                    
+                    # Try formatted path first
+                    dir_files = DataSourceFile.objects.filter(
+                        data_source=data_source,
+                        relative_path__startswith=formatted_dir_path
+                    )
+                    # Also try original path for backward compatibility
+                    original_dir_path = dir_path + '/' if dir_path else ''
+                    dir_files_original = DataSourceFile.objects.filter(
+                        data_source=data_source,
+                        relative_path__startswith=original_dir_path
+                    )
+                    # Combine and deduplicate
+                    dir_files = (dir_files | dir_files_original).distinct()
+                
+                for dir_file in dir_files:
+                    # Use the path from file_record (should already be formatted)
+                    formatted_path = dir_file.relative_path
+                    # Ensure it's formatted (for backward compatibility)
+                    if not formatted_path.startswith('local-storage://'):
+                        config = data_source.get_decrypted_config()
+                        storage_type = data_source.storage_type
+                        if storage_type == 'local':
+                            formatted_path = f"local-storage://{formatted_path}"
+                        elif storage_type == 'client':
+                            formatted_path = f"local-storage://data-sources/{data_source.id}/{formatted_path}"
+                    
+                    files_to_create.append(
+                        DatasetFile(
+                            dataset=dataset,
+                            file_type=dir_file.file_type,
+                            relative_path=formatted_path
+                        )
+                    )
+            else:
+                # No file records, can't process directory
+                logger.warning(
+                    f'Cannot copy directory {relative_path} to dataset {dataset.id}: '
+                    f'data source {data_source.id} has no file records. '
+                    f'Data source may need to be scanned first.'
+                )
+    
+    # Bulk create dataset files
+    if files_to_create:
+        DatasetFile.objects.bulk_create(files_to_create, ignore_conflicts=True)
+        logger.info(f'Copied {len(files_to_create)} files to dataset {dataset.id}')
 
 
 class DatasetTaskSerializer(serializers.ModelSerializer):
@@ -82,6 +248,7 @@ class DatasetSerializer(serializers.ModelSerializer):
             'video': '视频',
             'table': '表格',
             'point_cloud': '点云',
+            'structure': '结构化数据',
         }
         return category_map.get(category, category)
     
@@ -298,6 +465,10 @@ class DatasetSerializer(serializers.ModelSerializer):
         
         instance = super().create(validated_data)
         
+        # Copy selected files from data_source_files to dataset_files
+        if data_source and selected_data_items:
+            _copy_data_source_files_to_dataset_files(instance, data_source, selected_data_items)
+        
         # Create task relationships
         if tasks_data:
             for task_data in tasks_data:
@@ -349,6 +520,14 @@ class DatasetSerializer(serializers.ModelSerializer):
         tasks_data = self.initial_data.get('tasks', None)
         
         instance = super().update(instance, validated_data)
+        
+        # Update dataset files if selected_data_items changed
+        if selected_data_items is not None and data_source:
+            # Delete existing dataset files
+            instance.files.all().delete()
+            # Copy selected files from data_source_files to dataset_files
+            if selected_data_items:
+                _copy_data_source_files_to_dataset_files(instance, data_source, selected_data_items)
         
         # Update task relationships if provided
         if tasks_data is not None:
@@ -422,6 +601,7 @@ class DatasetListSerializer(serializers.ModelSerializer):
             'video': '视频',
             'table': '表格',
             'point_cloud': '点云',
+            'structure': '结构化数据',
         }
         return category_map.get(category, category)
     

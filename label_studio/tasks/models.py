@@ -396,9 +396,10 @@ class Task(TaskMixin, FsmHistoryStateModel):
         if self.data and isinstance(self.data, dict):
             data_file_value = self.data.get('data_file')
             if data_file_value and isinstance(data_file_value, str):
-                # 处理 local-storage:// 格式
+                # 处理 local-storage:// 格式（使用统一接口）
                 if data_file_value.startswith('local-storage://'):
-                    relative_path = data_file_value.replace('local-storage://', '')
+                    from data_sources.local_storage_access import extract_relative_path
+                    relative_path = extract_relative_path(data_file_value)
                     # 提取文件名称（路径的最后一部分）
                     filename = os.path.basename(relative_path)
                     if filename:
@@ -524,9 +525,11 @@ class Task(TaskMixin, FsmHistoryStateModel):
                 value = task_data[field]
                 
                 # 处理服务器文件存储的特殊格式：local-storage://relative_path
+                # 使用统一接口识别和处理本地存储路径
                 if isinstance(value, str) and value.startswith('local-storage://'):
-                    # 提取相对路径
-                    relative_path = value.replace('local-storage://', '')
+                    # 提取相对路径（使用统一接口）
+                    from data_sources.local_storage_access import extract_relative_path
+                    relative_path = extract_relative_path(value)
                     # 转换为API URL，使用preview接口格式
                     from django.urls import reverse
                     from urllib.parse import quote

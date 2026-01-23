@@ -193,8 +193,8 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
   // 处理行点击选择 - 切换到预览模式
   const handleRowClick = (row) => {
     const dataSource = row.original;
-    if (dataSource && dataSource.storage_type === "local") {
-      // 如果是本地存储，进入预览选择模式
+    if (dataSource && (dataSource.storage_type === "local" || dataSource.storage_type === "client")) {
+      // 如果是本地存储或客户端上传，进入预览选择模式
       setPreviewDataSource(dataSource);
       setShowPreview(true);
     } else {

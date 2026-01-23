@@ -224,18 +224,16 @@ export class APIProxy {
 
             if (extendedBody instanceof FormData) {
               requestParams.body = extendedBody;
+              // fetch will set correct header with boundaries for FormData
+              requestHeaders.delete("Content-Type");
             } else if (contentType === "multipart/form-data") {
               requestParams.body = this.createRequestBody(extendedBody);
+              // fetch will set correct header with boundaries
+              requestHeaders.delete("Content-Type");
             } else if (contentType === "application/json") {
               requestParams.body = this.bodyToJSON(extendedBody);
             } else {
               requestParams.body = extendedBody;
-            }
-
-            // @todo better check for files maybe?
-            if (contentType === "multipart/form-data") {
-              // fetch will set correct header with boundaries
-              requestHeaders.delete("Content-Type");
             }
           }
 

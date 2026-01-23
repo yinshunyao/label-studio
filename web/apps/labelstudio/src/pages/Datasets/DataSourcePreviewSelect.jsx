@@ -11,81 +11,68 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
   const api = React.useContext(ApiContext);
   const abortController = useAbortController();
   const [currentPath, setCurrentPath] = useState("");
-  const [directories, setDirectories] = useState([]);
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedItems, setSelectedItems] = useState(new Set()); // 存储选中项的relative_path
-  const [pathHistory, setPathHistory] = useState([]); // 路径历史，用于返回
 
-  // 浏览目录
-  const browseDirectory = useCallback(
-    async (path = "") => {
-      if (!dataSource || dataSource.storage_type !== "local") {
-        return;
+  // 从 data_source_files 表加载文件列表（用于数据集创建预览）
+  const loadFilesFromTable = useCallback(async () => {
+    if (!dataSource) {
+      return;
+    }
+
+    setLoading(true);
+    try {
+      // 使用新的 list_files API，从 data_source_files 表读取文件
+      const result = await api.callApi("dataSourceListFiles", {
+        params: { id: dataSource.id, limit: 1000 },
+        signal: abortController.controller.current.signal,
+        errorFilter: (e) => e.error && e.error.includes("aborted"),
+      });
+
+      if (result.success) {
+        const fileList = result.files || [];
+        
+        // 转换为文件列表格式，仅显示文件名
+        const formattedFiles = fileList.map((file) => ({
+          name: file.name, // 仅显示文件名
+          file_type: file.file_type,
+          relative_path: file.relative_path, // 保留完整路径用于选择
+          type: 'file',
+        }));
+
+        setCurrentPath("数据源文件");
+        setFiles(formattedFiles);
+      } else {
+        alert(result.message || result.error || "加载文件列表失败");
+        setFiles([]);
       }
-
-      setLoading(true);
-      abortController.renew();
-
-      try {
-        const result = await api.callApi("localStorageBrowse", {
-          params: path ? { path } : {},
-          signal: abortController.controller.current.signal,
-          errorFilter: (e) => e.error && e.error.includes("aborted"),
-        });
-
-        if (result.success) {
-          setCurrentPath(result.path || "");
-          setDirectories(result.directories || []);
-          setFiles(result.files || []);
-        } else {
-          alert(result.error || "浏览目录失败");
-        }
-      } catch (error) {
-        console.error("Failed to browse directory:", error);
-        alert("浏览目录失败，请稍后重试");
-      } finally {
-        setLoading(false);
+    } catch (error) {
+      console.error("Failed to load files from table:", error);
+      if (!error.message || !error.message.includes("aborted")) {
+        alert("加载文件列表失败，请稍后重试");
       }
-    },
-    [api, abortController, dataSource],
-  );
+      setFiles([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, abortController, dataSource]);
 
-  // 初始化时加载根目录
+
+  // 初始化时加载文件列表
   useEffect(() => {
     if (dataSource) {
-      const config = dataSource.connection_config || {};
-      const initialPath = config.server_path || "";
-      browseDirectory(initialPath);
-      if (initialPath) {
-        setPathHistory([initialPath]);
-      }
+      // 数据集创建时，统一从 data_source_files 表加载文件列表
+      // 根据"数据集管理"设计，预览需要根据 data_source_files 表的数据源文件进行展示，仅展示文件名称
+      loadFilesFromTable();
     }
-  }, [dataSource, browseDirectory]);
+  }, [dataSource, loadFilesFromTable]);
 
-  // 进入子目录
-  const handleEnterDirectory = (dirName) => {
-    const newPath = currentPath ? `${currentPath}/${dirName}` : dirName;
-    setPathHistory([...pathHistory, currentPath]);
-    browseDirectory(newPath);
-  };
-
-  // 返回上级目录
-  const handleGoBack = () => {
-    if (pathHistory.length > 0) {
-      const previousPath = pathHistory[pathHistory.length - 1];
-      setPathHistory(pathHistory.slice(0, -1));
-      browseDirectory(previousPath);
-    } else {
-      browseDirectory("");
-    }
-  };
 
   // 切换选中状态
   const handleToggleSelect = (item) => {
     const newSelected = new Set(selectedItems);
-    const itemKey =
-      item.relative_path || (item.type === "directory" ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
+    const itemKey = item.relative_path || item.name;
 
     if (newSelected.has(itemKey)) {
       newSelected.delete(itemKey);
@@ -95,30 +82,24 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
     setSelectedItems(newSelected);
   };
 
-  // 全选当前目录
+  // 全选当前文件
   const handleSelectAll = () => {
     const newSelected = new Set(selectedItems);
-    const allItems = [...directories, ...files];
-
-    allItems.forEach((item) => {
-      const itemKey =
-        item.relative_path ||
-        (item.type === "directory" ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
+    
+    files.forEach((item) => {
+      const itemKey = item.relative_path || item.name;
       newSelected.add(itemKey);
     });
 
     setSelectedItems(newSelected);
   };
 
-  // 取消全选当前目录
+  // 取消全选当前文件
   const handleDeselectAll = () => {
     const newSelected = new Set(selectedItems);
-    const allItems = [...directories, ...files];
-
-    allItems.forEach((item) => {
-      const itemKey =
-        item.relative_path ||
-        (item.type === "directory" ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
+    
+    files.forEach((item) => {
+      const itemKey = item.relative_path || item.name;
       newSelected.delete(itemKey);
     });
 
@@ -129,7 +110,7 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
   const handleConfirm = () => {
     const selectedData = Array.from(selectedItems).map((path) => ({
       relative_path: path,
-      type: files.some((f) => (f.relative_path || `${currentPath}/${f.name}`) === path) ? "file" : "directory",
+      type: "file", // 数据集预览只选择文件
     }));
 
     onConfirm(selectedData);
@@ -137,8 +118,7 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
 
   // 检查是否选中
   const isSelected = (item) => {
-    const itemKey =
-      item.relative_path || (item.type === "directory" ? `${currentPath}/${item.name}` : `${currentPath}/${item.name}`);
+    const itemKey = item.relative_path || item.name;
     return selectedItems.has(itemKey);
   };
 
@@ -167,7 +147,7 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
 
       <div className={rootClass.elem("toolbar")}>
         <div className={rootClass.elem("path-info")}>
-          <Typography variant="body2">当前路径: {currentPath || "(根目录)"}</Typography>
+          <Typography variant="body2">{currentPath || "数据源文件列表"}</Typography>
         </div>
         <div className={rootClass.elem("toolbar-actions")}>
           <Button variant="ghost" size="small" onClick={handleSelectAll}>
@@ -176,11 +156,6 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
           <Button variant="ghost" size="small" onClick={handleDeselectAll}>
             取消全选
           </Button>
-          {pathHistory.length > 0 && (
-            <Button variant="ghost" size="small" onClick={handleGoBack}>
-              返回上级
-            </Button>
-          )}
         </div>
       </div>
 
@@ -189,35 +164,9 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
           <div className={rootClass.elem("loading")}>加载中...</div>
         ) : (
           <div className={rootClass.elem("file-list")}>
-            {/* 目录列表 */}
-            {directories.map((dir) => {
-              const itemKey = dir.relative_path || `${currentPath}/${dir.name}`;
-              const selected = isSelected(dir);
-              return (
-                <div
-                  key={itemKey}
-                  className={rootClass.elem("file-item").mod({ selected, directory: true }).toClassName()}
-                  onClick={() => handleToggleSelect(dir)}
-                  onDoubleClick={() => handleEnterDirectory(dir.name)}
-                >
-                  <div className={rootClass.elem("file-checkbox")}>
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() => handleToggleSelect(dir)}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  </div>
-                  <div className={rootClass.elem("file-icon")}>📁</div>
-                  <div className={rootClass.elem("file-name")}>{dir.name}</div>
-                  <div className={rootClass.elem("file-type")}>目录</div>
-                </div>
-              );
-            })}
-
-            {/* 文件列表 */}
+            {/* 文件列表（仅显示文件，不显示目录） */}
             {files.map((file) => {
-              const itemKey = file.relative_path || `${currentPath}/${file.name}`;
+              const itemKey = file.relative_path || file.name;
               const selected = isSelected(file);
               return (
                 <div
@@ -235,13 +184,15 @@ export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
                   </div>
                   <div className={rootClass.elem("file-icon")}>📄</div>
                   <div className={rootClass.elem("file-name")}>{file.name}</div>
-                  <div className={rootClass.elem("file-size")}>{formatFileSize(file.size)}</div>
+                  <div className={rootClass.elem("file-type")}>{file.file_type || "文件"}</div>
                 </div>
               );
             })}
 
-            {directories.length === 0 && files.length === 0 && (
-              <div className={rootClass.elem("empty")}>当前目录为空</div>
+            {files.length === 0 && (
+              <div className={rootClass.elem("empty")}>
+                暂无文件。请确保数据源已启用并完成文件扫描。
+              </div>
             )}
           </div>
         )}

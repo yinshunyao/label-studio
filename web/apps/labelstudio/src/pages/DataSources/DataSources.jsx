@@ -148,20 +148,22 @@ export const DataSourcesPage = () => {
   // 处理保存数据源
   const handleSaveDataSource = async (dataSourceData) => {
     try {
+      let result;
       if (editingDataSource) {
         // 更新数据源
-        await api.callApi("dataSourceUpdate", {
+        result = await api.callApi("dataSourceUpdate", {
           params: { id: editingDataSource.id },
           body: dataSourceData,
         });
       } else {
         // 创建数据源
-        await api.callApi("dataSourceCreate", {
+        result = await api.callApi("dataSourceCreate", {
           body: dataSourceData,
         });
       }
       handleCloseConfigModal();
       fetchDataSources();
+      return result; // 返回保存结果，包含数据源ID
     } catch (error) {
       console.error("Failed to save data source:", error);
       throw error;
