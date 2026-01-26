@@ -267,69 +267,20 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
   }, [currentStep, formData.storage_type]);
 
-  // 当切换到步骤4时，自动加载文件预览
+  // 当切换到步骤4时，每次发起请求获取数据源文件列表（local 调 localStorageBrowse，client 调 dataSourcePreviewFiles）
   useEffect(() => {
     if (currentStep === 4) {
       // 确保 formData 已经加载完成（编辑模式下）
       if (isEditMode && dataSource && !formData.name) {
         return;
       }
-      
-      // 如果是客户端上传类型，直接显示已上传的文件
-      if (formData.storage_type === "client") {
-        const config = formData.connection_config || {};
-        // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
-        const fileFilter = (isEditMode && dataSource?.file_filter) 
-          ? dataSource.file_filter 
-          : (config.file_filter || "");
-        
-        // Apply file filter if configured
-        let filteredFiles = uploadedFiles;
-        if (fileFilter) {
-          // Convert wildcard pattern to regex
-          let regexPattern = fileFilter;
-          if (fileFilter.includes("*") || fileFilter.includes("?")) {
-            // Convert wildcard to regex
-            regexPattern = fileFilter
-              .replace(/\./g, "\\.")
-              .replace(/\*/g, ".*")
-              .replace(/\?/g, ".");
-            regexPattern = `^${regexPattern}$`;
-          }
-          
-          const regex = new RegExp(regexPattern, "i");
-          filteredFiles = uploadedFiles.filter((file) => {
-            const fileName = file.name || file.path || "";
-            return regex.test(fileName);
-          });
-        }
-        
-        const clientFiles = filteredFiles.map((file) => ({
-          name: file.name,
-          size: file.size,
-          type: file.type || getFileTypeFromName(file.name),
-          file_type: file.type || getFileTypeFromName(file.name),
-          last_modified: file.lastModified || file.last_modified || Math.floor(Date.now() / 1000),
-          isDirectory: false,
-          isUploaded: true,
-          relative_path: file.path || file.name, // 使用服务器返回的路径
-        }));
-        setAllPreviewFiles(clientFiles);
-        const initialFiles = clientFiles.slice(0, previewPageSize);
-        setDisplayedFiles(initialFiles);
-        setPreviewFiles(initialFiles);
-        setHasMore(clientFiles.length > previewPageSize);
-        setLoadingPreview(false);
-        return;
-      }
-      
-      // 延迟一下确保 formData 已经更新
+      // 延迟一下确保 formData 已经更新，然后调用 loadPreview（local / client 等均在 loadPreview 内发请求）
       const timer = setTimeout(() => {
         loadPreview();
       }, 100);
       return () => clearTimeout(timer);
     }
-  }, [currentStep, formData.storage_type, formData.connection_config, uploadedFiles]);
+  }, [currentStep, formData.storage_type, formData.connection_config]);
 
   // 验证当前步骤
   const validateStep = (step) => {
@@ -394,11 +345,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       return;
     }
 
-    if (currentStep === 3) {
-      // 步骤3完成后，加载文件预览
-      loadPreview();
-    }
-
+    // 步骤 4 的预览由 useEffect 在进入步骤 4 时统一调用 loadPreview 发起请求，避免与 useEffect 重复请求
     if (currentStep < 4) {
       setCurrentStep(currentStep + 1);
     }
@@ -417,53 +364,50 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     try {
       const config = formData.connection_config || {};
 
-      // 如果是客户端上传类型，直接使用已上传的文件列表
+      // 如果是客户端上传类型，每次从服务端请求获取数据源文件列表（与 local 一样每次发起请求）
       if (formData.storage_type === "client") {
-        // 优先使用 uploadedFiles 状态，如果没有则从 connection_config 获取
-        const filesToShow = uploadedFiles.length > 0 ? uploadedFiles : (config.uploaded_files || []);
-        
-        // Apply file filter if configured
-        // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
-        const fileFilter = (isEditMode && dataSource?.file_filter) 
-          ? dataSource.file_filter 
-          : (config.file_filter || "");
-        let filteredFiles = filesToShow;
-        
-        if (fileFilter) {
-          // Convert wildcard pattern to regex
-          let regexPattern = fileFilter;
-          if (fileFilter.includes("*") || fileFilter.includes("?")) {
-            // Convert wildcard to regex
-            regexPattern = fileFilter
-              .replace(/\./g, "\\.")
-              .replace(/\*/g, ".*")
-              .replace(/\?/g, ".");
-            regexPattern = `^${regexPattern}$`;
-          }
-          
-          const regex = new RegExp(regexPattern, "i");
-          filteredFiles = filesToShow.filter((file) => {
-            const fileName = file.name || file.path || "";
-            return regex.test(fileName);
-          });
+        const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+        if (!dataSourceId) {
+          setAllPreviewFiles([]);
+          setDisplayedFiles([]);
+          setPreviewFiles([]);
+          setHasMore(false);
+          setLoadingPreview(false);
+          return;
         }
-        
-        const clientFiles = filteredFiles.map((file) => ({
-          name: file.name,
-          size: file.size,
-          type: file.type || getFileTypeFromName(file.name),
-          file_type: file.type || getFileTypeFromName(file.name),
-          last_modified: file.lastModified || file.last_modified || Math.floor(Date.now() / 1000),
-          isDirectory: false,
-          isUploaded: true,
-          relative_path: file.path || file.name,
-        }));
-        
-        setAllPreviewFiles(clientFiles);
-        const initialFiles = clientFiles.slice(0, previewPageSize);
-        setDisplayedFiles(initialFiles);
-        setPreviewFiles(initialFiles);
-        setHasMore(clientFiles.length > previewPageSize);
+        try {
+          const result = await api.callApi("dataSourcePreviewFiles", {
+            params: { id: dataSourceId, limit: 500 },
+          });
+          if (result.success && Array.isArray(result.files)) {
+            const formattedFiles = (result.files || []).map((f) => ({
+              name: f.name,
+              size: f.size ?? 0,
+              type: f.file_type || f.type || getFileTypeFromName(f.name),
+              file_type: f.file_type || f.type || getFileTypeFromName(f.name),
+              last_modified: f.last_modified || 0,
+              isDirectory: f.isDirectory || f.type === "directory" || false,
+              isUploaded: true,
+              relative_path: f.relative_path || f.name,
+            }));
+            setAllPreviewFiles(formattedFiles);
+            const initialFiles = formattedFiles.slice(0, previewPageSize);
+            setDisplayedFiles(initialFiles);
+            setPreviewFiles(initialFiles);
+            setHasMore(formattedFiles.length > previewPageSize);
+          } else {
+            setAllPreviewFiles([]);
+            setDisplayedFiles([]);
+            setPreviewFiles([]);
+            setHasMore(false);
+          }
+        } catch (error) {
+          console.error("Failed to load preview files (client):", error);
+          setAllPreviewFiles([]);
+          setDisplayedFiles([]);
+          setPreviewFiles([]);
+          setHasMore(false);
+        }
         setLoadingPreview(false);
         return;
       }
@@ -804,19 +748,18 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       // 在新窗口打开预览页面
       window.open(previewPageUrl, "_blank");
     } else if (formData.storage_type === "client") {
-      // 客户端上传文件预览
-      const filePath = file.relative_path || file.path || file.name;
-      
-      if (!filePath) {
+      // 客户端上传：须采用标准本地文件格式 local-storage://data-sources/{id}/xxx
+      // 优先 relative_path（接口返回的完整相对路径，如 data-sources/12/uuid-文件名.jpg）
+      const rawPath = file.relative_path || file.path || file.name;
+      if (!rawPath) {
         alert("无法获取文件路径");
         return;
       }
-      
-      // 使用新的文件预览API
+      // 若尚未含 local-storage:// 前缀，则补齐为标准格式，供预览接口正确解析
+      const pathForApi = rawPath.startsWith("local-storage://") ? rawPath : `local-storage://${rawPath}`;
       const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
-      const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(filePath)}&storage_type=client${dataSourceId ? `&data_source_id=${dataSourceId}` : ""}`;
-      
-      // 在新窗口打开预览页面
+      const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(pathForApi)}&storage_type=client${dataSourceId ? `&data_source_id=${dataSourceId}` : ""}`;
+
       window.open(previewUrl, "_blank");
     } else {
       alert("文件预览功能仅支持本地存储和客户端上传");
@@ -837,16 +780,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             server_path: formData.connection_config?.server_path || `data-sources/${tempDataSourceId}`,
           },
         };
-        
-        // 更新临时数据源
         await api.callApi("dataSourceUpdate", {
           params: { id: tempDataSourceId },
           body: saveData,
         });
+        // 已存在记录，传 id 让父级走更新逻辑，避免 dataSourceCreate 报「数据源编号已存在」
+        await onSave({ ...formData, id: tempDataSourceId });
+      } else {
+        await onSave(formData);
       }
-      
-      // 保存草稿不需要完整验证，只保存当前已填写的数据
-      await onSave(formData);
     } catch (error) {
       console.error("Failed to save draft:", error);
       alert("保存草稿失败，请稍后重试");
@@ -1522,24 +1464,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                         <td>{file.isDirectory ? "-" : formatFileSize(file.size)}</td>
                         <td>{formatDate(file.last_modified)}</td>
                         <td>
-                          {!file.isDirectory && formData.storage_type === "local" && (
+                          {!file.isDirectory && (formData.storage_type === "local" || formData.storage_type === "client") && (
                             <Button variant="ghost" size="small" onClick={() => handlePreviewFile(file)}>
                               预览
-                            </Button>
-                          )}
-                          {!file.isDirectory && formData.storage_type === "client" && file.isUploaded && (
-                            <Button 
-                              variant="ghost" 
-                              size="small" 
-                              onClick={() => {
-                                // 找到文件在uploadedFiles中的索引
-                                const fileIndex = uploadedFiles.findIndex(f => f.name === file.name);
-                                if (fileIndex >= 0) {
-                                  handleRemoveFile(fileIndex);
-                                }
-                              }}
-                            >
-                              删除
                             </Button>
                           )}
                         </td>

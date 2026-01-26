@@ -529,12 +529,20 @@ class Task(TaskMixin, FsmHistoryStateModel):
                 if isinstance(value, str) and value.startswith('local-storage://'):
                     # 提取相对路径（使用统一接口）
                     from data_sources.local_storage_access import extract_relative_path
-                    relative_path = extract_relative_path(value)
-                    # 转换为API URL，使用preview接口格式
-                    from django.urls import reverse
-                    from urllib.parse import quote
-                    api_path = reverse('data_sources:local-storage-preview') + f'?path={quote(relative_path)}'
-                    task_data[field] = urljoin(settings.HOSTNAME, api_path)
+                    try:
+                        relative_path = extract_relative_path(value)
+                        # 验证相对路径不为空
+                        if not relative_path:
+                            logger.warning(f'Empty relative path extracted from: {value}')
+                            continue
+                        # 转换为API URL，使用preview接口格式
+                        from django.urls import reverse
+                        from urllib.parse import quote
+                        api_path = reverse('data_sources:local-storage-preview') + f'?path={quote(relative_path)}'
+                        task_data[field] = urljoin(settings.HOSTNAME, api_path)
+                    except (ValueError, Exception) as e:
+                        logger.warning(f'Failed to extract relative path from {value}: {e}')
+                        # 如果提取失败，保持原值不变
                     continue
                 
                 # 检查是否是相对路径（不是URL，且不包含协议）

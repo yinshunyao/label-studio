@@ -1,6 +1,5 @@
 import { htmlEscape } from "./html";
 
-const URL_CORS_DOCS = "https://labelstud.io/guide/storage.html#Troubleshoot-CORS-and-access-problems";
 const URL_TAGS_DOCS = "https://labelstud.io/tags";
 
 export default {
@@ -47,7 +46,6 @@ export default {
   },
 
   // Object loading errors
-  URL_CORS_DOCS,
   URL_TAGS_DOCS,
 
   ERR_LOADING_AUDIO({ attr, url, error }) {
@@ -80,7 +78,6 @@ export default {
       <p>
         从 <code>${attr}</code> 值加载 URL 时出现问题。
         最可能的原因是静态服务器的 CORS 设置过于宽松。
-        <a href="${URL_CORS_DOCS}" target="_blank">在此处了解更多信息。</a>
       </p>
       <p>
         还请检查：
@@ -104,10 +101,7 @@ export default {
         <ul>
           <li>URL 是否有效</li>
           <li>URL 方案是否与服务方案匹配，例如 https 与 https</li>
-          <li>
-            静态服务器的 CORS 设置是否过于宽松，
-            <a href=${URL_CORS_DOCS} target="_blank">在此处了解更多信息</a>
-          </li>
+          <li>静态服务器的 CORS 设置是否过于宽松</li>
         </ul>
       </p>
       <p>

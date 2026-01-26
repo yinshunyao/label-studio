@@ -31,7 +31,8 @@ export class FileLoader {
       xhr.responseType = "blob";
 
       xhr.addEventListener("load", async () => {
-        if (xhr.readyState === 4 && xhr.status === 200) {
+        if (xhr.readyState !== 4) return;
+        if (xhr.status === 200) {
           const localURL = this.createDataURL(xhr.response);
 
           this.fileCache.set(url, localURL);
@@ -48,7 +49,13 @@ export class FileLoader {
           }
 
           resolve(localURL);
+          return;
         }
+        if (xhr.status === 304 && this.fileCache.has(url)) {
+          resolve(this.fileCache.get(url)!);
+          return;
+        }
+        reject(new Error(`HTTP ${xhr.status}`));
       });
 
       xhr.addEventListener("progress", (e) => {

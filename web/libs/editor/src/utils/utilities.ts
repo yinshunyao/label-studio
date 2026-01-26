@@ -1,4 +1,5 @@
 import { formatDistanceToNow } from "date-fns";
+import { zhCN } from "date-fns/locale";
 import { destroy, detach } from "mobx-state-tree";
 import camelCase from "lodash/camelCase";
 import snakeCase from "lodash/snakeCase";
@@ -77,6 +78,12 @@ export function isValidObjectURL(str: string, relative = false) {
  */
 export function resolveLocalStorageURL(url: string): string {
   if (!url || typeof url !== "string") return url;
+
+  // 配置界面等场景：占位符「待输入」或空字符串不请求 local-storage preview API，
+  // 直接使用范例文件，避免访问 /api/data-sources/local-storage/preview?path=待输入
+  if (url === "待输入" || url.trim() === "") {
+    return "/static/samples/sample.jpg";
+  }
 
   // If it's already a full URL (http://, https://, or //), return as is
   if (/^https?:\/\//.test(url) || url.startsWith("//")) {
@@ -292,10 +299,15 @@ export const triggerResizeEvent = () => {
 };
 
 export const humanDateDiff = (date: string | number): string => {
-  const fnsDate = formatDistanceToNow(new Date(date), { addSuffix: true });
+  const fromTS = new Date(date).valueOf();
+  const passedTime = Date.now() - fromTS;
 
-  if (fnsDate === "less than a minute ago") return "just now";
-  return fnsDate;
+  // ① 秒级：展示具体秒数；② 分钟级及以上：zhCN 汉化
+  if (passedTime < 60 * 1000) {
+    const seconds = Math.max(0, Math.floor(passedTime / 1000));
+    return seconds === 0 ? "刚刚" : `${seconds}秒前`;
+  }
+  return formatDistanceToNow(fromTS, { addSuffix: true, locale: zhCN });
 };
 
 export const destroyMSTObject = (object: any) => {

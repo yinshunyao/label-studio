@@ -23,11 +23,15 @@ def get_file_url_from_data_source(data_source, relative_path: str) -> str:
     
     Args:
         data_source: DataSource模型实例
-        relative_path: 文件的相对路径
+        relative_path: 文件的相对路径（可能已经包含 local-storage:// 前缀）
         
     Returns:
         文件的访问URL
     """
+    # 如果路径已经包含 local-storage:// 前缀，直接返回（避免重复添加）
+    if isinstance(relative_path, str) and relative_path.startswith('local-storage://'):
+        return relative_path
+    
     storage_type = data_source.storage_type
     config = data_source.get_decrypted_config()
     

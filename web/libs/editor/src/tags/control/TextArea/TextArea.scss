@@ -1,3 +1,9 @@
+/* 主输入框：标注/质检界面问答区字体适度缩小，展示更美观 */
+.lsf-text-area .ant-input,
+.text-area .ant-input {
+  font-size: 14px;
+}
+
 .textarea-tag {
   margin-bottom: 12px;
 
@@ -33,7 +39,7 @@
   &__input {
     color: var(--color-neutral-content);
     background: transparent;
-    font-size: 16px;
+    font-size: 14px;
     line-height: 22px;
     height: 22px;
     padding: 0 24px 0 0;

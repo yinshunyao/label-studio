@@ -411,16 +411,15 @@ export const AppStore = types
 
       nextAction();
     },
-
     confirmLabelingConfigured() {
       if (!self.labelingIsConfigured) {
         Modal.confirm({
-          title: "You're almost there!",
-          body: "Before you can annotate the data, set up labeling configuration",
+          title: "您快要完成了！",
+          body: "在开始标注数据之前，请先设置好标注配置。",
           onOk() {
             self.SDK.invoke("settingsClicked");
           },
-          okText: "Go to setup",
+          okText: "去设置",
         });
         return false;
       }

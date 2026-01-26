@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useState } from "react";
 import { Divider } from "../../../components/Divider/Divider";
 import { EmptyState, SimpleCard } from "@humansignal/ui";
-import { IconPredictions, Typography, IconExternal } from "@humansignal/ui";
+import { IconPredictions, Typography } from "@humansignal/ui";
 import { useUpdatePageTitle, createTitleFromSegments } from "@humansignal/core";
 import { useAPI } from "../../../providers/ApiProvider";
 import { ProjectContext } from "../../../providers/ProjectProvider";
@@ -68,23 +68,7 @@ export const PredictionsSettings = () => {
               icon={<IconPredictions />}
               title="尚未上传预测结果"
               description="上传预测结果以自动预标注您的数据并加速标注过程。从多个模型版本导入预测结果以比较它们的性能，或从模型页面连接实时模型以按需生成预测。"
-              footer={
-                !window.APP_SETTINGS?.whitelabel_is_active && (
-                  <Typography variant="label" size="small" className="text-primary-link">
-                    <a
-                      href="https://labelstud.io/guide/predictions"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-testid="predictions-help-link"
-                      aria-label="Learn more about predictions (opens in new window)"
-                      className="inline-flex items-center gap-1 hover:underline"
-                    >
-                      了解更多
-                      <IconExternal width={16} height={16} />
-                    </a>
-                  </Typography>
-                )
-              }
+              footer={null}
             />
           </SimpleCard>
         )}

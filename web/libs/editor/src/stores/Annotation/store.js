@@ -11,10 +11,12 @@ import { ViewModel } from "../../tags/visual";
 import Utils from "../../utils";
 import { FF_DEV_3034, FF_DEV_3391, FF_SIMPLE_INIT, isFF } from "../../utils/feature-flags";
 import { emailFromCreatedBy } from "../../utils/utilities";
-import { Annotation } from "./Annotation";
 
+// Use types.late to defer loading Annotation and avoid "Cannot access 'Annotation' before initialization"
+// when circular dependency occurs (e.g. App -> tags/object -> Video -> VideoRegions -> Annotation
+// versus configureStore -> AppStore -> store -> Annotation)
 const SelectedItem = types.union(
-  Annotation,
+  types.late(() => require("./Annotation").Annotation),
   types.late(() => {
     const { HistoryItem } = require("./HistoryItem");
     return HistoryItem;
@@ -34,8 +36,8 @@ const AnnotationStoreModel = types
     names: types.map(types.reference(Types.allModelsTypes())),
     toNames: types.map(types.array(types.reference(Types.allModelsTypes()))),
 
-    annotations: types.array(Annotation),
-    predictions: types.array(Annotation),
+    annotations: types.array(types.late(() => require("./Annotation").Annotation)),
+    predictions: types.array(types.late(() => require("./Annotation").Annotation)),
     history: types.array(
       types.late(() => {
         const { HistoryItem } = require("./HistoryItem");

@@ -37,12 +37,12 @@ const generateSampleTaskFromConfig = (config) => {
 
     // 查找所有带有 value 或 valueList 属性的元素
     const valueNodes = Array.from(xml.querySelectorAll("[value], [valueList]"));
-    
+
     // 示例数据映射
     const SAMPLE_DATA = {
-      image: "https://app.heartex.ai/static/samples/sample.jpg",
+      image: "/static/samples/sample.jpg",
       audio: "https://upload.wikimedia.org/wikipedia/commons/9/9d/Bach_-_Cello_Suite_no._1_in_G_major,_BWV_1007_-_I._Pr%C3%A9lude.ogg",
-      video: "https://app.heartex.ai/static/samples/sample.mp4",
+      video: "/static/samples/sample.mp4",
       text: "这是一段示例文本，用于演示标注界面。",
       hypertext: "<p>这是一段示例 HTML 文本</p>",
     };
@@ -70,10 +70,10 @@ const generateSampleTaskFromConfig = (config) => {
           const timeColumn = node.getAttribute("timeColumn") || "time";
           // 查找当前 TimeSeries 节点下的 Channel 子节点
           const channels = Array.from(node.getElementsByTagName("Channel"));
-          const channelColumns = channels.length > 0 
+          const channelColumns = channels.length > 0
             ? channels.map(ch => ch.getAttribute("column") || "value")
             : ["value"]; // 如果没有 Channel，默认使用 "value"
-          
+
           // 生成示例 CSV 数据
           const csvHeader = [timeColumn, ...channelColumns].join(",");
           const csvRows = [];
@@ -86,10 +86,10 @@ const generateSampleTaskFromConfig = (config) => {
           data[key] = `data:text/csv;base64,${btoa(csvContent)}`;
         } else if (tagName === "table") {
           // Table 需要 CSV URL
-          data[key] = "https://app.heartex.ai/static/samples/table.csv";
+          data[key] = "/static/samples/table.csv";
         } else if (tagName === "text" || tagName === "hypertext" || tagName === "html") {
           // 文本类型的 URL，提供一个示例文本 URL
-          data[key] = "https://app.heartex.ai/static/samples/sample.txt";
+          data[key] = "/static/samples/sample.txt";
         } else {
           // 未知类型且 valueType="url"，生成一个 data URI 避免 404 错误
           // 创建一个简单的文本 data URI
@@ -116,10 +116,10 @@ const generateSampleTaskFromConfig = (config) => {
           const timeColumn = timeColumnAttr ? timeColumnAttr.toLowerCase() : "time";
           // 查找当前 TimeSeries 节点下的 Channel 子节点
           const channels = Array.from(node.getElementsByTagName("Channel"));
-          const channelColumns = channels.length > 0 
+          const channelColumns = channels.length > 0
             ? channels.map(ch => ch.getAttribute("column") || "value")
             : ["value"]; // 如果没有 Channel，默认使用 "value"
-          
+
           // 生成示例 JSON 数据，确保所有数组长度一致（至少 20 个数据点）
           const dataLength = 20; // 增加数据点数量，确保有足够的数据
           // 生成递增的时间值，从 0 开始，步长为 0.1
@@ -134,7 +134,7 @@ const generateSampleTaskFromConfig = (config) => {
               return 20 + Math.sin(i * 0.3) * 15 + Math.cos(i * 0.2) * 10;
             });
           });
-          
+
           data[key] = jsonData;
         } else if (tagName === "table" && valueType === "json") {
           // Table JSON 格式

@@ -495,6 +495,12 @@ class TaskConfigSerializer(serializers.Serializer):
         allow_empty=True,
         help_text='标签列表，格式：[{"value": "标签名", "background": "#颜色代码", ...}]'
     )
+    label_config = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text='标注配置 XML；若未传则从 template_id + labels 生成'
+    )
     
     # 步骤5: 质检配置
     quality_check_items = serializers.ListField(

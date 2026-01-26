@@ -48,8 +48,8 @@ const HtxHeader = observer(({ item }) => {
     1: { variant: "display", size: "small" },
     2: { variant: "headline", size: "large" },
     3: { variant: "headline", size: "small" },
-    4: { variant: "title", size: "large" },
-    5: { variant: "title", size: "medium" },
+    4: { variant: "title", size: "medium" },
+    5: { variant: "title", size: "small" },
   };
 
   return (

@@ -4,7 +4,7 @@ import { Button, Typography, Spinner, EmptyState, SimpleCard } from "@humansigna
 import { useUpdatePageTitle, createTitleFromSegments } from "@humansignal/core";
 import { Form, Label, Toggle } from "../../../components/Form";
 import { modal } from "../../../components/Modal/Modal";
-import { IconModels, IconExternal } from "@humansignal/icons";
+import { IconModels } from "@humansignal/icons";
 import { useAPI } from "../../../providers/ApiProvider";
 import { ProjectContext } from "../../../providers/ProjectProvider";
 import { MachineLearningList } from "./MachineLearningList";
@@ -115,23 +115,7 @@ export const MachineLearningSettings = () => {
                   连接模型
                 </Button>
               }
-              footer={
-                !window.APP_SETTINGS?.whitelabel_is_active && (
-                  <Typography variant="label" size="small" className="text-primary-link">
-                    <a
-                      href="https://labelstud.io/guide/ml"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-testid="ml-help-link"
-                      aria-label="Learn more about machine learning models (opens in new window)"
-                      className="inline-flex items-center gap-1 hover:underline"
-                    >
-                      了解更多
-                      <IconExternal width={16} height={16} />
-                    </a>
-                  </Typography>
-                )
-              }
+              footer={null}
             />
           </SimpleCard>
         )}

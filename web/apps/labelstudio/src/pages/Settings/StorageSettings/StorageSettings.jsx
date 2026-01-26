@@ -6,7 +6,6 @@ import {
   IconCloudProviderGCS,
   IconCloudProviderRedis,
   IconCloudProviderS3,
-  IconExternal,
   SimpleCard,
   Spinner,
   Tooltip,
@@ -156,23 +155,7 @@ export const StorageSettings = () => {
                 </Button>
               </div>
             }
-            footer={
-              !window.APP_SETTINGS?.whitelabel_is_active && (
-                <Typography variant="label" size="small" className="text-primary-link">
-                  <a
-                    href="https://docs.humansignal.com/guide/storage"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="storage-help-link"
-                    aria-label="Learn more about cloud storage (opens in new window)"
-                    className="inline-flex items-center gap-1 hover:underline"
-                  >
-                    了解更多
-                    <IconExternal width={16} height={16} />
-                  </a>
-                </Typography>
-              )
-            }
+            footer={null}
           />
         </SimpleCard>
       )}

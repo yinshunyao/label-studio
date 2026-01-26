@@ -1,4 +1,4 @@
-import { types, getParent } from "mobx-state-tree";
+import { types, getParent, isAlive } from "mobx-state-tree";
 import { FileLoader } from "../../../utils/FileLoader";
 import { clamp, resolveLocalStorageURL } from "../../../utils/utilities";
 import { FF_IMAGE_MEMORY_USAGE, isFF } from "../../../utils/feature-flags";
@@ -65,9 +65,13 @@ export const ImageEntity = types
     currentSrc: undefined,
     /** Is image loaded using `<img/>` tag and cached by the browser */
     imageLoaded: false,
+    /** 当 FF_IMAGE_MEMORY_USAGE 时 preload 已加载的 HTMLImageElement，供 ImageLayer 复用，避免重复请求同一张图 */
+    _preloadedImageElement: undefined,
   }))
   .views((self) => ({
     get parent() {
+      // Avoid getParent() on dead/detached nodes (e.g. after annotation switch or tree reset)
+      if (!isAlive(self)) return undefined;
       // Get the ImageEntityMixin
       return getParent(self, 2);
     },
@@ -82,6 +86,17 @@ export const ImageEntity = types
       // Resolve local storage URL if needed
       const resolvedSrc = resolveLocalStorageURL(self.src);
 
+      // 占位符「待输入」/空，或已是 /static/samples/ 范例：不发起 preload，由 <img> 唯一加载，避免卡在 "Downloading" 且只发 1 次请求
+      const isPlaceholder = self.src === "待输入" || (typeof self.src === "string" && self.src.trim() === "");
+      const isStaticSample = resolvedSrc && typeof resolvedSrc === "string" && resolvedSrc.startsWith("/static/samples/");
+      if (isPlaceholder || isStaticSample) {
+        self.setCurrentSrc(resolvedSrc);
+        self.setDownloaded(true);
+        self.setDownloading(false);
+        self.setProgress(1);
+        return;
+      }
+
       if (isFF(FF_IMAGE_MEMORY_USAGE)) {
         self.setDownloading(true);
         new Promise((resolve) => {
@@ -90,6 +105,7 @@ export const ImageEntity = types
           const crossOrigin = self.imageCrossOrigin;
           if (crossOrigin) img.crossOrigin = crossOrigin;
           img.onload = () => {
+            self.setPreloadedImageElement(img);
             self.setCurrentSrc(resolvedSrc);
             self.setDownloaded(true);
             self.setProgress(1);
@@ -98,9 +114,8 @@ export const ImageEntity = types
             resolve();
           };
           img.onerror = () => {
-            self.setError(true);
-            self.setDownloading(false);
-            resolve();
+            // Try to fallback to data_file if image loading fails
+            self._tryFallbackToDataFile(resolve);
           };
           img.src = resolvedSrc;
         });
@@ -118,9 +133,68 @@ export const ImageEntity = types
           self.setCurrentSrc(url);
         })
         .catch(() => {
-          self.setDownloading(false);
-          self.setError(true);
+          // Try to fallback to data_file if image loading fails
+          self._tryFallbackToDataFile();
         });
+    },
+
+    _tryFallbackToDataFile(resolve) {
+      if (!isAlive(self)) {
+        if (resolve) resolve();
+        return;
+      }
+      // Get task data from parent (Image model)
+      const parent = self.parent;
+      const store = parent?.store;
+      const taskData = store?.task?.dataObj;
+      
+      // If data_file exists and is different from current src, try to load it
+      if (taskData?.data_file && taskData.data_file !== self.src) {
+        const fallbackSrc = resolveLocalStorageURL(taskData.data_file);
+        
+        if (isFF(FF_IMAGE_MEMORY_USAGE)) {
+          const img = new Image();
+          const crossOrigin = self.imageCrossOrigin;
+          if (crossOrigin) img.crossOrigin = crossOrigin;
+          img.onload = () => {
+            self.setPreloadedImageElement(img);
+            // Use fallback value for current source
+            self.setCurrentSrc(fallbackSrc);
+            self.setDownloaded(true);
+            self.setProgress(1);
+            self.setDownloading(false);
+            self.setImageLoaded(true);
+            self.error = false;
+            if (resolve) resolve();
+          };
+          img.onerror = () => {
+            self.setError(true);
+            self.setDownloading(false);
+            if (resolve) resolve();
+          };
+          img.src = fallbackSrc;
+        } else {
+          fileLoader
+            .download(fallbackSrc, (_t, _l, progress) => {
+              self.setProgress(progress);
+            })
+            .then((url) => {
+              // Use fallback value for current source
+              self.setDownloaded(true);
+              self.setDownloading(false);
+              self.setCurrentSrc(url);
+              self.error = false;
+            })
+            .catch(() => {
+              self.setDownloading(false);
+              self.setError(true);
+            });
+        }
+      } else {
+        self.setError(true);
+        self.setDownloading(false);
+        if (resolve) resolve();
+      }
     },
 
     ensurePreloaded() {
@@ -159,6 +233,10 @@ export const ImageEntity = types
 
     setCurrentSrc(src) {
       self.currentSrc = src;
+    },
+
+    setPreloadedImageElement(el) {
+      self._preloadedImageElement = el;
     },
 
     setError() {

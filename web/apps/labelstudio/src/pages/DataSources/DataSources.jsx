@@ -150,20 +150,27 @@ export const DataSourcesPage = () => {
     try {
       let result;
       if (editingDataSource) {
-        // 更新数据源
+        // 编辑：更新数据源
         result = await api.callApi("dataSourceUpdate", {
           params: { id: editingDataSource.id },
           body: dataSourceData,
         });
+      } else if (dataSourceData.id) {
+        // 新建流程中已提前创建的数据源（如客户端模式在步骤3上传时创建了临时数据源），
+        // 只需更新，避免再调 dataSourceCreate 导致「数据源编号已存在」
+        result = await api.callApi("dataSourceUpdate", {
+          params: { id: dataSourceData.id },
+          body: dataSourceData,
+        });
       } else {
-        // 创建数据源
+        // 新建：创建数据源
         result = await api.callApi("dataSourceCreate", {
           body: dataSourceData,
         });
       }
       handleCloseConfigModal();
       fetchDataSources();
-      return result; // 返回保存结果，包含数据源ID
+      return result;
     } catch (error) {
       console.error("Failed to save data source:", error);
       throw error;

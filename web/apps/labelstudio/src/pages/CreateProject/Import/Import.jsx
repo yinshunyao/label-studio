@@ -445,16 +445,10 @@ export const ImportPage = ({
                       <dt>
                         <div className="flex items-center gap-1">
                           视频
-                          <Tooltip title="视频格式支持取决于您的浏览器。点击了解更多。">
-                            <a
-                              href="https://labelstud.io/tags/video#Video-format"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center"
-                              aria-label="Learn more about video format support (opens in a new tab)"
-                            >
+                          <Tooltip title="视频格式支持取决于您的浏览器。">
+                            <span className="inline-flex items-center">
                               <IconInfoOutline className="w-4 h-4 text-primary-content hover:text-primary-content-hover" />
-                            </a>
+                            </span>
                           </Tooltip>
                         </div>
                       </dt>

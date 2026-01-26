@@ -1,3 +1,8 @@
+// Eagerly load Annotation so that the store's types.late(() => require("./Annotation").Annotation)
+// resolves when first used. Without this, templates that don't use Video (e.g. VQA) never load
+// Annotation via VideoRegions, and the late callback returns undefined → MST "used too early".
+import "./stores/Annotation/Annotation";
+
 import AppStore from "./stores/AppStore";
 
 // Get environment settings

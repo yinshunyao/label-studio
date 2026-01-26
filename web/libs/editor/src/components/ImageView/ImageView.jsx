@@ -1283,21 +1283,28 @@ const ImageLayer = observer(({ item }) => {
   const konvaImageRef = useRef();
   const [loadedImage, setLoadedImage] = useState(null);
 
-  // Load image with proper CORS and load event
+  // 复用 preload 或 updateImageSize 提供的 HTMLImageElement，避免重复请求
   useEffect(() => {
-    if (imageEntity?.downloaded && imageEntity.currentSrc) {
-      const img = new window.Image();
-      img.crossOrigin = "anonymous";
-      img.src = imageEntity.currentSrc;
-      img.width = imageEntity.naturalWidth;
-      img.height = imageEntity.naturalHeight;
-      img.onload = () => {
-        setLoadedImage(img);
-      };
-    } else {
+    if (!imageEntity?.downloaded || !imageEntity.currentSrc) {
       setLoadedImage(null);
+      return;
     }
-  }, [imageEntity?.downloaded, imageEntity?.currentSrc]);
+    const preloaded = imageEntity._preloadedImageElement;
+    if (preloaded && preloaded.complete) {
+      setLoadedImage(preloaded);
+      return;
+    }
+    // /static/samples/ 的范例图会由唯一的 <img> 加载，onLoad 时 updateImageSize 设置 _preloadedImageElement，此处不再发起请求
+    const src = imageEntity.currentSrc;
+    if (typeof src === "string" && src.startsWith("/static/samples/")) {
+      setLoadedImage(null);
+      return;
+    }
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+    img.src = src;
+    img.onload = () => setLoadedImage(img);
+  }, [imageEntity?.downloaded, imageEntity?.currentSrc, imageEntity?._preloadedImageElement]);
 
   const { width, height } = useMemo(() => {
     return {

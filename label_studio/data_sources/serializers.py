@@ -233,4 +233,6 @@ class DataSourceFileSerializer(serializers.Serializer):
     type = serializers.CharField()
     size = serializers.IntegerField()
     last_modified = serializers.FloatField()
+    # 标准本地文件路径，供预览/下载使用：local-storage:// 或 data-sources/{id}/xxx 等相对路径
+    relative_path = serializers.CharField(required=False, allow_blank=True)
 

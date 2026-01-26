@@ -3251,10 +3251,12 @@ const TemplateConfigModal = ({
     return title;
   };
 
-  // 处理配置更新
+  // 处理配置更新：仅当新配置与当前配置真正不同时才标记为有更改，避免
+  // ConfigPage 初次加载或内部同步触发的 onUpdate 造成“未修改也提示未保存”的误报
   const handleConfigUpdate = (newConfig) => {
+    const isChange = (newConfig || "").trim() !== (config || "").trim();
     setConfig(newConfig);
-    setHasChanges(true);
+    if (isChange) setHasChanges(true);
     if (onUpdate) {
       onUpdate(newConfig);
     }

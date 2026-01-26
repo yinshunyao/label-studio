@@ -1,4 +1,5 @@
 import { format, formatDistanceToNow } from "date-fns";
+import { zhCN } from "date-fns/locale";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -8,12 +9,10 @@ const MINS = 60 * SECS;
 // Each stage is a tuple of limit and step
 // limit is a time from base date, until which stage is active.
 // step is a time-step which we do between two adjusted ticks.
-// stages are chosen to match formatDistanceToNow function from date-fns
 const STAGES: [limit: number, step: number][] = [
-  // from 0 seconds
-  [30 * SECS, 30 * SECS], // to 30 seconds with 30 seconds step
-  [44 * MINS + 30 * SECS, MINS], // to 44 minutes 30 seconds with 1 minute step
-  [Number.MAX_SAFE_INTEGER, 30 * MINS], // to 30 seconds with 30 seconds step
+  [60 * SECS, SECS], // 0–60s: 秒级，每秒更新
+  [44 * MINS + 30 * SECS, MINS], // 至 44 分 30 秒，每分钟步进
+  [Number.MAX_SAFE_INTEGER, 30 * MINS], // 之后每 30 分钟步进
 ];
 
 function getNextTick(passedTime = 0) {
@@ -52,12 +51,16 @@ export const TimeAgo = ({ date, ...rest }: TimeAgoProps) => {
     };
   }, [date, timestamp]);
 
-  // Replace the longer english text when less than a minute in time. This is done this way due to a limiting API
-  // with the date-fns function. If we require an entire overhaul to the messaging for the en-US locale, revisit this and replace with an entire locale override option.
+  // ① 秒级：不足 1 分钟时展示具体秒数，如「30秒前」
+  // ② 分钟级及以上：使用 zhCN locale 汉化，如「5 分钟前」「大约 1 小时前」
+  const passedTime = Date.now() - fromTS;
   const text =
-    formatDistanceToNow(fromTS, { addSuffix: true }) === "less than a minute ago"
-      ? "秒前"
-      : formatDistanceToNow(fromTS, { addSuffix: true });
+    passedTime < 60 * SECS
+      ? (() => {
+          const seconds = Math.max(0, Math.floor(passedTime / 1000));
+          return seconds === 0 ? "刚刚" : `${seconds}秒前`;
+        })()
+      : formatDistanceToNow(fromTS, { addSuffix: true, locale: zhCN });
 
   return (
     <time dateTime={format(fromTS, "yyyy-MM-dd'T'HH:mm:ss.SSSxxx")} title={format(fromTS, "PPpp")} {...rest}>

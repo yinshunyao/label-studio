@@ -86,7 +86,7 @@ export const EnterpriseUpgradeOverlay = forwardRef<HTMLDivElement, EnterpriseUpg
       learnMoreUrl = "https://docs.humansignal.com",
       primaryButtonLabel = "联系销售",
       secondaryButtonLabel = "了解更多",
-      showLearnMore = true,
+      showLearnMore = false,
       onContactSales,
       onLearnMore,
       className,

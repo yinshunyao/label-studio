@@ -875,8 +875,8 @@ describe("PlaygroundApp", () => {
       it must be like this example below:
     -->·
     <!-- {
-     \"video\": \"<video src='https://app.heartex.ai/static/samples/opossum_snow.mp4' width=100% muted /><img src onerror=\\\"$=n=>document.getElementsByTagName(n)[0];a=$('audio');v=$('video');a.onseeked=()=>{v.currentTime=a.currentTime};a.onplay=()=>v.play();a.onpause=()=>v.pause()\\\" />\",
-     \"videoSource\": \"https://app.heartex.ai/static/samples/opossum_snow.mp4\"
+     \"video\": \"<video src='/static/samples/opossum_snow.mp4' width=100% muted /><img src onerror=\\\"$=n=>document.getElementsByTagName(n)[0];a=$('audio');v=$('video');a.onseeked=()=>{v.currentTime=a.currentTime};a.onplay=()=>v.play();a.onpause=()=>v.pause()\\\" />\",
+     \"videoSource\": \"/static/samples/opossum_snow.mp4\"
     } -->`,
       },
       {

@@ -15,7 +15,6 @@ import { useImportPage } from "./Import/useImportPage";
 import { useDraftProject } from "./utils/useDraftProject";
 import { Input, TextArea } from "../../components/Form";
 import { FF_LSDV_E_297, isFF } from "../../utils/feature-flags";
-import { createURL } from "../../components/HeidiTips/utils";
 
 const ProjectName = ({ name, setName, onSaveName, onSubmit, error, description, setDescription, show = true }) =>
   !show ? null : (
@@ -63,21 +62,7 @@ const ProjectName = ({ name, setName, onSaveName, onSubmit, error, description, 
           </label>
           <Select placeholder="选择一个选项" disabled options={[]} triggerClassName="!flex-1" />
           <Typography size="small" className="mt-tight mb-wider">
-            通过将项目组织到工作空间中来简化项目管理。{" "}
-            <a
-              href={createURL(
-                "https://docs.humansignal.com/guide/manage_projects#Create-workspaces-to-organize-projects",
-                {
-                  experiment: "project_creation_dropdown",
-                  treatment: "simplify_project_management",
-                },
-              )}
-              target="_blank"
-              rel="noreferrer"
-              className="underline hover:no-underline"
-            >
-              了解更多
-            </a>
+            通过将项目组织到工作空间中来简化项目管理。
           </Typography>
           <HeidiTips collection="projectCreation" />
         </div>

@@ -652,11 +652,26 @@ class DataSourceFilePreviewAPI(APIView):
         
         This endpoint provides unified access to local files through local-storage:// format.
         All local file access (both 'local' and 'client' storage types) use the same unified interface.
+        
+        The 'path' parameter can be:
+        - local-storage:// format: local-storage://data-sources/9/file.csv
+        - Relative path: data-sources/9/file.csv or pipe.v10i.coco/file.jpg
         """
         file_path = request.query_params.get('path', '')
         storage_type = request.query_params.get('storage_type', 'local')
         download = request.query_params.get('download', 'false').lower() == 'true'
         data_source_id = request.query_params.get('data_source_id')
+        
+        # Validate path parameter
+        if not file_path:
+            logger.warning(
+                f'File preview request missing path parameter. '
+                f'Request: {request.path}, Query params: {dict(request.query_params)}'
+            )
+            return Response({
+                'success': False,
+                'error': '缺少文件路径参数 (path)',
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         try:
             # Use unified interface for all local file access
@@ -665,6 +680,10 @@ class DataSourceFilePreviewAPI(APIView):
             abs_path = self._get_file_path_from_local_storage(file_path)
             
             if not abs_path.exists():
+                logger.warning(
+                    f'File not found: path={file_path}, resolved={abs_path}, '
+                    f'storage_type={storage_type}, data_source_id={data_source_id}'
+                )
                 raise Http404('文件不存在')
             
             if not abs_path.is_file():
@@ -1001,7 +1020,15 @@ class DataSourceFileUploadAPI(APIView):
         from .local_storage_access import get_data_root_dir
         data_root = get_data_root_dir()
         
-        for file_key, uploaded_file in request.FILES.items():
+        # 支持多文件批量上传：使用 getlist('file') 获取同名 key 下的所有文件
+        # request.FILES.items() 对同一 key 只会返回一个，getlist 可获取全部
+        files_to_process = request.FILES.getlist('file')
+        if not files_to_process:
+            # 兼容：若前端使用其他 key，则退化为 FILES 中的第一个 key 的 getlist
+            first_key = next(iter(request.FILES.keys()), None)
+            files_to_process = request.FILES.getlist(first_key) if first_key else []
+        
+        for uploaded_file in files_to_process:
             try:
                 # 生成上传路径（相对路径，相对于DATA_ROOT_DIR）
                 upload_path = self._get_upload_path(

@@ -7,8 +7,6 @@ import { ProjectContext } from "../../providers/ProjectProvider";
 import { cn } from "../../utils/bem";
 import { HeidiTips } from "../../components/HeidiTips/HeidiTips";
 import { FF_LSDV_E_297, isFF } from "../../utils/feature-flags";
-import { createURL } from "../../components/HeidiTips/utils";
-
 export const GeneralSettings = () => {
   const { project, fetchProject } = useContext(ProjectContext);
 
@@ -41,21 +39,7 @@ export const GeneralSettings = () => {
                   </div>
                   <Select placeholder="选择一个选项" disabled options={[]} />
                   <Typography size="small" className="my-tight">
-                    通过将项目组织到工作区来简化项目管理。{" "}
-                    <a
-                      target="_blank"
-                      href={createURL(
-                        "https://docs.humansignal.com/guide/manage_projects#Create-workspaces-to-organize-projects",
-                        {
-                          experiment: "project_settings_tip",
-                          treatment: "simplify_project_management",
-                        },
-                      )}
-                      rel="noreferrer"
-                      className="underline hover:no-underline"
-                    >
-                      了解更多
-                    </a>
+                    通过将项目组织到工作区来简化项目管理。
                   </Typography>
                 </div>
               )}
@@ -86,21 +70,7 @@ export const GeneralSettings = () => {
                       </>
                     }
                     disabled
-                    description={
-                      <>
-                        根据模型不确定性分数选择任务（主动学习模式）。
-                        <a
-                          target="_blank"
-                          href={createURL("https://docs.humansignal.com/guide/active_learning", {
-                            experiment: "project_settings_workspace",
-                            treatment: "workspaces",
-                          })}
-                          rel="noreferrer"
-                        >
-                          了解更多
-                        </a>
-                      </>
-                    }
+                    description="根据模型不确定性分数选择任务（主动学习模式）。"
                   />
                 )}
               </RadioGroup>

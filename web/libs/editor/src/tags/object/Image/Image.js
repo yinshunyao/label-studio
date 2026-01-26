@@ -26,7 +26,7 @@ import {
   isFF,
 } from "../../../utils/feature-flags";
 import { guidGenerator } from "../../../utils/unique";
-import { clamp, isDefined } from "../../../utils/utilities";
+import { clamp, isDefined, resolveLocalStorageURL } from "../../../utils/utilities";
 import ObjectBase from "../Base";
 import { DrawingRegion } from "./DrawingRegion";
 import { ImageEntityMixin } from "./ImageEntityMixin";
@@ -208,7 +208,15 @@ const Model = types
     },
 
     get parsedValue() {
-      return parseValue(self.value, self.store.task.dataObj);
+      const value = parseValue(self.value, self.store.task.dataObj);
+      const dataObj = self.store.task?.dataObj;
+      
+      // If value is "待输入" (undefined/null) or empty, try to fallback to data_file
+      if ((!value || value === "待输入" || (typeof value === "string" && value.trim() === "")) && dataObj?.data_file) {
+        return dataObj.data_file;
+      }
+      
+      return value;
     },
 
     get parsedValueList() {
@@ -216,7 +224,13 @@ const Model = types
     },
 
     get currentSrc() {
-      return self.currentImageEntity?.src;
+      // 使用 preload 后的 currentSrc（已解析 URL），否则用 resolveLocalStorageURL 解析原始 src，
+      // 以便「待输入」等占位在配置界面能显示范例图，且 img 的 src 为有效地址
+      return (
+        self.currentImageEntity?.currentSrc ??
+        resolveLocalStorageURL(self.currentImageEntity?.src ?? "") ??
+        ""
+      );
     },
 
     get usedValue() {
@@ -1188,8 +1202,11 @@ const Model = types
     },
 
     updateImageSize(ev) {
-      const { naturalWidth, naturalHeight } = self.imageRef ?? ev.target;
+      const imgEl = self.imageRef ?? ev?.target;
+      const { naturalWidth, naturalHeight } = imgEl;
       const { offsetWidth, offsetHeight } = self.containerRef;
+
+      if (self.currentImageEntity && imgEl) self.currentImageEntity.setPreloadedImageElement(imgEl);
 
       self.naturalWidth = naturalWidth;
       self.naturalHeight = naturalHeight;

@@ -1073,15 +1073,14 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
         template_id = data.get('template_id')
         labels = data.get('labels', [])
         
-        # 处理label_config：优先使用前端提供的完整配置，否则将标签合并到模板配置中
-        label_config = data.get('label_config')  # 优先使用前端提供的完整配置
-        if not label_config and template_id and labels:
-            # 如果没有提供完整配置，但有模板ID和标签，则合并标签到模板配置
+        # 处理label_config：优先使用前端提供的完整配置，否则从模板生成（有标签则合并，无标签则用模板默认）
+        label_config = data.get('label_config') or (request.data.get('label_config') or None)
+        if not label_config and template_id:
+            # 仅选择模板、未自定义标签时，也使用模板的默认配置，确保 config_has_control_tags 为 True
             template_config = get_template_config_by_id(template_id)
             if template_config:
-                label_config = merge_labels_into_config(template_config, labels)
+                label_config = merge_labels_into_config(template_config, labels or [])
             elif labels:
-                # 如果找不到模板，但仍然有标签，记录警告
                 logger.warning(f"Template {template_id} not found, cannot merge labels")
         
         task_config = {
@@ -1283,13 +1282,12 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             if raw_label_config:
                 label_config = raw_label_config
         
-        # 如果没有提供完整配置，但有模板ID和标签，则合并标签到模板配置
-        if not label_config and template_id and labels:
+        # 仅选择模板时也从模板生成（有标签则合并，无标签则用模板默认），确保 config_has_control_tags 为 True
+        if not label_config and template_id:
             template_config = get_template_config_by_id(template_id)
             if template_config:
-                label_config = merge_labels_into_config(template_config, labels)
+                label_config = merge_labels_into_config(template_config, labels or [])
             elif labels:
-                # 如果找不到模板，但仍然有标签，记录警告
                 logger.warning(f"Template {template_id} not found, cannot merge labels")
         
         # 处理 task_members：优先使用 validated_data，如果不存在则从 request.data 获取
@@ -1878,12 +1876,12 @@ class TaskStartAPI(generics.GenericAPIView):
                         task_config = project.task_config
                         template_id = task_config.get('template_id')
                         labels = task_config.get('labels', [])
-                        if template_id and labels:
+                        if template_id:
                             template_config = get_template_config_by_id(template_id)
                             if template_config:
-                                label_config = merge_labels_into_config(template_config, labels)
+                                label_config = merge_labels_into_config(template_config, labels or [])
                                 project.label_config = label_config
-                                logger.info(f"Generated label_config from template and labels for project {project.id}")
+                                logger.info(f"Generated label_config from template for project {project.id}")
                             elif labels:
                                 logger.warning(f"Template {template_id} not found when starting task, cannot merge labels")
                 else:

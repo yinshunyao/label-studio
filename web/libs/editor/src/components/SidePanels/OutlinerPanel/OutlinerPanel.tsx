@@ -8,7 +8,6 @@ import "./OutlinerPanel.scss";
 import { IconInfo } from "@humansignal/icons";
 import { IconLsLabeling } from "@humansignal/ui";
 import { EmptyState } from "../Components/EmptyState";
-import { getDocsUrl } from "../../../utils/docs";
 
 // Local type definitions based on ViewControls and RegionStore
 type GroupingOptions = "manual" | "label" | "type";
@@ -109,7 +108,6 @@ const OutlinerEmptyState = () => (
         </span>
       </>
     }
-    learnMore={{ href: getDocsUrl("guide/labeling"), text: "了解更多", testId: "regions-panel-learn-more" }}
   />
 );
 

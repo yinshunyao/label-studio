@@ -143,7 +143,7 @@ describe("OutlinerPanel", () => {
       expect(description).toHaveTextContent("using this panel");
     });
 
-    it("renders the learn more link with correct attributes", () => {
+    it("does not render the learn more link (hidden to avoid redirect to external docs)", () => {
       const regionsWithNoData = {
         ...mockRegions,
         regions: [],
@@ -152,12 +152,8 @@ describe("OutlinerPanel", () => {
 
       render(<OutlinerPanel {...defaultProps} regions={regionsWithNoData} />);
 
-      const learnMoreLink = screen.getByTestId("regions-panel-learn-more");
-      expect(learnMoreLink).toBeInTheDocument();
-      expect(learnMoreLink).toHaveAttribute("href", "https://docs.example.com/guide/labeling");
-      expect(learnMoreLink).toHaveAttribute("target", "_blank");
-      expect(learnMoreLink).toHaveAttribute("rel", "noopener noreferrer");
-      expect(learnMoreLink).toHaveTextContent("Learn more");
+      const learnMoreLink = screen.queryByTestId("regions-panel-learn-more");
+      expect(learnMoreLink).not.toBeInTheDocument();
     });
 
     it("renders empty state when regions array is empty", () => {

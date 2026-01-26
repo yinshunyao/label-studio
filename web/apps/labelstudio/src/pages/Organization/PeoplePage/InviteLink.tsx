@@ -57,21 +57,7 @@ const InvitationModal = () => {
     <div className={cn("invite").toClassName()}>
       <Input value={link} style={{ width: "100%" }} readOnly />
       <Typography size="small" className="text-neutral-content-subtler mt-base mb-wider">
-        邀请成员加入您的 Label Studio 实例。您邀请的人员将对您的所有项目拥有完全访问权限。{" "}
-        <a
-          href="https://labelstud.io/guide/signup.html"
-          target="_blank"
-          rel="noreferrer"
-          className="hover:underline"
-          onClick={() =>
-            __lsa("docs.organization.add_people.learn_more", {
-              href: "https://labelstud.io/guide/signup.html",
-            })
-          }
-        >
-          了解更多
-        </a>
-        。
+        邀请成员加入您的 Label Studio 实例。您邀请的人员将对您的所有项目拥有完全访问权限。
       </Typography>
     </div>
   );
