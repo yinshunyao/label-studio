@@ -141,6 +141,7 @@ export const API_CONFIG = {
     dataSourceUpload: "POST:/data-sources/sources/:id/upload",
     dataSourceTempUpload: "POST:/data-sources/sources/temp/upload",
     dataSourceFilePreview: "GET:/data-sources/files/preview",
+    dataSourceScenarioList: "GET:/data-sources/sources/scenario-list",
     localStorageBrowse: "GET:/data-sources/local-storage/browse",
     localStoragePreview: "GET:/data-sources/local-storage/preview",
 

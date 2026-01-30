@@ -106,6 +106,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     description: "",
     category: "",
     group: "general", // 默认分组：通用类
+    business_scenario_ids: [], // 业务场景二级分类ID列表
     storage_type: "local", // 默认选中本地存储
     connection_config: {},
   });
@@ -139,6 +140,12 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [isDragOver, setIsDragOver] = useState(false);
   const [tempDataSourceId, setTempDataSourceId] = useState(null); // 临时数据源ID（用于新建模式）
 
+  // 业务场景：从后端获取的完整列表、一级选中、二级选中（用于添加）
+  const [scenarioList, setScenarioList] = useState([]);
+  const [scenarioL1, setScenarioL1] = useState("");
+  const [scenarioL2, setScenarioL2] = useState("");
+  const [loadingScenarios, setLoadingScenarios] = useState(false);
+
   useEffect(() => {
     if (dataSource) {
       // 编辑模式：填充现有数据
@@ -149,6 +156,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         description: dataSource.description || "",
         category: dataSource.category || "",
         group: dataSource.group || "general",
+        business_scenario_ids: Array.isArray(dataSource.business_scenario_ids) ? dataSource.business_scenario_ids : [],
         storage_type: dataSource.storage_type || "local",
         connection_config: config,
       });
@@ -166,6 +174,53 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       generateCode();
     }
   }, [dataSource]);
+
+  // 加载业务场景列表（步骤1 打开时）
+  useEffect(() => {
+    if (open && currentStep === 1) {
+      let cancelled = false;
+      setLoadingScenarios(true);
+      api
+        .callApi("dataSourceScenarioList", { suppressError: true })
+        .then((res) => {
+          if (cancelled) return;
+          const data = res?.response ?? res ?? [];
+          setScenarioList(Array.isArray(data) ? data : []);
+        })
+        .catch(() => {
+          if (!cancelled) setScenarioList([]);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingScenarios(false);
+        });
+      return () => { cancelled = true; };
+    }
+  }, [open, currentStep, api]);
+
+  // 业务场景加载完成后：两级联动都默认选中第一项（不展示“一级场景”“二级场景”占位）
+  const l1Options = scenarioList.filter((s) => s.level === 1).map((s) => ({ value: s.id, label: s.name }));
+  const l2Options =
+    scenarioL1 ?
+      scenarioList
+        .filter((s) => s.level === 2 && s.parent_scenario === scenarioL1)
+        .map((s) => ({ value: s.id, label: s.name }))
+    : [];
+  useEffect(() => {
+    if (loadingScenarios || scenarioList.length === 0) return;
+    const firstL1 = scenarioList.find((s) => s.level === 1);
+    if (firstL1 && !scenarioL1) {
+      setScenarioL1(firstL1.id);
+    }
+  }, [scenarioList, loadingScenarios]);
+  useEffect(() => {
+    if (loadingScenarios || !scenarioL1 || !scenarioList.length) return;
+    const firstL2 = scenarioList.find((s) => s.level === 2 && s.parent_scenario === scenarioL1);
+    if (firstL2) {
+      setScenarioL2(firstL2.id);
+    } else {
+      setScenarioL2("");
+    }
+  }, [scenarioL1, scenarioList, loadingScenarios]);
 
   // 自动生成数据源编号
   const generateCode = () => {
@@ -624,6 +679,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             description: formData.description || "",
             category: formData.category,
             group: formData.group || "general",
+            business_scenario_ids: formData.business_scenario_ids || [],
             storage_type: "client",
             connection_config: {
               server_path: "", // 上传后会设置
@@ -1051,9 +1107,87 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           </div>
         </div>
 
+        {/* 3. 业务场景分类：二级联动 + 多选标签 */}
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
-            3. 数据源分组
+            3. 业务场景分类
+          </Typography>
+
+          <div className={rootClass.elem("form-group")}>
+            <label className={rootClass.elem("form-label")}>请选择业务场景（一级 → 二级，可多选）</label>
+            <div className={rootClass.elem("scenario-cascade")}>
+              <div className={rootClass.elem("select-wrapper").mod({ inline: true, scenario: true })}>
+                <Select
+                  value={scenarioL1}
+                  onChange={(value) => {
+                    setScenarioL1(value || "");
+                    setScenarioL2("");
+                  }}
+                  options={loadingScenarios ? [] : l1Options}
+                  placeholder={l1Options.length ? "" : "加载中…"}
+                  disabled={loadingScenarios}
+                />
+              </div>
+              <div className={rootClass.elem("select-wrapper").mod({ inline: true, scenario: true })}>
+                <Select
+                  value={scenarioL2}
+                  onChange={(value) => setScenarioL2(value || "")}
+                  options={l2Options}
+                  placeholder={l2Options.length ? "" : "暂无"}
+                  disabled={!scenarioL1 || loadingScenarios}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="small"
+                disabled={!scenarioL2 || (formData.business_scenario_ids || []).includes(scenarioL2)}
+                onClick={() => {
+                  if (!scenarioL2 || (formData.business_scenario_ids || []).includes(scenarioL2)) return;
+                  const currentIds = formData.business_scenario_ids || [];
+                  const idToAdd = scenarioL2;
+                  setScenarioL2("");
+                  // 延迟更新，避免与 Select 关闭时的 ResizeObserver 同帧执行，消除 ResizeObserver loop 报错
+                  setTimeout(() => {
+                    handleFieldChange("business_scenario_ids", [...currentIds, idToAdd]);
+                  }, 0);
+                }}
+              >
+                添加
+              </Button>
+            </div>
+            {(formData.business_scenario_ids || []).length > 0 && (
+              <div className={rootClass.elem("scenario-tags")}>
+                {(formData.business_scenario_ids || []).map((id) => {
+                  const item = scenarioList.find((s) => s.id === id);
+                  const label = item ? item.name : id;
+                  return (
+                    <span key={id} className={rootClass.elem("scenario-tag")}>
+                      {label}
+                      <button
+                        type="button"
+                        className={rootClass.elem("scenario-tag-remove")}
+                        onClick={() => {
+                          const nextIds = (formData.business_scenario_ids || []).filter((x) => x !== id);
+                          setTimeout(() => {
+                            handleFieldChange("business_scenario_ids", nextIds);
+                          }, 0);
+                        }}
+                        aria-label="删除"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className={rootClass.elem("step-section")}>
+          <Typography variant="h5" className={rootClass.elem("section-title")}>
+            4. 数据源分组
           </Typography>
 
           <div className={rootClass.elem("form-group")}>

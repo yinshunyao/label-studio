@@ -66,7 +66,7 @@ const getMenuConfig = () => [
     icon: IconDatasets, // 数据集图标
     children: [
       { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage", icon: IconCloudCustom }, // 云/数据源图标
-      { title: "数据标准管理", path: "/data-standards", page: "DataStandardsPage", icon: IconConfig }, // 配置/标准图标
+      // { title: "数据标准管理", path: "/data-standards", page: "DataStandardsPage", icon: IconConfig }, // 暂时隐藏，功能未启用
       { title: "数据集管理", path: "/datasets", page: "DatasetsPage", icon: IconFolderOpen }, // 打开的文件夹图标
     ],
   },

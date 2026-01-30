@@ -18,7 +18,7 @@ const getMenuConfig = () => [
     title: "数据资产",
     children: [
       { title: "数据源管理", path: "/data-sources" },
-      { title: "数据标准管理", path: "/data-standards" },
+      // { title: "数据标准管理", path: "/data-standards" }, // 暂时隐藏，功能未启用
       { title: "数据集管理", path: "/datasets" },
     ],
   },

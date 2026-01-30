@@ -410,6 +410,63 @@
     width: auto;
     min-width: 200px; // 最小宽度，确保能完整显示选项
     max-width: 300px; // 最大宽度，不超过300px
+
+    &_inline {
+      min-width: 140px;
+      max-width: 220px;
+      margin-right: 8px;
+    }
+
+    // 业务场景联动：宽度按最长选项规划，不随选项变动
+    &_scenario {
+      min-width: 14em; // 容纳最长场景名（如「公共汽电车客运设施管理」）
+      max-width: none;
+      margin-right: 8px;
+    }
+  }
+
+  // 业务场景二级联动
+  &__scenario-cascade {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  &__scenario-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  &__scenario-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    background: var(--color-neutral-background-subtle, #f0f0f0);
+    border: 1px solid var(--color-neutral-border-base, #e0e0e0);
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--color-neutral-content-base, #333);
+  }
+
+  &__scenario-tag-remove {
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--color-neutral-content-subtle, #999);
+    border-radius: 2px;
+
+    &:hover {
+      color: #f44336;
+    }
   }
 
   // 存储类型选择
