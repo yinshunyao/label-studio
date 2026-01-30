@@ -1,5 +1,6 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
+import json
 import logging
 import os
 import mimetypes
@@ -88,6 +89,23 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(group=group)
         
         return queryset.order_by('-created_at')
+    
+    @extend_schema(
+        summary='List business scenarios',
+        description='Return business scenario tree from scenario.json (two-level: level 1 and level 2)',
+        responses={200: OpenApiResponse(description='Scenario list')},
+    )
+    @action(detail=False, methods=['get'], url_path='scenario-list')
+    def scenario_list(self, request):
+        """Return business scenarios from label_studio/core/scenario.json for data source config."""
+        scenario_path = Path(__file__).resolve().parent.parent / 'core' / 'scenario.json'
+        try:
+            with open(scenario_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError) as e:
+            logger.warning(f'Failed to load scenario.json: {e}')
+            return Response([], status=status.HTTP_200_OK)
+        return Response(data)
     
     def _check_admin_permission(self, user):
         """检查用户是否有管理员或超级管理员权限"""

@@ -26,6 +26,7 @@ class DataSourceSerializer(serializers.ModelSerializer):
             'description',
             'category',
             'group',
+            'business_scenario_ids',
             'file_filter',  # Add file_filter to basic information fields
             'storage_type',
             'server_path',
@@ -48,6 +49,17 @@ class DataSourceSerializer(serializers.ModelSerializer):
         if obj.connection_config:
             return obj.connection_config.get('file_filter', '')
         return ''
+    
+    def validate_business_scenario_ids(self, value):
+        """Validate business_scenario_ids is a list of strings (level-2 scenario ids)."""
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise serializers.ValidationError('业务场景分类必须为列表')
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                raise serializers.ValidationError('业务场景ID必须为非空字符串')
+        return value
     
     def validate_code(self, value):
         """Validate that code is unique"""
@@ -191,6 +203,7 @@ class DataSourceListSerializer(serializers.ModelSerializer):
             'category_display',
             'group',
             'group_display',
+            'business_scenario_ids',
             'file_filter',  # Add file_filter to list view
             'storage_type',
             'storage_type_display',

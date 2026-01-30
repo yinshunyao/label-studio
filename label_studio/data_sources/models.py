@@ -115,6 +115,12 @@ class DataSource(models.Model):
     description = models.TextField(_('数据源描述'), blank=True, null=True, help_text='数据源描述信息')
     category = models.CharField(_('数据源分类'), max_length=50, choices=DataCategory.choices, help_text='数据源分类')
     group = models.CharField(_('分组'), max_length=50, choices=DataGroup.choices, default=DataGroup.GENERAL, help_text='数据源分组')
+    business_scenario_ids = models.JSONField(
+        _('业务场景分类'),
+        default=list,
+        blank=True,
+        help_text='业务场景二级分类ID列表，如 ["L2-01-01", "L2-01-02"]'
+    )
     
     # Storage Configuration
     storage_type = models.CharField(_('存储类型'), max_length=50, choices=StorageType.choices, help_text='存储类型')
