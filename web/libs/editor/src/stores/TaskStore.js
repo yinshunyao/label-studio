@@ -30,6 +30,11 @@ const TaskStore = types
      * Whether this task can be skipped. Defaults to true if undefined.
      */
     allow_skip: types.optional(types.maybeNull(types.boolean), true),
+    /**
+     * 子任务状态（如标注中、整改中、质检中、复检中、审核中、复核中、已完成）。
+     * 从 DM API 传入，用于 TopBar/BottomBar 展示。
+     */
+    task_status: types.optional(types.maybeNull(types.string), null),
   })
   .views((self) => ({
     get app() {

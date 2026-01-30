@@ -13,10 +13,11 @@ const injector = inject(({ store }) => {
 
 const FieldsMenu = observer(({ columns, WrapperComponent, onClick, onReset, selected, resetTitle }) => {
   const MenuItem = (col, onClick) => {
+    const disabled = col.disabled || col.isFixedColumn;
     return (
-      <Menu.Item key={col.key} name={col.key} onClick={onClick} disabled={col.disabled}>
+      <Menu.Item key={col.key} name={col.key} onClick={onClick} disabled={disabled}>
         {WrapperComponent && col.wra !== false ? (
-          <WrapperComponent column={col} disabled={col.disabled}>
+          <WrapperComponent column={col} disabled={disabled}>
             {col.title}
           </WrapperComponent>
         ) : (

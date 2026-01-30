@@ -47,7 +47,12 @@ const initializeDataManager = async (root, props, params) => {
   let defaultViewType = "list"; // 默认列表视图
 
   // 如果URL参数指定了模式，优先使用URL参数
-  if (isQualityCheckMode) {
+  if (isViewMode) {
+    // 查看模式：不展示「标注所有任务」「标注显示任务」(label-button) 等操作，仅保留列表与显示标注框
+    defaultViewType = "list";
+    toolbarConfig =
+      "actions columns filters ordering loading-possum error-box | refresh show-annotations-toggle density-toggle grid-size view-toggle";
+  } else if (isQualityCheckMode) {
     // 质检模式：显示标注框、全部通过、全部驳回
     // 进入页面默认是列表模式，采用紧凑模式
     defaultViewType = "list";

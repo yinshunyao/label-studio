@@ -101,6 +101,7 @@ export class LSFWrapper {
       user,
       keymap,
       messages,
+      isQualityCheckMode: optionsQualityCheck,
       ...restOptions
     } = options;
 
@@ -110,6 +111,9 @@ export class LSFWrapper {
     this.task = task;
     this.preload = preload;
     this.labelStream = isLabelStream ?? false;
+    this.isQualityCheckMode =
+      optionsQualityCheck === true ||
+      (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("quality_check") === "1");
     this.initialAnnotation = annotation;
     this.interfacesModifier = interfacesModifier;
     this.isInteractivePreannotations = isInteractivePreannotations ?? false;
@@ -178,12 +182,26 @@ export class LSFWrapper {
       });
     }
 
-    const queueTotal = dm.store.project.reviewer_queue_total || dm.store.project.queue_total;
+    const isQC = this.isQualityCheckMode === true;
+    // 质检模式：进度「已质检数+1 / 总任务数」只使用 next_task 返回的 qcProgress 更新；初始化时不用 project 旧值，避免显示错误的 3/3 等
+    const queueTotal = isQC
+      ? 0
+      : (dm.store.project.reviewer_queue_total || dm.store.project.queue_total);
     const queueDone = dm.store.project.queue_done;
     const queueLeft = dm.store.project.queue_left;
-    const queuePosition = queueDone ? queueDone + 1 : queueLeft ? queueTotal - queueLeft + 1 : 1;
+    const queuePosition = isQC
+      ? 1
+      : queueDone
+        ? queueDone + 1
+        : queueLeft
+          ? queueTotal - queueLeft + 1
+          : 1;
     const commentClassificationConfig = dm.store.project.comment_classification_config;
 
+    const qcManualCheckPercentage =
+      isQC && dm.store.project?.manual_check_percentage != null
+        ? dm.store.project.manual_check_percentage
+        : null;
     const lsfProperties = {
       user: options.user,
       config: this.lsfConfig,
@@ -197,6 +215,7 @@ export class LSFWrapper {
       messages: options.messages,
       queueTotal,
       queuePosition,
+      qcManualCheckPercentage,
       commentClassificationConfig,
 
       /* EVENTS */
@@ -216,6 +235,9 @@ export class LSFWrapper {
       onSelectAnnotation: this.onSelectAnnotation,
       onNextTask: this.onNextTask,
       onPrevTask: this.onPrevTask,
+      onNavigateToDataList: () => {
+        this.datamanager.store?.closeLabeling?.();
+      },
 
       ...restOptions,
     };
@@ -292,11 +314,29 @@ export class LSFWrapper {
     const nextAction = async () => {
       const tasks = this.datamanager.store.taskStore;
 
-      const newTask = await this.withinLoadingState(async () => {
+      const result = await this.withinLoadingState(async () => {
         let nextTask;
+        let qcProgress;
+        let annotationProgress;
 
         if (!isDefined(taskID)) {
-          nextTask = await tasks.loadNextTask();
+          const raw = await tasks.loadNextTask();
+          console.log("[LSF loadTask] loadNextTask 返回", {
+            rawIsNull: raw == null,
+            hasTask: raw && "task" in raw,
+            taskValue: raw?.task,
+            hasQcProgress: !!(raw?.qcProgress),
+          });
+          // 质检模式可能返回 { task, qcProgress }；标注模式可能返回 { task, annotationProgress }
+          if (raw && typeof raw === "object" && "task" in raw && raw.qcProgress) {
+            nextTask = raw.task;
+            qcProgress = raw.qcProgress;
+          } else if (raw && typeof raw === "object" && "task" in raw && raw.annotationProgress) {
+            nextTask = raw.task;
+            annotationProgress = raw.annotationProgress;
+          } else {
+            nextTask = raw;
+          }
         } else {
           nextTask = await tasks.loadTask(taskID);
         }
@@ -307,13 +347,62 @@ export class LSFWrapper {
          */
         const noTask = this.labelStream && !nextTask;
 
-        this.lsf.setFlags({ noTask });
+        const lsfStoreForFlags = typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
+        if (lsfStoreForFlags && typeof lsfStoreForFlags.setFlags === "function") {
+          lsfStoreForFlags.setFlags({ noTask });
+        } else {
+          this.lsf?.setFlags?.({ noTask });
+        }
+        if (noTask) {
+          console.log("[LSF noTask] 无下一任务，已 setFlags({ noTask: true })", {
+            lsfStoreForFlags: !!lsfStoreForFlags,
+            windowHtx: !!window.Htx,
+            taskValue: nextTask,
+          });
+          // 强制触发 LSF 重绘，确保完成页（renderNothingToLabel）能显示
+          if (lsfStoreForFlags && typeof lsfStoreForFlags.renderApp === "function") {
+            lsfStoreForFlags.renderApp();
+          }
+        }
 
-        return nextTask;
+        // 质检模式无任务时：用接口返回的 qcProgress（或 project）更新 LSF，完成页依据 quality_progress/total_tasks 与抽样检查比例比较
+        const isQCNoTask = this.isQualityCheckMode === true;
+        if (noTask && isQCNoTask) {
+          const p = this.datamanager.store?.project;
+          const noTaskProgress = qcProgress ?? (p?.quality_progress != null && p?.total_tasks != null
+            ? { quality_progress: p.quality_progress, total_tasks: p.total_tasks, manual_check_percentage: p.manual_check_percentage }
+            : null);
+          const lsfStoreForNoTask = typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
+          if (noTaskProgress?.quality_progress != null && noTaskProgress?.total_tasks != null && lsfStoreForNoTask && typeof lsfStoreForNoTask.setQueueProgress === "function") {
+            lsfStoreForNoTask.setQueueProgress(Number(noTaskProgress.quality_progress), Number(noTaskProgress.total_tasks));
+          }
+          if (noTaskProgress?.manual_check_percentage != null && lsfStoreForNoTask && typeof lsfStoreForNoTask.setQcManualCheckPercentage === "function") {
+            lsfStoreForNoTask.setQcManualCheckPercentage(Number(noTaskProgress.manual_check_percentage));
+          }
+        }
+
+        return { nextTask, qcProgress, annotationProgress };
       });
 
-      // Add new data from received task
-      if (newTask) this.selectTask(newTask, annotationID, fromHistory);
+      const { nextTask: newTask, qcProgress, annotationProgress } = result || {};
+      const isQC = this.isQualityCheckMode === true;
+      const lsfStore = typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
+      // 质检模式有任务时：更新「已质检数+1 / 总任务数」；无任务时已在回调内设为「已质检数 / 总任务数」，此处不再覆盖
+      if (isQC && newTask && lsfStore && typeof lsfStore.setQueueProgress === "function") {
+        const progress = qcProgress ?? (newTask?.quality_progress != null && newTask?.total_tasks != null
+          ? { quality_progress: newTask.quality_progress, total_tasks: newTask.total_tasks }
+          : null);
+        if (progress?.quality_progress != null && progress?.total_tasks != null) {
+          lsfStore.setQueueProgress(Number(progress.quality_progress) + 1, Number(progress.total_tasks));
+        }
+      }
+      // 标注模式有任务时：用接口返回的 annotation_progress、total_tasks 更新「已标注数+1 / 任务总数」
+      if (!isQC && newTask && annotationProgress && lsfStore && typeof lsfStore.setQueueProgress === "function") {
+        const pos = annotationProgress.annotation_progress != null ? Number(annotationProgress.annotation_progress) + 1 : 1;
+        const total = annotationProgress.total_tasks != null ? Number(annotationProgress.total_tasks) : 0;
+        if (total > 0) lsfStore.setQueueProgress(pos, total);
+      }
+      if (newTask) this.selectTask(newTask, annotationID, fromHistory, qcProgress, annotationProgress);
     };
 
     if (isFF(FF_DEV_2887) && this.lsf?.commentStore?.hasUnsaved) {
@@ -335,7 +424,7 @@ export class LSFWrapper {
     this.datamanager.invoke("navigate", "projects");
   }
 
-  async selectTask(task, annotationID, fromHistory = false) {
+  async selectTask(task, annotationID, fromHistory = false, qcProgress = null, annotationProgress = null) {
     const needsAnnotationsMerge = task && this.task?.id === task.id;
     const annotations = needsAnnotationsMerge ? [...this.annotations] : [];
 
@@ -347,10 +436,10 @@ export class LSFWrapper {
 
     this.loadUserLabels();
 
-    await this.setLSFTask(task, annotationID, fromHistory);
+    await this.setLSFTask(task, annotationID, fromHistory, false, qcProgress, annotationProgress);
   }
 
-  async setLSFTask(task, annotationID, fromHistory, selectPrediction = false) {
+  async setLSFTask(task, annotationID, fromHistory, selectPrediction = false, qcProgress = null, annotationProgress = null) {
     if (!this.lsf) return;
 
     const hasChangedTasks = this.lsf?.task?.id !== task?.id && task?.id;
@@ -410,6 +499,33 @@ export class LSFWrapper {
     this.lsf.toggleInterface("topbar:task-counter", true);
     this.lsf.assignTask(lsfTask);
     this.lsf.initializeStore(lsfTask);
+    // 质检模式：用 next_task 的进度更新「已质检+1 / 总任务数」，优先 window.Htx（当前显示的 store）
+    const isQCLSF = this.isQualityCheckMode === true;
+    const fromTask =
+      isQCLSF &&
+      task?.quality_progress != null &&
+      task?.total_tasks != null &&
+      { quality_progress: task.quality_progress, total_tasks: task.total_tasks, manual_check_percentage: task.manual_check_percentage };
+    const progress = qcProgress || fromTask || (isQCLSF ? this.datamanager.store?.project : null);
+    const lsfStoreForTask = typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
+    if (
+      isQCLSF &&
+      progress?.quality_progress != null &&
+      progress?.total_tasks != null &&
+      lsfStoreForTask &&
+      typeof lsfStoreForTask.setQueueProgress === "function"
+    ) {
+      lsfStoreForTask.setQueueProgress(Number(progress.quality_progress) + 1, Number(progress.total_tasks));
+    }
+    if (isQCLSF && progress?.manual_check_percentage != null && lsfStoreForTask && typeof lsfStoreForTask.setQcManualCheckPercentage === "function") {
+      lsfStoreForTask.setQcManualCheckPercentage(Number(progress.manual_check_percentage));
+    }
+    // 标注模式：用 next_task 返回的 annotation_progress、total_tasks 更新「已标注数+1 / 任务总数」
+    if (!isQCLSF && annotationProgress && lsfStoreForTask && typeof lsfStoreForTask.setQueueProgress === "function") {
+      const pos = annotationProgress.annotation_progress != null ? Number(annotationProgress.annotation_progress) + 1 : 1;
+      const total = annotationProgress.total_tasks != null ? Number(annotationProgress.total_tasks) : 0;
+      if (total > 0) lsfStoreForTask.setQueueProgress(pos, total);
+    }
     this.setAnnotation(annotationID, fromHistory || isRejectedQueue, selectPrediction);
     this.setLoading(false);
   }
@@ -473,6 +589,13 @@ export class LSFWrapper {
         annotation = first;
       } else if (isDefined(annotationID) && selectAnnotation) {
         annotation = this.annotations.find(({ pk }) => pk === annotationID);
+      } else if (
+        this.annotations?.length > 0 &&
+        first?.pk &&
+        !hasAutoAnnotations
+      ) {
+        // 质检模式等：任务已有 annotations（后端返回），选中第一个已有标注以便 PATCH 提交，避免 PATCH /api/annotations/null
+        annotation = first;
       } else if (showPredictions && this.predictions.length > 0 && !this.isInteractivePreannotations) {
         annotation = cs.addAnnotationFromPrediction(this.predictions[0]);
       } else {
@@ -666,7 +789,7 @@ export class LSFWrapper {
     );
     const status = result?.$meta?.status;
 
-    this.showOperationToast(status, "Annotation saved successfully", "Annotation is not saved", result);
+    this.showOperationToast(status, "标注已保存成功", "标注未保存", result);
 
     if (exitStream) return this.exitStream();
   };
@@ -681,23 +804,32 @@ export class LSFWrapper {
 
     await this.saveUserLabels();
 
+    // 若当前标注无 pk（如质检模式未选中已有标注），走 POST 避免 PATCH /api/annotations/null 导致 404
+    const hasPk = isDefined(annotation.pk) && annotation.pk !== "" && annotation.pk !== "null";
     const result = await this.withinLoadingState(async () => {
+      if (hasPk) {
+        return this.datamanager.apiCall(
+          "updateAnnotation",
+          {
+            taskID: task.id,
+            annotationID: annotation.pk,
+          },
+          {
+            body: serializedAnnotation,
+          },
+          { errorHandler: errorHandlerAllowPaused },
+        );
+      }
       return this.datamanager.apiCall(
-        "updateAnnotation",
-        {
-          taskID: task.id,
-          annotationID: annotation.pk,
-        },
-        {
-          body: serializedAnnotation,
-        },
-        // errors are displayed by "toast" event - we don't want to show blocking modal
+        "submitAnnotation",
+        { taskID: task.id },
+        { body: serializedAnnotation },
         { errorHandler: errorHandlerAllowPaused },
       );
     });
     const status = result?.$meta?.status;
 
-    this.showOperationToast(status, "Annotation updated successfully", "Annotation is not updated", result);
+    this.showOperationToast(status, "标注已更新成功", "标注未更新", result);
 
     this.datamanager.invoke("updateAnnotation", ls, annotation, result);
 
@@ -711,6 +843,9 @@ export class LSFWrapper {
 
     if (isRejectedQueue) {
       // load next task if that one was updated task from rejected queue
+      await this.loadTask();
+    } else if (this.labelStream && this.shouldLoadNext()) {
+      // 标注模式下更新后尝试加载下一任务，若无下一任务则显示完成页
       await this.loadTask();
     } else {
       await this.loadTask(this.task.id, annotation.pk, true);
@@ -946,6 +1081,18 @@ export class LSFWrapper {
   onSelectAnnotation = (prevAnnotation, nextAnnotation, options) => {
     if (window.APP_SETTINGS.read_only_quick_view_enabled && !this.labelStream) {
       prevAnnotation?.setEditable(false);
+    }
+    // 查看模式(view=1)：标注只读，不可操作
+    if (typeof window !== "undefined") {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get("view") === "1") {
+        prevAnnotation?.setReadonly?.(true);
+        prevAnnotation?.setEditable?.(false);
+        if (nextAnnotation) {
+          nextAnnotation.setReadonly?.(true);
+          nextAnnotation.setEditable?.(false);
+        }
+      }
     }
     if (nextAnnotation?.history?.undoIdx) {
       this.saveDraft(nextAnnotation).then(() => {

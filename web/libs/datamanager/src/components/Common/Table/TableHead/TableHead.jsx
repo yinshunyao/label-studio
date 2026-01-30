@@ -204,7 +204,7 @@ export const TableHead = observer(
       },
       ref,
     ) => {
-      const { columns, headerRenderers, cellViews } = React.useContext(TableContext);
+      const { columns, headerRenderers, cellViews, fixedColumnCount = 0 } = React.useContext(TableContext);
       const states = useLocalStore(() => ({
         orderedColumns: {},
         setOrderedColumns(updatedColumns) {
@@ -277,13 +277,28 @@ export const TableHead = observer(
             [states],
           )}
         >
-          {columns.map((col) => {
+          {columns.map((col, colIndex) => {
+            const isFixed = fixedColumnCount > 0 && colIndex < fixedColumnCount;
+            const stickyLeft = isFixed
+              ? columns.slice(0, colIndex).reduce((sum, c) => sum + (c.style?.width ?? 150), 0)
+              : undefined;
             return (
               <span
                 className={tableHeadCN.elem("draggable").toString()}
                 draggable={true}
                 ref={(ele) => (colRefs.current[col.id] = ele)}
                 key={col.id}
+                style={
+                  isFixed
+                    ? {
+                        position: "sticky",
+                        left: stickyLeft,
+                        zIndex: 2,
+                        backgroundColor: "var(--color-neutral-background)",
+                        boxShadow: colIndex > 0 ? "2px 0 4px -2px rgba(0,0,0,0.08)" : undefined,
+                      }
+                    : undefined
+                }
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = "none";
                   const ele = colRefs.current[col.id];

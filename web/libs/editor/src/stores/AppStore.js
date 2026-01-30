@@ -166,6 +166,9 @@ export default types
      */
     commentClassificationConfig: types.maybeNull(types.string),
 
+    /** 质检模式：任务配置中的抽样检查比例（0-100），用于完成页判断是否「达到抽样检查比例」 */
+    qcManualCheckPercentage: types.optional(types.maybeNull(types.number), null),
+
     customButtons: types.map(
       types.union(types.string, CustomButton, types.array(types.union(types.string, CustomButton))),
     ),
@@ -609,6 +612,15 @@ export default types
 
     function incrementQueuePosition(number = 1) {
       self.queuePosition = clamp(self.queuePosition + number, 1, self.queueTotal);
+    }
+
+    function setQueueProgress(position, total) {
+      if (position != null) self.queuePosition = position;
+      if (total != null) self.queueTotal = total;
+    }
+
+    function setQcManualCheckPercentage(percentage) {
+      self.qcManualCheckPercentage = percentage ?? null;
     }
 
     function submitAnnotation() {
@@ -1058,6 +1070,8 @@ export default types
       prevTask,
       postponeTask,
       incrementQueuePosition,
+      setQueueProgress,
+      setQcManualCheckPercentage,
       beforeDestroy() {
         ToolsManager.removeAllTools();
         appControls = null;

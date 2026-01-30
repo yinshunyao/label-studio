@@ -209,25 +209,30 @@ export const AppStore = types
 
     setTask: flow(function* ({ taskID, annotationID, pushState }) {
       if (pushState !== false) {
-        // 获取当前URL参数，保留quality_check等参数
+        // 获取当前URL参数，保留 quality_check、view、annotation（模式）、tab 等
         const currentParams = History.getParams();
+        // annotation：若传入具体 annotationID 则用其更新 URL；否则保留当前 annotation 参数（如 annotation=1 表示标注员模式）
+        const annotationParam =
+          annotationID !== undefined && annotationID !== null ? annotationID : (currentParams.annotation ?? null);
         History.navigate({
           task: taskID,
-          annotation: annotationID ?? null,
+          annotation: annotationParam,
           interaction: null,
           region: null,
-          // 保留quality_check参数
           quality_check: currentParams.quality_check || null,
+          view: currentParams.view || null,
+          tab: currentParams.tab || null,
         });
       } else if (isFF(FF_REGION_VISIBILITY_FROM_URL)) {
-        const { task, region, annotation, quality_check } = History.getParams();
+        const { task, region, annotation, quality_check, view, tab } = History.getParams();
         History.navigate(
           {
             task,
             region,
             annotation,
-            // 保留quality_check参数
             quality_check: quality_check || null,
+            view: view || null,
+            tab: tab || null,
           },
           true,
         );
@@ -311,13 +316,14 @@ export const AppStore = types
       }
 
       if (options?.pushState !== false) {
-        // 获取当前URL参数，保留quality_check等参数
+        // 获取当前URL参数，保留 quality_check、view、annotation（模式）、tab
         const currentParams = History.getParams();
         History.navigate({
           task: null,
           annotation: null,
-          // 保留quality_check参数
           quality_check: currentParams.quality_check || null,
+          view: currentParams.view || null,
+          tab: currentParams.tab || null,
         });
       }
     },
@@ -348,7 +354,11 @@ export const AppStore = types
         self.SDK.setMode("labelstream");
 
         if (options?.pushState !== false) {
-          History.navigate({ labeling: 1 });
+          // 保留质检模式参数，进入「质检所有」时 URL 带 quality_check=1
+          const params = { labeling: 1 };
+          const currentParams = History.getParams();
+          if (currentParams.quality_check === "1") params.quality_check = "1";
+          History.navigate(params);
         }
       };
 
@@ -443,12 +453,13 @@ export const AppStore = types
       }
 
       if (isDefined(viewId)) {
-        // 获取当前URL参数，保留quality_check等参数
+        // 获取当前URL参数，保留 quality_check、view、annotation（模式）
         const currentParams = History.getParams();
         History.forceNavigate({
           tab: viewId,
-          // 保留quality_check参数
           quality_check: currentParams.quality_check || null,
+          view: currentParams.view || null,
+          annotation: currentParams.annotation || null,
         });
       }
 
@@ -497,6 +508,14 @@ export const AppStore = types
 
     setLoading(value) {
       self.loading = value;
+    },
+
+    /** 质检模式：更新 project 上的 quality_progress / total_tasks / manual_check_percentage，供 TopBar 与完成页展示（需在 action 内调用以符合 MST） */
+    setProjectQcProgress(quality_progress, total_tasks, manual_check_percentage) {
+      if (self.project == null) return;
+      const update = { quality_progress, total_tasks };
+      if (manual_check_percentage != null) update.manual_check_percentage = manual_check_percentage;
+      self.project = Object.assign({}, self.project, update);
     },
 
     fetchProject: flow(function* (options = {}) {
@@ -768,6 +787,10 @@ export const AppStore = types
           }
         } else if (isFilteredLabelStreamMode) {
           delete actionParams.selectedItems;
+        }
+        // 质检模式：URL 带 quality_check=1 时，next_task 请求携带该参数以走质检分发逻辑
+        if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("quality_check") === "1") {
+          actionParams.quality_check = 1;
         }
       }
 

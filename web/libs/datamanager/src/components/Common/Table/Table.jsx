@@ -159,7 +159,20 @@ export const Table = observer(
       },
     });
 
-    if (Object.keys(colOrder).length > 0) {
+    // 固定列始终在左侧且顺序不变；仅对“可选列”应用 colOrder 排序，避免固定列顺序与设计不一致
+    const fixedColumnCount = isQuickView ? 3 : 6;
+    if (Object.keys(colOrder).length > 0 && columns.length > fixedColumnCount + 1) {
+      const fixedPart = columns.slice(0, fixedColumnCount);
+      const showSourceCol = columns[columns.length - 1];
+      const optionalPart = columns.slice(fixedColumnCount, columns.length - 1);
+      optionalPart.sort((a, b) => {
+        const orderA = colOrder[a.id] ?? 999;
+        const orderB = colOrder[b.id] ?? 999;
+        return orderA < orderB ? -1 : 1;
+      });
+      columns.length = 0;
+      columns.push(...fixedPart, ...optionalPart, showSourceCol);
+    } else if (Object.keys(colOrder).length > 0) {
       columns.sort((a, b) => {
         return colOrder[a.id] < colOrder[b.id] ? -1 : 1;
       });
@@ -172,6 +185,7 @@ export const Table = observer(
       columns,
       data,
       cellViews,
+      fixedColumnCount,
     };
 
     const headerHeight = 43;

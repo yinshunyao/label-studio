@@ -142,6 +142,29 @@ const generateSampleTaskFromConfig = (config) => {
             { column1: "值1", column2: "值2", column3: "值3" },
             { column1: "值4", column2: "值5", column3: "值6" },
           ];
+        } else if (tagName === "paragraphs") {
+          // Paragraphs 需要数组格式，每个元素包含 nameKey 和 textKey 字段
+          const nameKey = node.getAttribute("nameKey") || node.getAttribute("namekey") || "author";
+          const textKey = node.getAttribute("textKey") || node.getAttribute("textkey") || "text";
+          
+          // 根据 key（已去掉$符号）判断是否是对话类型
+          const keyLower = key.toLowerCase();
+          if (keyLower.includes("humanmachinedialogue") || keyLower.includes("dialogue")) {
+            data[key] = [
+              { [nameKey]: "用户", [textKey]: "你好，我想预订一张明天去北京的机票。" },
+              { [nameKey]: "客服", [textKey]: "好的，请问您打算预订哪家航空公司的机票？" },
+              { [nameKey]: "用户", [textKey]: "帮我看看中国国航的，大概要2张。" },
+              { [nameKey]: "客服", [textKey]: "已为您查询到相关航班信息，请稍等。" },
+            ];
+          } else {
+            // 普通段落对话
+            data[key] = [
+              { [nameKey]: "Alice", [textKey]: "这是一段示例对话文本 #1" },
+              { [nameKey]: "Bob", [textKey]: "这是一段示例对话文本 #2" },
+              { [nameKey]: "Alice", [textKey]: "这是一段示例对话文本 #3" },
+              { [nameKey]: "Bob", [textKey]: "这是一段示例对话文本 #4" },
+            ];
+          }
         } else {
           // 其他类型，提供文本内容（不会作为 URL 加载）
           data[key] = `示例数据 - ${key}`;

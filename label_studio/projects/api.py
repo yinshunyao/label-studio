@@ -15,6 +15,7 @@ from core.utils.exceptions import LabelStudioDatabaseException, ProjectExistExce
 from core.utils.filterset_to_openapi_params import filterset_to_openapi_params
 from core.utils.io import find_dir, find_file, read_yaml
 from core.utils.serializer_to_openapi_params import serializer_to_openapi_params
+from data_manager.actions.next_task import _qc_progress_for_project
 from data_manager.functions import filters_ordering_selected_items_exist, get_prepared_queryset
 from django.conf import settings
 from django.db import IntegrityError
@@ -450,8 +451,13 @@ class ProjectNextTaskAPI(generics.RetrieveAPIView):
         project = self.get_object()
         dm_queue = filters_ordering_selected_items_exist(request.data)
         prepared_tasks = get_prepared_queryset(request, project)
+        quality_check = request.GET.get('quality_check') == '1' or (
+            isinstance(request.data, dict) and request.data.get('quality_check') == 1
+        )
 
-        next_task, queue_info = get_next_task(request.user, prepared_tasks, project, dm_queue)
+        next_task, queue_info = get_next_task(
+            request.user, prepared_tasks, project, dm_queue, quality_check=quality_check
+        )
 
         if next_task is None:
             raise NotFound(f'There are no tasks for {request.user}')
@@ -462,6 +468,11 @@ class ProjectNextTaskAPI(generics.RetrieveAPIView):
         response = serializer.data
 
         response['queue'] = queue_info
+        if quality_check:
+            quality_checked, total_tasks, manual_check_percentage = _qc_progress_for_project(project)
+            response['quality_progress'] = quality_checked
+            response['total_tasks'] = total_tasks
+            response['manual_check_percentage'] = manual_check_percentage
         return Response(response)
 
 

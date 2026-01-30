@@ -109,12 +109,16 @@ class ContextLog(object):
         if view_name == 'data_manager:dm-actions' and payload['values'].get('id') == 'next_task':
             self._assert_type_in_test(dict, payload['response'], view_name)
             new_response = {}
+            # 质检无任务时返回 noTask，无 drafts 等字段，直接精简后返回避免 KeyError
+            resp = payload.get('response') or {}
+            if resp.get('noTask') is True:
+                payload['response'] = {k: resp[k] for k in ('noTask', 'quality_progress', 'total_tasks', 'manual_check_percentage') if k in resp}
+                return
             self._assert_field_in_test('drafts', payload['response'], view_name)
+            drafts = payload['response'].get('drafts')
             new_response['drafts'] = (
-                len(payload['response']['drafts'])
-                if isinstance(payload['response']['drafts'], list)
-                else payload['response']['drafts']
-            )
+                len(drafts) if isinstance(drafts, list) else drafts
+            ) if drafts is not None else 0
             for key in [
                 'id',
                 'inner_id',

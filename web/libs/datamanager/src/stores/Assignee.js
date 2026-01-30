@@ -65,14 +65,17 @@ export const Assignee = types
         reviewed: false,
       };
     } else {
-      const { user_id, annotated, review, reviewed, ...user } = sn;
+      const { user_id, user: userField, id: idField, annotated, review, reviewed, ...user } = sn;
+
+      // 后端可能返回 user_id 或 user 作为用户 id；id 可能单独存在或与 user 一致
+      const userId = user_id ?? userField;
+      const id = idField ?? userId;
 
       // When global user fetching is disabled, always create user objects, otherwise use references via user id
-      // If we only have user_id and no other user properties, just use the user_id as reference
       const hasUserProperties = Object.keys(user).length > 0;
       result = {
-        id: user_id,
-        user: isFF(FF_DISABLE_GLOBAL_USER_FETCHING) && hasUserProperties ? { id: user_id, ...user } : user_id, // Use user_id as reference
+        id: id ?? userId,
+        user: isFF(FF_DISABLE_GLOBAL_USER_FETCHING) && hasUserProperties ? { id: userId, ...user } : (userId ?? user_id),
         annotated,
         review,
         reviewed,

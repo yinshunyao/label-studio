@@ -82,6 +82,42 @@ class App extends Component {
   }
 
   renderNothingToLabel(store) {
+    const hasNavigateToDataList = typeof getEnv(store).events?.invoke === "function" && getEnv(store).events?.hasEvent?.("navigateToDataList");
+    const isQualityCheckMode =
+      typeof window !== "undefined" && new URLSearchParams(window.location.search).get("quality_check") === "1";
+    // 完成页入口日志：确认是否进入完成页、是否识别为质检模式（便于排查「QC 完成页」未打印）
+    console.log("[完成页] renderNothingToLabel", {
+      noTask: store.noTask,
+      isQualityCheckMode,
+      search: typeof window !== "undefined" ? window.location.search : "",
+      queuePosition: store.queuePosition,
+      queueTotal: store.queueTotal,
+      qcManualCheckPercentage: store.qcManualCheckPercentage,
+    });
+    // 质检模式：依据 quality_progress（已质检数）/ total_tasks（总任务数）计算比例，与任务配置「抽样检查比例」比较
+    let subTitle = "队列中的所有任务已完成";
+    if (isQualityCheckMode) {
+      const totalTasks = Number(store.queueTotal) || 0;
+      const qualityProgress = Number(store.queuePosition) ?? 0; // 无任务时 store 中为已质检数
+      const ratioPct = totalTasks > 0 ? (qualityProgress / totalTasks) * 100 : 0;
+      let thresholdPct = Number(store.qcManualCheckPercentage);
+      if (Number.isNaN(thresholdPct)) thresholdPct = 0;
+      if (thresholdPct > 0 && thresholdPct <= 1) thresholdPct = thresholdPct * 100;
+      const reachedSampling = totalTasks > 0 && ratioPct >= thresholdPct - 0.01;
+      console.log("[QC 完成页]", {
+        qualityProgress: store.queuePosition,
+        totalTasks: store.queueTotal,
+        qcManualCheckPercentage: store.qcManualCheckPercentage,
+        ratioPct: ratioPct.toFixed(2),
+        thresholdPct,
+        reachedSampling,
+        subTitle: reachedSampling ? "已达到抽样检查比例" : "当前暂无待质检任务",
+      });
+      subTitle = reachedSampling
+        ? "队列中的任务已达到抽样检查比例"
+        : "当前暂无待质检任务";
+    }
+
     return (
       <div
         className={cn("editor").toClassName()}
@@ -94,17 +130,29 @@ class App extends Component {
         }}
       >
         <Result status="success" title={getEnv(this.props.store).messages.NO_NEXT_TASK} />
-        <div className={cn("sub__result").toClassName()}>队列中的所有任务已完成</div>
-        {store.taskHistory.length > 0 && (
-          <Button
-            onClick={(e) => store.prevTask(e, true)}
-            variant="neutral"
-            className="mx-0 my-4"
-            aria-label="上一个任务"
-          >
-            前往上一个任务
-          </Button>
-        )}
+        <div className={cn("sub__result").toClassName()}>{subTitle}</div>
+        <div style={{ display: "flex", gap: 12, marginTop: 16, flexWrap: "wrap", justifyContent: "center" }}>
+          {store.taskHistory.length > 0 && (
+            <Button
+              onClick={(e) => store.prevTask(e, true)}
+              variant="neutral"
+              className="mx-0 my-4"
+              aria-label="上一个任务"
+            >
+              前往上一个任务
+            </Button>
+          )}
+          {hasNavigateToDataList && (
+            <Button
+              onClick={() => getEnv(store).events.invoke("navigateToDataList")}
+              variant="neutral"
+              className="mx-0 my-4"
+              aria-label="返回任务数据列表"
+            >
+              返回任务数据列表
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
@@ -208,9 +256,24 @@ class App extends Component {
     const root = as.selected && as.selected.root;
     const { settings } = store;
 
+    console.log("[LSF App render]", { noTask: store.noTask, isLoading: store.isLoading, hasRoot: !!root });
+
     if (store.isLoading) return this.renderLoader();
 
     if (store.noTask) return this.renderNothingToLabel(store);
+
+    // 质检模式：已达到抽样检查比例时也跳转到「任务质检完成页面」（与标注完成页一致）
+    const isQualityCheckMode =
+      typeof window !== "undefined" && new URLSearchParams(window.location.search).get("quality_check") === "1";
+    if (isQualityCheckMode) {
+      const totalTasks = Number(store.queueTotal) || 0;
+      const qualityProgressForRatio = Math.max(0, (Number(store.queuePosition) || 0) - 1);
+      const ratioPct = totalTasks > 0 ? (qualityProgressForRatio / totalTasks) * 100 : 0;
+      let thresholdPct = Number(store.qcManualCheckPercentage);
+      if (Number.isNaN(thresholdPct)) thresholdPct = 0;
+      if (thresholdPct > 0 && thresholdPct <= 1) thresholdPct = thresholdPct * 100;
+      if (totalTasks > 0 && ratioPct >= thresholdPct - 0.01) return this.renderNothingToLabel(store);
+    }
 
     if (store.noAccess) return this.renderNoAccess();
 

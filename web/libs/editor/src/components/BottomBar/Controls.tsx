@@ -79,8 +79,9 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
     const disabled = !annotationEditable || store.isSubmitting || historySelected || isInProgress;
     const submitDisabled = store.hasInterface("annotations:deny-empty") && results.length === 0;
 
-    // 检测是否为质检模式
+    // 检测 URL 模式：查看(view=1)、标注(annotation=1)、质检(quality_check=1)
     const urlParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+    const isViewMode = urlParams.get("view") === "1";
     const isQualityCheckMode = urlParams.get("quality_check") === "1";
 
     // 获取用户角色
@@ -327,11 +328,23 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
     const isAnnotatingStatus = isStatusMatch(statusToCheck, ["标注中"]);
 
     // 根据任务状态控制标注的可编辑性
+    // 查看模式(view=1)：所有标注只读，不可操作
     // 标注员：在"标注中"、"整改中"、"质检中"、"复检中"状态时可以编辑
     // 质检员：只有在"质检中"或"复检中"状态时才能编辑
     // 其他状态：不允许编辑
     useEffect(() => {
       if (!annotation) return;
+
+      // 查看模式：强制只读，标注框不可移动，按钮不展示
+      if (isViewMode) {
+        if (typeof annotation.setReadonly === "function") {
+          annotation.setReadonly(true);
+        }
+        if (typeof annotation.setEditable === "function") {
+          annotation.setEditable(false);
+        }
+        return;
+      }
 
       const currentStatus = finalTaskStatus || statusToCheck;
       if (!currentStatus) {
@@ -379,6 +392,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
     }, [
       finalTaskStatus,
       statusToCheck,
+      isViewMode,
       isQualityCheckMode,
       isQualityInspector,
       annotation,
@@ -781,6 +795,11 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
         task,
       ],
     );
+
+    // 查看模式(view=1)：不展示任何操作按钮，仅由父级 BottomBar 展示子任务状态；标注已通过 useEffect 设为只读
+    if (isViewMode) {
+      return <div className={cn("controls").toClassName()} />;
+    }
 
     // 如果是质检模式，显示质检按钮
     // 只有在 task.task_status 为"质检中"（QUALITY_CHECKING）或"复检中"（RECHECK）时，按钮才可操作

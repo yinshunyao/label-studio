@@ -72,25 +72,36 @@ export const CurrentTask = observer(({ store }) => {
 
   // Memoized messages for previous button
   const prevButtonMessage = useMemo(() => {
-    return !store.canGoPrevTask ? "No previous task" : "Previous task";
+    return !store.canGoPrevTask ? "没有上一个任务" : "上一个任务";
   }, [store.canGoPrevTask]);
 
   // Memoized messages for next button
   const nextButtonMessage = useMemo(() => {
     if (requiresAnnotationSubmission) {
-      return "Submit an annotation to continue";
+      return "请先提交标注以继续";
     }
     if (canNavigateNext) {
-      return "Next task";
+      return "下一个任务";
     }
     if (canPostponeTask) {
-      return "Postpone task";
+      return "推迟任务";
     }
     if (!canSkipOrPostpone) {
-      return "Cannot postpone: task cannot be skipped";
+      return "无法推迟：任务不能被跳过";
     }
-    return "No next task available";
+    return "没有可用的下一个任务";
   }, [requiresAnnotationSubmission, canNavigateNext, canPostponeTask, canSkipOrPostpone]);
+
+  // 质检模式：任务视图中根据「已质检数/总任务数」判断是否达到抽样比例（当前任务未计入，故用 queuePosition - 1）
+  const isQualityCheckMode =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("quality_check") === "1";
+  const totalTasks = Number(store.queueTotal) || 0;
+  const qualityProgressForRatio = Math.max(0, (Number(store.queuePosition) || 0) - 1);
+  const ratioPct = totalTasks > 0 ? (qualityProgressForRatio / totalTasks) * 100 : 0;
+  let thresholdPct = Number(store.qcManualCheckPercentage);
+  if (Number.isNaN(thresholdPct)) thresholdPct = 0;
+  if (thresholdPct > 0 && thresholdPct <= 1) thresholdPct = thresholdPct * 100;
+  const reachedSampling = isQualityCheckMode && totalTasks > 0 && ratioPct >= thresholdPct - 0.01;
 
   return (
     <div className={cn("topbar").elem("section").toClassName()}>
@@ -108,15 +119,20 @@ export const CurrentTask = observer(({ store }) => {
           {store.task.id ?? guidGenerator()}
           {historyEnabled &&
             showCounter &&
-            (isFF(FF_TASK_COUNT_FIX) ? (
+            (isFF(FF_TASK_COUNT_FIX) || isQualityCheckMode || (Number(store.queueTotal) > 0)) ? (
               <div className={cn("current-task").elem("task-count").toClassName()}>
-                {store.queuePosition} of {store.queueTotal}
+                {store.queuePosition} / {store.queueTotal}
+                {reachedSampling && (
+                  <span className={cn("current-task").elem("qc-reached").toClassName()}>
+                    已达到抽样检查比例
+                  </span>
+                )}
               </div>
             ) : (
               <div className={cn("current-task").elem("task-count").toClassName()}>
-                {currentIndex} of {store.taskHistory.length}
+                {currentIndex} / {store.taskHistory.length}
               </div>
-            ))}
+            )}
         </div>
         {historyEnabled && (
           <div

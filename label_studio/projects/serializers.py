@@ -473,7 +473,33 @@ class TaskConfigSerializer(serializers.Serializer):
         allow_empty=True,
         help_text='任务成员列表，格式：[{"user_id": 1, "username": "user1", "first_name": "名", "last_name": "姓", "role": "标注员"}]'
     )
-    
+    task_sort_method = serializers.ChoiceField(
+        choices=['id_asc', 'random', 'prediction_score'],
+        required=False,
+        default='id_asc',
+        help_text='任务排序方法：id_asc=按任务ID升序，random=随机，prediction_score=按预测得分（最低优先）'
+    )
+    # 步骤2 第3部分: 标注重叠配置
+    annotator_count_per_task = serializers.IntegerField(
+        required=False,
+        default=1,
+        min_value=1,
+        max_value=3,
+        help_text='单个任务分配标注员数量（1-3）'
+    )
+    calculate_consistency = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text='是否计算标注一致性'
+    )
+    consistency_threshold = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+        max_value=100,
+        help_text='一致性阈值（0-100）'
+    )
+
     # 步骤3: 模板选择
     template_category = serializers.CharField(required=False, allow_blank=True, allow_null=True, help_text='模板分类')
     template_id = serializers.CharField(required=False, allow_blank=True, allow_null=True, help_text='模板ID')

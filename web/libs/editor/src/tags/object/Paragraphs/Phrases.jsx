@@ -207,7 +207,7 @@ export const Phrases = observer(({ item, playingId, activeRef, setIsInViewPort, 
     const handlePhraseClick = isFF(FF_NER_SELECT_ALL) ? () => item.seekToPhrase(idx) : undefined;
 
     return (
-      <div className={styles.phraseContainer}>
+      <div key={`${item.name}-${idx}`} className={styles.phraseContainer}>
         {isContentVisible && !isNaN(v.start) && (
           <Button
             look="string"
@@ -238,7 +238,6 @@ export const Phrases = observer(({ item, playingId, activeRef, setIsInViewPort, 
         )}
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
         <div
-          key={`${item.name}-${idx}`}
           ref={(el) => {
             phraseRefs.current[idx] = el;
             if (isActive && activeRef) activeRef.current = el;

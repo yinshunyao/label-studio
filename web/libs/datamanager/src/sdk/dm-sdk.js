@@ -409,12 +409,15 @@ export class DataManager {
   initLSF(element) {
     if (this.lsf) return;
 
+    const isQualityCheckMode =
+      typeof window !== "undefined" && new URLSearchParams(window.location.search).get("quality_check") === "1";
     this.lsf = new LSFWrapper(this, element, {
       ...this.labelStudioOptions,
       task: this.store.taskStore.selected,
       preload: this.preload,
       // annotation: this.store.annotationStore.selected,
       isLabelStream: this.mode === "labelstream",
+      isQualityCheckMode,
     });
   }
 

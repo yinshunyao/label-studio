@@ -190,12 +190,14 @@ export const instruments = {
 
     return <ShowAnnotationsToggle />;
   },
-  // 全部标注按钮（标注员）
+  // 全部标注按钮（标注员）；查看模式(view=1)下不展示、不可操作
   "annotate-all-button": ({ size }) => {
     const AnnotateAllButton = inject(({ store }) => {
       const [loading, setLoading] = useState(false);
       const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
       const isAnnotator = userRole === "annotator" || userRole === "AN";
+      const isViewMode =
+        typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "1";
 
       const handleAnnotateAll = useCallback(async () => {
         if (!isAnnotator || !store.project?.id) return;
@@ -237,7 +239,7 @@ export const instruments = {
         }
       }, [isAnnotator, store]);
 
-      if (!isAnnotator) return null;
+      if (isViewMode || !isAnnotator) return null;
 
       return (
         <Button size={size} onClick={handleAnnotateAll} disabled={loading}>
@@ -248,12 +250,14 @@ export const instruments = {
 
     return <AnnotateAllButton />;
   },
-  // 全部撤销按钮（标注员）
+  // 全部撤销按钮（标注员）；查看模式(view=1)下不展示、不可操作
   "revoke-all-button": ({ size }) => {
     const RevokeAllButton = inject(({ store }) => {
       const [loading, setLoading] = useState(false);
       const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
       const isAnnotator = userRole === "annotator" || userRole === "AN";
+      const isViewMode =
+        typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "1";
 
       const handleRevokeAll = useCallback(async () => {
         if (!isAnnotator || !store.project?.id) return;
@@ -297,7 +301,7 @@ export const instruments = {
         }
       }, [isAnnotator, store]);
 
-      if (!isAnnotator) return null;
+      if (isViewMode || !isAnnotator) return null;
 
       return (
         <Button size={size} onClick={handleRevokeAll} disabled={loading}>

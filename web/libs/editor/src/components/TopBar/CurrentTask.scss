@@ -27,6 +27,14 @@
     color: var(--color-neutral-content);
     font-size: 11px;
     user-select: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__qc-reached {
+    font-size: 10px;
+    color: var(--color-positive-content, #0a6b44);
   }
 
   &__history-controls {

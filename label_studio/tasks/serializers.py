@@ -870,6 +870,12 @@ class NextTaskSerializer(TaskWithAnnotationsAndPredictionsAndDraftsSerializer):
     def get_annotations(self, task):
         result = []
         if self.context.get('annotations', False):
+            # 质检模式：返回该任务所有 annotations，供前端选中并 PATCH 提交质检结果（否则会新建无 pk 的 annotation 导致 PATCH /api/annotations/null）
+            if self.context.get('quality_check', False):
+                annotations = task.annotations
+                return AnnotationSerializer(
+                    annotations, many=True, read_only=True, default=[], context=self.context
+                ).data
             annotations = super().get_annotations(task)
             user = self.context['request'].user
             for annotation in annotations:

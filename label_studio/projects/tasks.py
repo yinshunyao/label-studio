@@ -327,6 +327,12 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
             deleted_count = Task.objects.filter(project=project).delete()[0]
             logger.info(f"Deleted {deleted_count} existing tasks for project {project_id}")
         
+        # 标注员数量（标注重叠）：优先使用 task_config.annotator_count_per_task，与启动任务时一致
+        overlap_value = config.get('annotator_count_per_task')
+        if overlap_value is None:
+            overlap_value = getattr(project, 'maximum_annotations', 1)
+        overlap_value = max(1, min(3, int(overlap_value)))
+        
         # 批量创建Task对象
         tasks_to_create = []
         batch_size = 1000  # 每批创建1000个任务
@@ -339,7 +345,7 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
                 task = Task(
                     data=task_data,
                     project=project,
-                    overlap=project.maximum_annotations,
+                    overlap=overlap_value,
                     is_labeled=False,
                     total_predictions=0,
                     total_annotations=0,

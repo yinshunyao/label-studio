@@ -141,9 +141,19 @@ def get_fields_for_evaluation(prepare_params, user, skip_regular=True):
 
 def apply_ordering(queryset, ordering, project, request, view_data=None):
     if ordering:
+        raw_field_name = ordering[0]
+        # 任务排序方法：随机
+        if raw_field_name == '?':
+            return queryset.order_by('?')
+        # 任务排序方法：按预测得分（最低优先）
+        if raw_field_name == 'prediction_score':
+            from django.db.models import Min
+            queryset = queryset.annotate(
+                _min_prediction_score=Min('predictions__score')
+            ).order_by(F('_min_prediction_score').asc(nulls_last=True))
+            return queryset
 
         preprocess_field_name = load_func(settings.PREPROCESS_FIELD_NAME)
-        raw_field_name = ordering[0]
         numeric_ordering = False
         unsigned_field_name = raw_field_name.lstrip('-+')
         if (

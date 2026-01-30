@@ -25,9 +25,11 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
   const triggerRef = useRef();
   const [isOpen, setIsOpen] = useState(false);
 
-  // 检查是否是质检模式
-  const urlParams = new URLSearchParams(window.location.search);
+  // 检查是否是质检模式、查看模式
+  const urlParams =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const isQualityCheckMode = urlParams.get("quality_check") === "1";
+  const isViewMode = urlParams.get("view") === "1";
   const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
   const isQualityInspector = userRole === "quality_inspector" || userRole === "quality_checker" || userRole === "qc";
   const showQualityCheckText = isQualityCheckMode || isQualityInspector;
@@ -89,6 +91,13 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
 
   selectedCount;
 
+  // 查看模式(view=1)：不展示「标注所有任务」「标注显示的任务」，查看用户不可操作
+  if (isViewMode) return null;
+
+  // 标注模式：隐藏「标注显示的任务」，暂时不需要该操作（设计文档 二、标注模式页面设计 第 5 点）
+  // 质检模式：隐藏「质检显示的任务」，仅保留「质检所有任务」按钮（设计文档 二、质检模式页面设计 第 6 点）
+  const hideLabelVisibleOption = true;
+
   return canLabel ? (
     <Interface name="labelButton">
       <div>
@@ -98,7 +107,7 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
             variant="primary"
             look="outlined"
             disabled={disabled}
-            style={primaryStyle}
+            style={hideLabelVisibleOption ? { ...primaryStyle, borderTopRightRadius: 4, borderBottomRightRadius: 4 } : primaryStyle}
             onClick={onLabelAll}
           >
             {selectedCount
@@ -109,20 +118,20 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
                 ? "质检所有任务"
                 : "标注所有任务"}
           </Button>
-          <Dropdown.Trigger
-            align="bottom-right"
-            content={
-              <Menu size="compact">
-                <Menu.Item onClick={onLabelVisible}>
-                  {showQualityCheckText ? "质检显示的任务" : "标注显示的任务"}
-                </Menu.Item>
-              </Menu>
-            }
-          >
-            <Button size={size} look="outlined" variant="primary" aria-label={"切换打开"}>
-              <IconChevronDown />
-            </Button>
-          </Dropdown.Trigger>
+          {!hideLabelVisibleOption && (
+            <Dropdown.Trigger
+              align="bottom-right"
+              content={
+                <Menu size="compact">
+                  <Menu.Item onClick={onLabelVisible}>标注显示的任务</Menu.Item>
+                </Menu>
+              }
+            >
+              <Button size={size} look="outlined" variant="primary" aria-label={"切换打开"}>
+                <IconChevronDown />
+              </Button>
+            </Dropdown.Trigger>
+          )}
         </ButtonGroup>
       </div>
     </Interface>

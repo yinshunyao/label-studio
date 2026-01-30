@@ -1,0 +1,672 @@
+[
+  {
+    "id": "L1-01",
+    "code": "urban_road",
+    "name": "城市道路业务场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "涵盖城市道路本体及其附属设施的全生命周期管理，包括设施建档、检测养护、通行组织、安全防控与机电运维。",
+    "server_business": "道路资产管理系统、智能交通管控平台、道路养护调度系统",
+    "data_composition": "道路几何信息、路面状况数据、交通流量数据、视频监控、养护工单、机电设备状态"
+  },
+  {
+    "id": "L2-01-01",
+    "code": "road_facility_management",
+    "name": "道路设施管理",
+    "level": 2,
+    "parent_scenario": "L1-01",
+    "definition": "对道路、路基、路面、标志标线、护栏等设施进行台账建立、空间定位与状态跟踪。",
+    "server_business": "道路设施台账管理、GIS空间数据库",
+    "data_composition": "设施编码、位置坐标、材质类型、建设年代、权属信息、BIM/CIM模型"
+  },
+  {
+    "id": "L2-01-02",
+    "code": "road_inspection_maintenance",
+    "name": "道路检测养护管理",
+    "level": 2,
+    "parent_scenario": "L1-01",
+    "definition": "通过人工或智能手段对道路病害进行检测，并制定养护计划与执行维修作业。",
+    "server_business": "智能巡检系统、养护工程管理系统",
+    "data_composition": "裂缝/坑槽图像、平整度数据、检测报告、维修记录、养护成本数据"
+  },
+  {
+    "id": "L2-01-03",
+    "code": "road_traffic_guarantee",
+    "name": "通行保障管理",
+    "level": 2,
+    "parent_scenario": "L1-01",
+    "definition": "优化交通组织，调控信号配时，保障道路通行效率与秩序。",
+    "server_business": "交通信号控制系统、交通诱导平台",
+    "data_composition": "实时车流数据、信号灯状态、事件报警、OD出行数据、拥堵指数"
+  },
+  {
+    "id": "L2-01-04",
+    "code": "road_safety_management",
+    "name": "道路安全管理",
+    "level": 2,
+    "parent_scenario": "L1-01",
+    "definition": "识别交通安全风险，处置突发事件，预防事故发生。",
+    "server_business": "交通安全风险预警系统、应急指挥平台",
+    "data_composition": "事故记录、隐患点位、气象数据、应急资源分布、视频事件片段"
+  },
+  {
+    "id": "L2-01-05",
+    "code": "road_electromechanical_maintenance",
+    "name": "道路机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-01",
+    "definition": "对道路配套的监控、照明、信号、通信等机电设备进行运行监控与维护。",
+    "server_business": "机电设备运维平台、IoT设备管理",
+    "data_composition": "设备运行日志、故障告警、电力消耗、远程控制指令、传感器读数"
+  },
+  {
+    "id": "L1-02",
+    "code": "bridge_tunnel",
+    "name": "桥隧业务场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "针对桥梁与隧道结构及其附属系统的健康监测、养护维修、通行管控与安全保障。",
+    "server_business": "桥隧健康监测系统、结构安全评估平台",
+    "data_composition": "结构位移/应力数据、视频巡检、荷载信息、环境温湿度、BIM模型"
+  },
+  {
+    "id": "L2-02-01",
+    "code": "bridge_tunnel_facility_management",
+    "name": "桥隧设施管理",
+    "level": 2,
+    "parent_scenario": "L1-02",
+    "definition": "建立桥隧主体结构及附属设施的数字档案与空间信息库。",
+    "server_business": "桥隧资产管理系统",
+    "data_composition": "设计图纸、竣工资料、构件清单、三维模型、检测历史"
+  },
+  {
+    "id": "L2-02-02",
+    "code": "bridge_tunnel_inspection_maintenance",
+    "name": "桥隧检测养护管理",
+    "level": 2,
+    "parent_scenario": "L1-02",
+    "definition": "定期开展结构检测，实施防腐、加固等专项养护工程。",
+    "server_business": "结构检测任务调度、养护工程管理",
+    "data_composition": "裂缝/锈蚀图像、超声波/雷达检测数据、维修方案、施工记录"
+  },
+  {
+    "id": "L2-02-03",
+    "code": "bridge_tunnel_traffic_guarantee",
+    "name": "桥隧通行保障管理",
+    "level": 2,
+    "parent_scenario": "L1-02",
+    "definition": "管控特殊车辆通行，优化交通流，应对恶劣天气影响。",
+    "server_business": "桥隧通行许可系统、限行管控平台",
+    "data_composition": "车型识别数据、限高限重规则、气象预警、车速监测"
+  },
+  {
+    "id": "L2-02-04",
+    "code": "bridge_tunnel_safety_management",
+    "name": "桥隧安全管理",
+    "level": 2,
+    "parent_scenario": "L1-02",
+    "definition": "防范结构失稳、火灾、危化品泄漏等重大安全风险。",
+    "server_business": "桥隧安全应急系统、风险一张图",
+    "data_composition": "应急预案、危险源清单、疏散路线、消防联动记录"
+  },
+  {
+    "id": "L2-02-05",
+    "code": "bridge_tunnel_electromechanical_maintenance",
+    "name": "桥隧机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-02",
+    "definition": "运维通风、照明、消防、监控、广播等机电系统。",
+    "server_business": "机电一体化运维平台",
+    "data_composition": "风机/水泵状态、CO浓度、视频流、设备维保周期"
+  },
+  {
+    "id": "L1-03",
+    "code": "transportation_infrastructure",
+    "name": "交通设施场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "覆盖公交、轮渡、轨道交通等客运设施的建设、运营与服务管理。",
+    "server_business": "综合交通运营调度中心、乘客信息服务系统",
+    "data_composition": "站点信息、车辆位置、客流数据、票务记录、服务评价"
+  },
+  {
+    "id": "L2-03-01",
+    "code": "bus_facility_management",
+    "name": "公共汽电车客运设施管理",
+    "level": 2,
+    "parent_scenario": "L1-03",
+    "definition": "管理公交场站、候车亭、充电桩等基础设施。",
+    "server_business": "公交场站管理系统",
+    "data_composition": "场站平面图、充电桩功率、候车亭状态、用地权属"
+  },
+  {
+    "id": "L2-03-02",
+    "code": "ferry_facility_management",
+    "name": "客运轮渡设施管理",
+    "level": 2,
+    "parent_scenario": "L1-03",
+    "definition": "管理码头、栈桥、候船厅及助航导航设施。",
+    "server_business": "轮渡码头资产系统",
+    "data_composition": "水深数据、泊位信息、潮汐表、船舶靠泊记录"
+  },
+  {
+    "id": "L2-03-03",
+    "code": "rail_transit_facility_management",
+    "name": "轨道交通设施管理",
+    "level": 2,
+    "parent_scenario": "L1-03",
+    "definition": "管理轨道、车站、车辆段及供电、通信等专业系统。",
+    "server_business": "轨道交通设施台账系统",
+    "data_composition": "轨道几何参数、屏蔽门状态、AFC设备信息、供电拓扑"
+  },
+  {
+    "id": "L2-03-04",
+    "code": "transportation_operation_service",
+    "name": "交通设施运营服务管理",
+    "level": 2,
+    "parent_scenario": "L1-03",
+    "definition": "优化班次调度、客流疏导、信息发布与乘客服务体验。",
+    "server_business": "智能调度系统、MaaS服务平台",
+    "data_composition": "发车时刻表、满载率、APP查询日志、投诉建议"
+  },
+  {
+    "id": "L2-03-05",
+    "code": "transportation_emergency_management",
+    "name": "交通设施应急管理",
+    "level": 2,
+    "parent_scenario": "L1-03",
+    "definition": "应对设备故障、自然灾害、公共安全事件等突发情况。",
+    "server_business": "交通应急指挥系统",
+    "data_composition": "应急预案、应急队伍、物资库存、演练记录"
+  },
+  {
+    "id": "L2-03-06",
+    "code": "transportation_compliance_management",
+    "name": "交通设施合规管理",
+    "level": 2,
+    "parent_scenario": "L1-03",
+    "definition": "确保设施建设与运营符合国家法规、技术标准与安全规范。",
+    "server_business": "合规审查系统、标准知识库",
+    "data_composition": "法规条文、验收报告、审计记录、整改通知"
+  },
+  {
+    "id": "L1-04",
+    "code": "gas_supply",
+    "name": "燃气设施场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "对燃气输配系统进行全链条监控，保障供气安全与稳定。",
+    "server_business": "智慧燃气SCADA系统、用户服务系统",
+    "data_composition": "管网压力/流量、阀门状态、用户用气量、泄漏报警"
+  },
+  {
+    "id": "L2-04-01",
+    "code": "gas_facility_basic_management",
+    "name": "燃气设施基础管理",
+    "level": 2,
+    "parent_scenario": "L1-04",
+    "definition": "建立门站、储罐、调压站、管网等设施的基础档案。",
+    "server_business": "燃气GIS系统",
+    "data_composition": "管材管径、埋深信息、阀门井坐标、设计压力"
+  },
+  {
+    "id": "L2-04-02",
+    "code": "gas_inspection_maintenance",
+    "name": "燃气设施检测养护管理",
+    "level": 2,
+    "parent_scenario": "L1-04",
+    "definition": "开展管道泄漏检测、防腐层修复、设备检修等作业。",
+    "server_business": "巡检任务派发系统",
+    "data_composition": "激光检测数据、防腐层电阻、维修工单、巡检轨迹"
+  },
+  {
+    "id": "L2-04-03",
+    "code": "gas_distribution_operation",
+    "name": "燃气输配运营管理",
+    "level": 2,
+    "parent_scenario": "L1-04",
+    "definition": "调度气源，监控输配过程，实现供需平衡与计费管理。",
+    "server_business": "输配调度平台、抄表计费系统",
+    "data_composition": "瞬时流量、日用量曲线、调压器设定值、账单数据"
+  },
+  {
+    "id": "L2-04-04",
+    "code": "gas_safety_management",
+    "name": "燃气安全管理",
+    "level": 2,
+    "parent_scenario": "L1-04",
+    "definition": "预防和处置燃气泄漏、爆炸、中毒等安全事故。",
+    "server_business": "燃气安全预警平台",
+    "data_composition": "可燃气体浓度、报警位置、应急关阀记录、用户安检记录"
+  },
+  {
+    "id": "L2-04-05",
+    "code": "gas_electromechanical_maintenance",
+    "name": "燃气机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-04",
+    "definition": "运维加压机、调压器、远程终端单元（RTU）等设备。",
+    "server_business": "设备健康管理平台",
+    "data_composition": "电机振动、PLC日志、远程控制指令、备件更换记录"
+  },
+  {
+    "id": "L1-05",
+    "code": "water_supply",
+    "name": "供水设施场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "保障城市供水系统的水源、水厂、管网安全高效运行。",
+    "server_business": "智慧水务平台、DMA分区计量系统",
+    "data_composition": "水质指标、水压数据、泵站运行状态、用户水表读数"
+  },
+  {
+    "id": "L2-05-01",
+    "code": "water_facility_basic_management",
+    "name": "供水设施基础管理",
+    "level": 2,
+    "parent_scenario": "L1-05",
+    "definition": "管理取水口、水厂、清水池、泵站、供水管网等设施信息。",
+    "server_business": "供水资产管理系统",
+    "data_composition": "管材年限、阀门位置、水厂工艺流程图、水源保护区范围"
+  },
+  {
+    "id": "L2-05-02",
+    "code": "water_inspection_maintenance",
+    "name": "供水设施检测养护管理",
+    "level": 2,
+    "parent_scenario": "L1-05",
+    "definition": "进行水质抽检、管网检漏、设备保养与管道冲洗。",
+    "server_business": "智能检漏系统、水质监测平台",
+    "data_composition": "浊度/pH值、声波检漏信号、维修照片、冲洗记录"
+  },
+  {
+    "id": "L2-05-03",
+    "code": "water_supply_operation",
+    "name": "供水运营管理",
+    "level": 2,
+    "parent_scenario": "L1-05",
+    "definition": "调度水源，调节水压水量，服务用户用水需求。",
+    "server_business": "供水调度中心、客户服务系统",
+    "data_composition": "日供水量、区域压力、高峰时段负荷、用户报装信息"
+  },
+  {
+    "id": "L2-05-04",
+    "code": "water_safety_management",
+    "name": "供水安全管理",
+    "level": 2,
+    "parent_scenario": "L1-05",
+    "definition": "防范水源污染、爆管、水质异常等安全事件。",
+    "server_business": "供水安全应急系统",
+    "data_composition": "污染源清单、爆管报警、水质超标记录、应急水源切换日志"
+  },
+  {
+    "id": "L2-05-05",
+    "code": "water_electromechanical_maintenance",
+    "name": "供水机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-05",
+    "definition": "运维取水泵、加氯机、变频器、水质传感器等设备。",
+    "server_business": "泵站自动化系统",
+    "data_composition": "电流电压、加药量、设备启停次数、传感器校准记录"
+  },
+  {
+    "id": "L1-06",
+    "code": "drainage",
+    "name": "排水设施场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "管理雨水、污水收集、输送、处理及防汛排涝全过程。",
+    "server_business": "智慧排水系统、防汛指挥平台",
+    "data_composition": "液位数据、泵站启停、降雨量、污水COD浓度、管网CCTV视频"
+  },
+  {
+    "id": "L2-06-01",
+    "code": "drainage_facility_basic_management",
+    "name": "排水设施基础管理",
+    "level": 2,
+    "parent_scenario": "L1-06",
+    "definition": "建立雨污管网、检查井、泵站、污水处理厂等设施档案。",
+    "server_business": "排水GIS系统",
+    "data_composition": "管径坡度、流向信息、泵站设计流量、污水厂处理规模"
+  },
+  {
+    "id": "L2-06-02",
+    "code": "drainage_inspection_maintenance",
+    "name": "排水设施检测养护管理",
+    "level": 2,
+    "parent_scenario": "L1-06",
+    "definition": "开展管道清淤、疏通、修复及设备维护。",
+    "server_business": "养护作业管理系统",
+    "data_composition": "CCTV检测视频、淤积厚度、清淤量、修复材料记录"
+  },
+  {
+    "id": "L2-06-03",
+    "code": "drainage_operation",
+    "name": "排水运营管理",
+    "level": 2,
+    "parent_scenario": "L1-06",
+    "definition": "调度污水输送与处理，实施汛期排涝调控。",
+    "server_business": "排水调度平台、防汛预警系统",
+    "data_composition": "泵站液位、闸门开度、降雨预报、内涝点积水深度"
+  },
+  {
+    "id": "L2-06-04",
+    "code": "drainage_safety_management",
+    "name": "排水安全管理",
+    "level": 2,
+    "parent_scenario": "L1-06",
+    "definition": "防控溢流污染、内涝灾害及有限空间作业风险。",
+    "server_business": "排水安全风险管控平台",
+    "data_composition": "溢流口监测数据、内涝历史点、有毒气体检测、作业许可记录"
+  },
+  {
+    "id": "L2-06-05",
+    "code": "drainage_electromechanical_maintenance",
+    "name": "排水机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-06",
+    "definition": "运维排水泵、格栅机、鼓风机、除臭设备等。",
+    "server_business": "污水处理厂DCS系统",
+    "data_composition": "电机温度、格栅堵塞报警、曝气量、能耗数据"
+  },
+  {
+    "id": "L1-07",
+    "code": "heating",
+    "name": "供热设施场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "保障热源、热网、换热站安全稳定供热，提升能效与服务。",
+    "server_business": "智慧供热平台、室温采集系统",
+    "data_composition": "供水/回水温度、流量、压力、用户室温、热耗数据"
+  },
+  {
+    "id": "L2-07-01",
+    "code": "heating_facility_basic_management",
+    "name": "供热设施基础管理",
+    "level": 2,
+    "parent_scenario": "L1-07",
+    "definition": "管理热电厂、锅炉房、换热站、供热管网等设施信息。",
+    "server_business": "供热资产管理系统",
+    "data_composition": "管道保温类型、换热站位置、热力站设计负荷、用户接入信息"
+  },
+  {
+    "id": "L2-07-02",
+    "code": "heating_inspection_maintenance",
+    "name": "供热设施检测养护管理",
+    "level": 2,
+    "parent_scenario": "L1-07",
+    "definition": "进行管网查漏、保温修复、设备检修与水处理。",
+    "server_business": "供热巡检系统",
+    "data_composition": "红外热成像图、补水率、水质硬度、维修工单"
+  },
+  {
+    "id": "L2-07-03",
+    "code": "heating_operation",
+    "name": "供热运营管理",
+    "level": 2,
+    "parent_scenario": "L1-07",
+    "definition": "根据天气与需求调节供热参数，实现按需供热与计费。",
+    "server_business": "供热调度中心、分户计量系统",
+    "data_composition": "室外温度、设定温度曲线、热量表读数、用户缴费记录"
+  },
+  {
+    "id": "L2-07-04",
+    "code": "heating_safety_management",
+    "name": "供热安全管理",
+    "level": 2,
+    "parent_scenario": "L1-07",
+    "definition": "防范管网破裂、蒸汽烫伤、锅炉爆炸等安全事故。",
+    "server_business": "供热安全监控平台",
+    "data_composition": "超压报警、泄漏点定位、安全阀状态、应急抢修记录"
+  },
+  {
+    "id": "L2-07-05",
+    "code": "heating_electromechanical_maintenance",
+    "name": "供热机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-07",
+    "definition": "运维循环泵、补水泵、燃烧器、自控阀门等设备。",
+    "server_business": "供热设备健康管理系统",
+    "data_composition": "泵振动频谱、燃烧效率、PLC控制逻辑、备件库存"
+  },
+  {
+    "id": "L1-08",
+    "code": "lighting",
+    "name": "照明设施场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "实现城市照明设施的智能化控制、节能运行与安全维护。",
+    "server_business": "智慧照明平台、单灯控制系统",
+    "data_composition": "灯具开关状态、光照度、电能消耗、故障报警、地理坐标"
+  },
+  {
+    "id": "L2-08-01",
+    "code": "lighting_facility_basic_management",
+    "name": "照明设施基础管理",
+    "level": 2,
+    "parent_scenario": "L1-08",
+    "definition": "建立路灯、景观灯、配电箱等设施的台账与空间信息。",
+    "server_business": "照明资产数据库",
+    "data_composition": "灯具型号、功率、安装高度、控制回路、产权单位"
+  },
+  {
+    "id": "L2-08-02",
+    "code": "lighting_inspection_maintenance",
+    "name": "照明设施检测养护管理",
+    "level": 2,
+    "parent_scenario": "L1-08",
+    "definition": "开展灯具更换、线路检修、亮度校准等维护作业。",
+    "server_business": "照明养护工单系统",
+    "data_composition": "故障上报记录、维修人员轨迹、更换配件清单、照度测试报告"
+  },
+  {
+    "id": "L2-08-03",
+    "code": "lighting_operation",
+    "name": "照明运营管理",
+    "level": 2,
+    "parent_scenario": "L1-08",
+    "definition": "根据时间、光照、人流等条件智能调控照明策略。",
+    "server_business": "智能照明调度系统",
+    "data_composition": "开关灯计划、调光指令、节能量统计、节假日模式"
+  },
+  {
+    "id": "L2-08-04",
+    "code": "lighting_safety_management",
+    "name": "照明安全管理",
+    "level": 2,
+    "parent_scenario": "L1-08",
+    "definition": "防范漏电、短路、灯杆倾倒等用电与结构安全风险。",
+    "server_business": "照明安全监测系统",
+    "data_composition": "漏电电流、接地电阻、风速预警、倾斜传感器数据"
+  },
+  {
+    "id": "L2-08-05",
+    "code": "lighting_electromechanical_maintenance",
+    "name": "照明机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-08",
+    "definition": "运维智能控制器、光感器、通信模块、节能装置等。",
+    "server_business": "照明IoT设备管理平台",
+    "data_composition": "通信在线状态、固件版本、传感器校准值、能耗曲线"
+  },
+  {
+    "id": "L1-09",
+    "code": "sanitation",
+    "name": "环卫设施场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "管理垃圾收运、处理及公厕等环卫设施的高效清洁运行。",
+    "server_business": "智慧环卫平台、垃圾分类监管系统",
+    "data_composition": "垃圾满溢状态、车辆轨迹、处理厂排放数据、公厕使用人次"
+  },
+  {
+    "id": "L2-09-01",
+    "code": "sanitation_facility_basic_management",
+    "name": "环卫设施基础管理",
+    "level": 2,
+    "parent_scenario": "L1-09",
+    "definition": "建立垃圾中转站、焚烧厂、公厕、分类投放点等设施档案。",
+    "server_business": "环卫设施数字地图",
+    "data_composition": "设施容量、服务半径、处理工艺、排放标准、开放时间"
+  },
+  {
+    "id": "L2-09-02",
+    "code": "sanitation_inspection_maintenance",
+    "name": "环卫设施检测养护管理",
+    "level": 2,
+    "parent_scenario": "L1-09",
+    "definition": "进行设施清洗、设备检修、除臭系统维护等作业。",
+    "server_business": "环卫保洁调度系统",
+    "data_composition": "清洗频次记录、设备故障码、除臭剂用量、异味传感器数据"
+  },
+  {
+    "id": "L2-09-03",
+    "code": "sanitation_operation",
+    "name": "环卫运营管理",
+    "level": 2,
+    "parent_scenario": "L1-09",
+    "definition": "优化垃圾收运路线，监控处理过程，提升公厕服务水平。",
+    "server_business": "垃圾收运路径优化系统",
+    "data_composition": "车辆载重、收运时间窗、焚烧炉温、公厕满意度评价"
+  },
+  {
+    "id": "L2-09-04",
+    "code": "sanitation_safety_management",
+    "name": "环卫安全管理",
+    "level": 2,
+    "parent_scenario": "L1-09",
+    "definition": "防控渗滤液泄漏、废气超标、火灾爆炸等环境与安全风险。",
+    "server_business": "环卫安全风险预警系统",
+    "data_composition": "烟气排放监测、沼气浓度、消防喷淋记录、应急预案"
+  },
+  {
+    "id": "L2-09-05",
+    "code": "sanitation_electromechanical_maintenance",
+    "name": "环卫机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-09",
+    "definition": "运维垃圾压缩机、转运车、焚烧炉、除臭设备等机械电气系统。",
+    "server_business": "环卫设备远程诊断平台",
+    "data_composition": "液压压力、发动机转速、炉膛温度、设备运行小时数"
+  },
+  {
+    "id": "L1-10",
+    "code": "landscape_greening",
+    "name": "园林绿地场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "对公园、道路绿化等园林绿地进行生态养护与游憩服务管理。",
+    "server_business": "智慧园林管理系统、游客服务平台",
+    "data_composition": "植物种类、灌溉记录、游客流量、土壤墒情、病虫害图像"
+  },
+  {
+    "id": "L2-10-01",
+    "code": "landscape_facility_basic_management",
+    "name": "园林绿地基础管理",
+    "level": 2,
+    "parent_scenario": "L1-10",
+    "definition": "管理绿地范围、植物配置、园路、灌溉系统等基础信息。",
+    "server_business": "园林资源数据库",
+    "data_composition": "绿地CAD图纸、乔木胸径、草坪面积、喷头布局、古树编号"
+  },
+  {
+    "id": "L2-10-02",
+    "code": "landscape_maintenance",
+    "name": "园林绿地养护管理",
+    "level": 2,
+    "parent_scenario": "L1-10",
+    "definition": "实施修剪、浇灌、施肥、病虫害防治等日常养护作业。",
+    "server_business": "绿化养护任务系统",
+    "data_composition": "作业计划、农药使用记录、土壤pH值、无人机巡检影像"
+  },
+  {
+    "id": "L2-10-03",
+    "code": "landscape_operation",
+    "name": "园林绿地运营管理",
+    "level": 2,
+    "parent_scenario": "L1-10",
+    "definition": "提供游憩服务，组织文化活动，监测生态服务功能。",
+    "server_business": "公园预约系统、生态监测平台",
+    "data_composition": "入园人数、活动预约数据、负氧离子浓度、生物多样性记录"
+  },
+  {
+    "id": "L2-10-04",
+    "code": "landscape_safety_management",
+    "name": "园林绿地安全管理",
+    "level": 2,
+    "parent_scenario": "L1-10",
+    "definition": "保障古树名木、游客人身及设施安全，防范自然灾害。",
+    "server_business": "园林安全巡查系统",
+    "data_composition": "古树倾斜监测、防溺水警示、雷击风险区、应急避难路线"
+  },
+  {
+    "id": "L2-10-05",
+    "code": "landscape_electromechanical_maintenance",
+    "name": "园林机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-10",
+    "definition": "运维智能灌溉、景观照明、水泵、电动工具等设备。",
+    "server_business": "园林设备物联网平台",
+    "data_composition": "灌溉电磁阀状态、水泵流量、灯具功耗、工具使用时长"
+  },
+  {
+    "id": "L1-11",
+    "code": "utility_tunnel",
+    "name": "综合管廊设施场景",
+    "level": 1,
+    "parent_scenario": null,
+    "definition": "对地下综合管廊本体及入廊管线进行集中监控与协同运维。",
+    "server_business": "管廊统一监控平台、管线单位协同系统",
+    "data_composition": "舱室环境参数、管线运行数据、巡检机器人视频、入侵报警"
+  },
+  {
+    "id": "L2-11-01",
+    "code": "tunnel_facility_basic_management",
+    "name": "综合管廊基础管理",
+    "level": 2,
+    "parent_scenario": "L1-11",
+    "definition": "建立管廊结构、舱室划分、入廊管线（电力、通信、燃气等）的数字档案。",
+    "server_business": "管廊BIM/CIM平台",
+    "data_composition": "断面尺寸、管线排布图、入廊协议、产权信息、设计寿命"
+  },
+  {
+    "id": "L2-11-02",
+    "code": "tunnel_inspection_maintenance",
+    "name": "综合管廊检测养护管理",
+    "level": 2,
+    "parent_scenario": "L1-11",
+    "definition": "开展结构渗漏修复、管线接口检查、防火封堵维护等作业。",
+    "server_business": "管廊巡检机器人调度系统",
+    "data_composition": "红外热像图、甲烷浓度、裂缝宽度、机器人巡检轨迹"
+  },
+  {
+    "id": "L2-11-03",
+    "code": "tunnel_operation",
+    "name": "综合管廊运营管理",
+    "level": 2,
+    "parent_scenario": "L1-11",
+    "definition": "监控舱内环境，协调各管线单位运维，保障管廊正常运行。",
+    "server_business": "管廊运营调度中心",
+    "data_composition": "O2/CO浓度、温湿度、水泵启停、管线单位工单、出入登记"
+  },
+  {
+    "id": "L2-11-04",
+    "code": "tunnel_safety_management",
+    "name": "综合管廊安全管理",
+    "level": 2,
+    "parent_scenario": "L1-11",
+    "definition": "防范火灾、燃气泄漏、结构坍塌等重大安全事故。",
+    "server_business": "管廊安全应急指挥系统",
+    "data_composition": "火灾报警位置、气体超标阈值、逃生指示状态、应急电源切换记录"
+  },
+  {
+    "id": "L2-11-05",
+    "code": "tunnel_electromechanical_maintenance",
+    "name": "综合管廊机电运维管理",
+    "level": 2,
+    "parent_scenario": "L1-11",
+    "definition": "运维通风、排水、照明、消防、监控、通信等系统设备。",
+    "server_business": "管廊机电一体化运维平台",
+    "data_composition": "风机转速、排水泵液位、摄像头清晰度、消防水压、UPS电量"
+  }
+]

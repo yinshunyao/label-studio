@@ -8,14 +8,19 @@ import "./TableRow.scss";
 import { TableContext, tableCN } from "../TableContext";
 import { getProperty, getStyle } from "../utils";
 
-const CellRenderer = observer(({ col: colInput, data, decoration, cellViews }) => {
+const CellRenderer = observer(({ col: colInput, data, decoration, cellViews, stickyStyle }) => {
   const { Header: _, Cell, id, ...col } = colInput;
 
   if (Cell instanceof Function) {
-    const { headerClassName: _, cellClassName, ...rest } = col;
+    const { headerClassName: _, cellClassName, style: colStyle, ...rest } = col;
 
     return (
-      <span className={tableCN.elem("cell").mix(cellClassName).toString()} {...rest} key={id}>
+      <span
+        className={tableCN.elem("cell").mix(cellClassName).toString()}
+        {...rest}
+        key={id}
+        style={{ ...colStyle, ...stickyStyle }}
+      >
         <Cell data={data} />
       </span>
     );
@@ -32,7 +37,7 @@ const CellRenderer = observer(({ col: colInput, data, decoration, cellViews }) =
   const cellIsLoading = isFF(FF_LOPS_E_3) && data.loading === colInput.alias;
 
   return (
-    <div className={tableCN.elem("cell").toString()}>
+    <div className={tableCN.elem("cell").toString()} style={stickyStyle}>
       <div
         style={{
           ...(style ?? {}),
@@ -48,7 +53,7 @@ const CellRenderer = observer(({ col: colInput, data, decoration, cellViews }) =
 });
 
 export const TableRow = observer(({ data, even, style, wrapperStyle, onClick, stopInteractions, decoration }) => {
-  const { columns, cellViews } = React.useContext(TableContext);
+  const { columns, cellViews, fixedColumnCount = 0 } = React.useContext(TableContext);
   const rowWrapperCN = tableCN.elem("row-wrapper");
   const tableRowCN = cn("table-row");
   const mods = {
@@ -58,12 +63,35 @@ export const TableRow = observer(({ data, even, style, wrapperStyle, onClick, st
     loading: data.isLoading,
     disabled: stopInteractions,
   };
+  const rowBg = even ? "var(--color-neutral-emphasis-subtle)" : "var(--color-neutral-background)";
 
   return (
     <div className={rowWrapperCN.mod(mods).toString()} style={wrapperStyle} onClick={(e) => onClick?.(data, e)}>
       <div className={tableRowCN.toString()} style={style} data-leave={true}>
-        {columns.map((col) => {
-          return <CellRenderer key={col.id} col={col} data={data} cellViews={cellViews} decoration={decoration} />;
+        {columns.map((col, colIndex) => {
+          const isFixed = fixedColumnCount > 0 && colIndex < fixedColumnCount;
+          const stickyLeft = isFixed
+            ? columns.slice(0, colIndex).reduce((sum, c) => sum + (c.style?.width ?? 150), 0)
+            : undefined;
+          const stickyStyle = isFixed
+            ? {
+                position: "sticky",
+                left: stickyLeft,
+                zIndex: 1,
+                backgroundColor: rowBg,
+                boxShadow: colIndex > 0 ? "2px 0 4px -2px rgba(0,0,0,0.08)" : undefined,
+              }
+            : undefined;
+          return (
+            <CellRenderer
+              key={col.id}
+              col={col}
+              data={data}
+              cellViews={cellViews}
+              decoration={decoration}
+              stickyStyle={stickyStyle}
+            />
+          );
         })}
       </div>
     </div>

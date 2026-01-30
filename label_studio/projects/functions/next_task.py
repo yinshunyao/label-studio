@@ -8,9 +8,10 @@ from core.utils.db import fast_first
 from django.conf import settings
 from django.db.models import BooleanField, Case, Count, Exists, F, Max, OuterRef, Q, QuerySet, Value, When
 from django.db.models.fields import DecimalField
+from django.utils.timezone import now
 from projects.functions.stream_history import add_stream_history
 from projects.models import Project
-from tasks.models import Annotation, Task
+from tasks.models import Annotation, Task, TaskLock
 from users.models import User
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,21 @@ def _get_random_unlocked(task_query: QuerySet[Task], user: User, upper_limit=Non
                 return task
         except Task.DoesNotExist:
             logger.debug('Task with id {} locked'.format(task.id))
+
+
+def _get_random_qc_available(task_query: QuerySet[Task], user: User) -> Union[Task, None]:
+    """质检模式：随机取一条未被其他用户锁定的任务，仅看 TaskLock，不看 overlap/annotations。"""
+    for task in task_query.order_by('?').only('id')[: settings.RANDOM_NEXT_TASK_SAMPLE_SIZE]:
+        if TaskLock.objects.filter(task_id=task.id, expire_at__gt=now()).exclude(user=user).exists():
+            continue
+        try:
+            task = Task.objects.select_for_update(skip_locked=True).get(pk=task.id)
+            if TaskLock.objects.filter(task=task, expire_at__gt=now()).exclude(user=user).exists():
+                continue
+            return task
+        except Task.DoesNotExist:
+            logger.debug('Task with id {} row locked'.format(task.id))
+    return None
 
 
 def _get_first_unlocked(tasks_query: QuerySet[Task], user) -> Union[Task, None]:
@@ -364,14 +380,59 @@ def get_task_from_qs_with_sampling(
     return next_task, queue_info
 
 
+def get_next_task_quality_check(
+    user: User,
+    prepared_tasks: QuerySet[Task],
+    project: Project,
+) -> Tuple[Union[Task, None], str]:
+    """质检模式：仅分发 质检中/复检中 且当前用户未质检过的子任务，单用户锁，随机一条。"""
+    queue_info = 'Quality check queue'
+    prepared_count = prepared_tasks.count()
+    logger.debug(
+        f'get_next_task_quality_check: user={user.id}, project={project.id}, '
+        f'prepared_tasks(count)={prepared_count}'
+    )
+    if prepared_count == 0:
+        logger.info(
+            f'get_next_task_quality_check: no tasks in 质检中/复检中 for project={project.id}, '
+            f'user={user.id}'
+        )
+        add_stream_history(None, user, project)
+        return None, queue_info
+
+    with conditional_atomic(predicate=db_is_not_sqlite):
+        # 仅按 质检中/复检中 过滤，不按 quality_status.checked_by 排除：复检或状态未更新时仍可领任务，单用户锁由 TaskLock 保证
+        not_solved_tasks = prepared_tasks
+
+        # 优先返回当前用户已锁定的任务
+        next_task = Task.get_locked_by(user, tasks=not_solved_tasks)
+        if next_task:
+            logger.debug(f'User={user} got already locked QC task {next_task}')
+            add_stream_history(next_task, user, project)
+            return next_task, queue_info
+
+        # 随机取一条未被他人锁定的任务（仅按 TaskLock 判断，不按 has_lock/overlap）
+        next_task = _get_random_qc_available(not_solved_tasks, user)
+        if next_task:
+            next_task.set_lock(user)
+            logger.debug(f'User={user} acquired QC lock for task={next_task}')
+
+        add_stream_history(next_task, user, project)
+        return next_task, queue_info
+
+
 def get_next_task(
     user: User,
     prepared_tasks: QuerySet,
     project: Project,
     dm_queue: Union[bool, None],
     assigned_flag: Union[bool, None] = None,
+    quality_check: bool = False,
 ) -> Tuple[Union[Task, None], str]:
-    logger.debug(f'get_next_task called. user: {user}, project: {project}, dm_queue: {dm_queue}')
+    logger.debug(f'get_next_task called. user: {user}, project: {project}, dm_queue: {dm_queue}, quality_check: {quality_check}')
+
+    if quality_check:
+        return get_next_task_quality_check(user, prepared_tasks, project)
 
     with conditional_atomic(predicate=db_is_not_sqlite):
         next_task = None

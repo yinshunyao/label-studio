@@ -54,14 +54,16 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     label_system_id: null,
     labels: [], // 标签列表 [{value, background, ...}]
 
+    // 步骤2 第3部分 & 步骤4 共用: 标注重叠配置（位于步骤2，默认标注员数量为1）
+    annotator_count_per_task: 1,
+    calculate_consistency: false,
+    consistency_threshold: 70,
+    // 步骤2 第4部分: 任务排序方法
+    task_sort_method: "id_asc", // 'id_asc' | 'random' | 'prediction_score'
     // 步骤4: 质检配置
     // 1. 基础质量规则
     min_quality_score: 80,
     sampling_check_percentage: 20,
-    // 2. 标注重叠配置
-    annotator_count_per_task: 2,
-    calculate_consistency: false,
-    consistency_threshold: 70,
     // 3. 标注员基准评估
     enable_benchmark_assessment: false,
     benchmark_threshold: null,
@@ -235,9 +237,10 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         // 步骤4: 质检配置
         min_quality_score: data.min_quality_score ?? 80,
         sampling_check_percentage: data.sampling_check_percentage ?? 20,
-        annotator_count_per_task: data.annotator_count_per_task ?? 2,
+        annotator_count_per_task: data.annotator_count_per_task ?? 1,
         calculate_consistency: data.calculate_consistency ?? false,
         consistency_threshold: data.consistency_threshold ?? 70,
+        task_sort_method: data.task_sort_method || "id_asc",
         enable_benchmark_assessment: data.enable_benchmark_assessment ?? false,
         benchmark_threshold: data.benchmark_threshold ?? null,
         benchmark_fail_action: data.benchmark_fail_action ?? null,
@@ -368,6 +371,13 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     } else if (step === 2) {
       if (!formData.dataset_id) {
         alert("请选择数据集");
+        return false;
+      }
+      const annotatorCount = (formData.task_members || []).filter((m) => m.role === "标注员").length;
+      const maxAllowed = Math.min(3, Math.max(1, annotatorCount));
+      const currentCount = formData.annotator_count_per_task ?? 1;
+      if (annotatorCount > 0 && currentCount > maxAllowed) {
+        alert(`单个任务分配标注员数量不能大于任务成员中的标注员数量（当前标注员 ${annotatorCount} 人，请选择不超过 ${maxAllowed} 人）`);
         return false;
       }
     } else if (step === 3) {
@@ -1224,9 +1234,20 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
     { value: "质检员", label: "质检员" },
   ];
 
-  // 合并任务负责人到成员列表（用于显示）
+  // 任务成员列表展示：以 task_members（配置）为唯一数据源，与后端返回的 task_members 保持一致
+  // 不合并 task_managers，避免 retrieve 返回的 task_managers 来自 ProjectMember（含全部成员）导致人数多于配置
   const getAllMembersForDisplay = () => {
-    const managers = (formData.task_managers || [])
+    const members = formData.task_members || [];
+    const managerIds = new Set(formData.task_managers || []);
+    if (members.length > 0) {
+      // 有配置成员时只展示配置中的成员，角色以 task_managers 为准（在集合内则展示为项目负责人）
+      return members.map((m) => ({
+        ...m,
+        role: managerIds.has(m.user_id) ? "项目负责人" : (m.role || "标注员"),
+      }));
+    }
+    // 无配置成员时（仅完成步骤1）展示步骤1选中的负责人
+    return (formData.task_managers || [])
       .map((managerId) => {
         const manager = annotators.find((a) => a.id === managerId);
         if (manager) {
@@ -1241,13 +1262,30 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
         return null;
       })
       .filter(Boolean);
-
-    const otherMembers = (formData.task_members || []).filter((m) => !formData.task_managers?.includes(m.user_id));
-
-    return [...managers, ...otherMembers];
   };
 
   const allMembersForDisplay = getAllMembersForDisplay();
+
+  // 任务成员中“标注员”数量，用于标注重叠配置上限（配置不能大于该数量）
+  const annotatorCount = useMemo(() => {
+    return (formData.task_members || []).filter((m) => m.role === "标注员").length;
+  }, [formData.task_members]);
+
+  // 标注重叠配置：可选标注员数量上限 = min(3, 实际标注员数量)，至少为 1 时才有选项
+  const maxAnnotatorSelect = Math.min(3, Math.max(1, annotatorCount));
+  const annotatorCountOptions = useMemo(() => {
+    const opts = [1, 2, 3].filter((n) => n <= maxAnnotatorSelect).map((n) => ({ value: n, label: `${n}人` }));
+    return opts.length > 0 ? opts : [{ value: 1, label: "1人（请先添加标注员）" }];
+  }, [maxAnnotatorSelect]);
+
+  // 当标注员数量减少时，自动将“单个任务分配标注员数量”限制在不大于实际标注员数量
+  useEffect(() => {
+    const current = formData.annotator_count_per_task ?? 1;
+    if (annotatorCount > 0 && current > maxAnnotatorSelect) {
+      updateFormData("annotator_count_per_task", maxAnnotatorSelect);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅在校验上限变化时做 clamping
+  }, [annotatorCount, maxAnnotatorSelect]);
 
   return (
     <div className={cn("task-config-wizard").elem("step-form").toClassName()}>
@@ -1408,6 +1446,104 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* 3. 标注重叠配置 */}
+      <div className={cn("task-config-wizard").elem("section").toClassName()}>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>3. 标注重叠配置</div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>单个任务分配标注员数量</label>
+          <Select
+            value={formData.annotator_count_per_task ?? 1}
+            onChange={(value) => updateFormData("annotator_count_per_task", Number.parseInt(value))}
+            options={annotatorCountOptions}
+            className={cn("task-config-wizard").elem("select-narrow").toClassName()}
+            disabled={readOnly}
+          />
+        </div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="checkbox"
+              checked={formData.calculate_consistency || false}
+              onChange={(e) => updateFormData("calculate_consistency", e.target.checked)}
+              disabled={readOnly}
+            />{" "}
+            计算标注一致性
+          </label>
+          {formData.calculate_consistency && (
+            <>
+              <label style={{ marginTop: "8px", display: "block" }}>一致性阈值：</label>
+              <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={formData.consistency_threshold ?? 70}
+                  onChange={(e) =>
+                    updateFormData("consistency_threshold", e.target.value ? Number.parseInt(e.target.value) : 70)
+                  }
+                  placeholder="0-100"
+                  className={cn("task-config-wizard").elem("input-percent").toClassName()}
+                  disabled={readOnly}
+                />
+                <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
+              </div>
+              <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+                低于该值标记为"低一致性任务"
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* 4. 任务排序方法 */}
+      <div className={cn("task-config-wizard").elem("section").toClassName()}>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>4. 任务排序方法</div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="radio"
+              name="task_sort_method"
+              value="id_asc"
+              checked={(formData.task_sort_method || "id_asc") === "id_asc"}
+              onChange={(e) => updateFormData("task_sort_method", "id_asc")}
+              disabled={readOnly}
+            />{" "}
+            按任务ID
+          </label>
+          <div className={cn("task-config-wizard").elem("field-note").toClassName()}>任务按其ID升序排列</div>
+        </div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="radio"
+              name="task_sort_method"
+              value="random"
+              checked={(formData.task_sort_method || "id_asc") === "random"}
+              onChange={(e) => updateFormData("task_sort_method", "random")}
+              disabled={readOnly}
+            />{" "}
+            随机的
+          </label>
+          <div className={cn("task-config-wizard").elem("field-note").toClassName()}>任务顺序随机</div>
+        </div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="radio"
+              name="task_sort_method"
+              value="prediction_score"
+              checked={(formData.task_sort_method || "id_asc") === "prediction_score"}
+              onChange={(e) => updateFormData("task_sort_method", "prediction_score")}
+              disabled={readOnly}
+            />{" "}
+            预测得分
+          </label>
+          <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+            任务按模型预测得分排序（得分最低的排在最前面）
+          </div>
         </div>
       </div>
 
@@ -2129,62 +2265,9 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
         </div>
       </div>
 
-      {/* 2. 标注重叠配置 */}
+      {/* 2. 标注员基准评估 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>2. 标注重叠配置</div>
-        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-          <label>单个任务分配标注员数量</label>
-          <Select
-            value={formData.annotator_count_per_task || 2}
-            onChange={(value) => updateFormData("annotator_count_per_task", Number.parseInt(value))}
-            options={[
-              { value: 1, label: "1人" },
-              { value: 2, label: "2人" },
-              { value: 3, label: "3人" },
-            ]}
-            className={cn("task-config-wizard").elem("select-narrow").toClassName()}
-            disabled={readOnly}
-          />
-        </div>
-        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-          <label>
-            <input
-              type="checkbox"
-              checked={formData.calculate_consistency || false}
-              onChange={(e) => updateFormData("calculate_consistency", e.target.checked)}
-              disabled={readOnly}
-            />{" "}
-            计算标注一致性
-          </label>
-          {formData.calculate_consistency && (
-            <>
-              <label style={{ marginTop: "8px", display: "block" }}>一致性阈值：</label>
-              <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
-                <Input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={formData.consistency_threshold ?? 70}
-                  onChange={(e) =>
-                    updateFormData("consistency_threshold", e.target.value ? Number.parseInt(e.target.value) : 70)
-                  }
-                  placeholder="0-100"
-                  className={cn("task-config-wizard").elem("input-percent").toClassName()}
-                  disabled={readOnly}
-                />
-                <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
-              </div>
-              <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
-                低于该值标记为"低一致性任务"
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* 3. 标注员基准评估 */}
-      <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>3. 标注员基准评估</div>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>2. 标注员基准评估</div>
         <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
           <label>
             <input
@@ -2236,9 +2319,9 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
         )}
       </div>
 
-      {/* 4. 质量权重配置 */}
+      {/* 3. 质量权重配置 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>4. 质量权重配置</div>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>3. 质量权重配置</div>
         <div className={cn("task-config-wizard").elem("field-note").toClassName()}>设置各标注维度的质量评分权重</div>
         {formData.labels && formData.labels.length > 0 ? (
           <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
@@ -2278,9 +2361,9 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
         )}
       </div>
 
-      {/* 5. 低质量任务处理 */}
+      {/* 4. 低质量任务处理 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>5. 低质量任务处理</div>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>4. 低质量任务处理</div>
         <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
           针对"低一致性/低于最低分数"的任务：
         </div>
@@ -2340,9 +2423,9 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
         </div>
       </div>
 
-      {/* 6. 标注员任务量限制 */}
+      {/* 5. 标注员任务量限制 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>6. 标注员任务量限制</div>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>5. 标注员任务量限制</div>
         <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
           <label>
             <input

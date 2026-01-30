@@ -37,6 +37,10 @@ export const create = (columns) => {
     allow_skip: types.optional(types.maybeNull(types.boolean), true),
     unique_lock_id: types.maybeNull(types.string),
     updated_by: types.optional(types.array(Assignee), []),
+    // 质检模式：next_task 返回的进度，供 LSF 显示「已质检+1 / 总任务数」（保留在 task 上作 fallback）
+    quality_progress: types.optional(types.maybeNull(types.number), null),
+    total_tasks: types.optional(types.maybeNull(types.number), null),
+    manual_check_percentage: types.optional(types.maybeNull(types.number), null),
     ...(isFF(FF_DISABLE_GLOBAL_USER_FETCHING)
       ? {
           annotators_count: types.optional(types.maybeNull(types.number), 0),
@@ -180,12 +184,47 @@ export const create = (columns) => {
       }),
 
       loadNextTask: flow(function* ({ select = true } = {}) {
-        const taskData = yield self.root.invokeAction("next_task", {
+        const raw = yield self.root.invokeAction("next_task", {
           reload: false,
         });
+        // 明确使用后端 /api/dm/actions?id=next_task 返回的 quality_progress、total_tasks、annotation_progress（顶层或 raw.data）
+        const apiQualityProgress = raw?.quality_progress ?? raw?.data?.quality_progress;
+        const apiTotalTasks = raw?.total_tasks ?? raw?.data?.total_tasks;
+        const apiManualCheckPct = raw?.manual_check_percentage ?? raw?.data?.manual_check_percentage;
+        const apiAnnotationProgress = raw?.annotation_progress ?? raw?.data?.annotation_progress;
+        // 兼容 API 包装：next_task 可能返回 { data, $meta } 或直接返回 body；id/queue 等可能在顶层
+        const body = raw?.data ?? raw;
+        const taskData =
+          raw?.data != null
+            ? { ...body, id: body.id ?? raw.id, queue: body.queue ?? raw.queue, quality_progress: body.quality_progress ?? apiQualityProgress, total_tasks: body.total_tasks ?? apiTotalTasks, manual_check_percentage: body.manual_check_percentage ?? apiManualCheckPct, annotation_progress: body.annotation_progress ?? apiAnnotationProgress }
+            : { ...body, quality_progress: body?.quality_progress ?? apiQualityProgress, total_tasks: body?.total_tasks ?? apiTotalTasks, manual_check_percentage: body?.manual_check_percentage ?? apiManualCheckPct, annotation_progress: body?.annotation_progress ?? apiAnnotationProgress };
 
-        if (taskData?.$meta?.status === 404) {
+        if (raw?.$meta?.status === 404 || taskData?.noTask === true) {
+          const noTaskQualityProgress = apiQualityProgress ?? taskData?.quality_progress;
+          const noTaskTotalTasks = apiTotalTasks ?? taskData?.total_tasks;
+          const noTaskManualCheckPct = apiManualCheckPct ?? taskData?.manual_check_percentage;
+          if (
+            (noTaskQualityProgress != null || noTaskTotalTasks != null) &&
+            typeof getRoot(self).setProjectQcProgress === "function"
+          ) {
+            getRoot(self).setProjectQcProgress(
+              noTaskQualityProgress ?? 0,
+              noTaskTotalTasks ?? 0,
+              noTaskManualCheckPct,
+            );
+          }
           getRoot(self).SDK.invoke("labelStreamFinished");
+          // 无任务时也返回 qcProgress，供完成页依据 quality_progress/total_tasks 与抽样检查比例比较
+          if (noTaskQualityProgress != null && noTaskTotalTasks != null) {
+            return {
+              task: null,
+              qcProgress: {
+                quality_progress: Number(noTaskQualityProgress),
+                total_tasks: Number(noTaskTotalTasks),
+                manual_check_percentage: noTaskManualCheckPct != null ? Number(noTaskManualCheckPct) : null,
+              },
+            };
+          }
           return null;
         }
 
@@ -195,6 +234,19 @@ export const create = (columns) => {
         const task = self.applyTaskSnapshot(taskData);
 
         if (select !== false) self.setSelected(task);
+
+        // 质检模式：用 next_task 返回的进度更新 project，供 TopBar 显示「已质检 / 总子任务」（通过 action 修改以符合 MST）
+        if (
+          (apiQualityProgress != null || taskData?.quality_progress != null) &&
+          (apiTotalTasks != null || taskData?.total_tasks != null) &&
+          typeof getRoot(self).setProjectQcProgress === "function"
+        ) {
+          getRoot(self).setProjectQcProgress(
+            apiQualityProgress ?? taskData.quality_progress,
+            apiTotalTasks ?? taskData.total_tasks,
+            apiManualCheckPct ?? taskData.manual_check_percentage,
+          );
+        }
 
         if (labelStreamModeChanged) {
           getRoot(self).SDK.invoke("assignedStreamFinished");
@@ -208,6 +260,31 @@ export const create = (columns) => {
           );
         }
 
+        // 质检模式：始终用接口返回的 quality_progress、total_tasks 返回 qcProgress，供 LSF 显示「已质检数+1 / 总任务数」
+        const qcQualityProgress = apiQualityProgress ?? taskData?.quality_progress;
+        const qcTotalTasks = apiTotalTasks ?? taskData?.total_tasks;
+        if (qcQualityProgress != null && qcTotalTasks != null) {
+          return {
+            task,
+            qcProgress: {
+              quality_progress: Number(qcQualityProgress),
+              total_tasks: Number(qcTotalTasks),
+              manual_check_percentage: apiManualCheckPct != null ? Number(apiManualCheckPct) : (taskData?.manual_check_percentage != null ? Number(taskData.manual_check_percentage) : null),
+            },
+          };
+        }
+        // 标注模式：用接口返回的 annotation_progress、total_tasks 返回 annotationProgress，供 LSF 显示「已标注数+1 / 任务总数」
+        const annProgress = apiAnnotationProgress ?? taskData?.annotation_progress;
+        const annTotal = apiTotalTasks ?? taskData?.total_tasks;
+        if (annProgress != null && annTotal != null) {
+          return {
+            task,
+            annotationProgress: {
+              annotation_progress: Number(annProgress),
+              total_tasks: Number(annTotal),
+            },
+          };
+        }
         return task;
       }),
 

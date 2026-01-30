@@ -323,17 +323,9 @@ def generate_sample_task_without_check(label_config, mode='upload', secure_mode=
             # for TimeSeries default valueType is "url"
             only_urls = only_urls or value_type is None
 
-        example_from_field_name = examples.get('$' + value)
-        if example_from_field_name:
-            # Get example by variable name
-            task[value] = [example_from_field_name] if is_value_list else example_from_field_name
-
-        elif value == 'video' and p.tag == 'HyperText':
-            task[value] = examples.get('$videoHack')
-        # List with a matching Ranker tag pair
-        elif p.tag == 'List':
-            task[value] = examples.get('List')
-        elif p.tag == 'Paragraphs':
+        # Paragraphs special case - must be handled before example_from_field_name check
+        # to ensure nameKey/textKey are properly processed even when $humanMachineDialogue exists
+        if p.tag == 'Paragraphs':
             # Paragraphs special case - replace nameKey/textKey if presented
             name_key = p.get('nameKey') or p.get('namekey') or 'author'
             text_key = p.get('textKey') or p.get('textkey') or 'text'
@@ -341,9 +333,60 @@ def generate_sample_task_without_check(label_config, mode='upload', secure_mode=
                 params = {'nameKey': name_key, 'textKey': text_key}
                 task[value] = examples['ParagraphsUrl'] + urlencode(params)
             else:
+                # Always initialize as empty list for Paragraphs (non-URL mode)
                 task[value] = []
-                for item in examples[p.tag]:
-                    task[value].append({name_key: item['author'], text_key: item['text']})
+                # Check if there's a specific example for this field name (e.g., $humanMachineDialogue)
+                example_from_field_name = examples.get('$' + value)
+                if example_from_field_name and isinstance(example_from_field_name, list):
+                    # Use the specific example but transform it with nameKey/textKey
+                    task[value] = []
+                    for item in example_from_field_name:
+                        # Transform the item using the specified nameKey and textKey
+                        # The example may have 'author' and 'text' keys, we need to map them
+                        transformed_item = {}
+                        if 'author' in item:
+                            transformed_item[name_key] = item['author']
+                        elif name_key in item:
+                            transformed_item[name_key] = item[name_key]
+                        if 'text' in item:
+                            transformed_item[text_key] = item['text']
+                        elif text_key in item:
+                            transformed_item[text_key] = item[text_key]
+                        # Copy any other fields
+                        for k, v in item.items():
+                            if k not in ['author', 'text', name_key, text_key]:
+                                transformed_item[k] = v
+                        task[value].append(transformed_item)
+                elif example_from_field_name:
+                    # If example_from_field_name exists but is not a list, it's an error
+                    # This shouldn't happen for Paragraphs, but handle it gracefully
+                    logger.warning(f"Example for ${value} is not a list, using default Paragraphs example")
+                    task[value] = []
+                    if p.tag in examples and isinstance(examples[p.tag], list):
+                        for item in examples[p.tag]:
+                            task[value].append({name_key: item.get('author', ''), text_key: item.get('text', '')})
+                    else:
+                        # Fallback: create a minimal example
+                        task[value] = [{name_key: 'Sample', text_key: 'Sample text'}]
+                else:
+                    # Use default Paragraphs example
+                    task[value] = []
+                    if p.tag in examples and isinstance(examples[p.tag], list):
+                        for item in examples[p.tag]:
+                            task[value].append({name_key: item.get('author', ''), text_key: item.get('text', '')})
+                    else:
+                        # Fallback: create a minimal example if Paragraphs example doesn't exist
+                        task[value] = [{name_key: 'Sample', text_key: 'Sample text'}]
+            
+            # Ensure task[value] is always a list for Paragraphs
+            if not isinstance(task.get(value), list):
+                logger.error(f"task[{value}] is not a list after Paragraphs processing, fixing it")
+                task[value] = [{name_key: 'Sample', text_key: 'Sample text'}]
+        elif value == 'video' and p.tag == 'HyperText':
+            task[value] = examples.get('$videoHack')
+        # List with a matching Ranker tag pair
+        elif p.tag == 'List':
+            task[value] = examples.get('List')
         elif p.tag == 'TimeSeries':
             # TimeSeries special case - generate signals on-the-fly
             time_column = p.get('timeColumn')
@@ -380,11 +423,22 @@ def generate_sample_task_without_check(label_config, mode='upload', secure_mode=
             else:
                 task[value] = examples['Choices']
         else:
-            # Patch for valueType="url"
-            examples['Text'] = examples['TextUrl'] if only_urls else examples['TextRaw']
-            # Not found by name, try to get example by type
-            example_value = examples.get(p.tag, 'Something')
-            task[value] = [example_value] if is_value_list else example_value
+            # Check for example by field name first (e.g., $humanMachineDialogue)
+            example_from_field_name = examples.get('$' + value)
+            if example_from_field_name:
+                # Get example by variable name
+                # For arrays, don't wrap them again if is_value_list is True
+                if isinstance(example_from_field_name, list) and is_value_list:
+                    # If it's already a list and valueList is used, use it as-is
+                    task[value] = example_from_field_name
+                else:
+                    task[value] = [example_from_field_name] if is_value_list else example_from_field_name
+            else:
+                # Patch for valueType="url"
+                examples['Text'] = examples['TextUrl'] if only_urls else examples['TextRaw']
+                # Not found by name, try to get example by type
+                example_value = examples.get(p.tag, 'Something')
+                task[value] = [example_value] if is_value_list else example_value
 
         # support for Repeater tag
         if '[' in value:

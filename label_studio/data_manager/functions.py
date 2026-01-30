@@ -316,6 +316,10 @@ def get_prepare_params(request, project):
             raise DataManagerException('Project and View mismatch')
         prepare_params = view.get_prepare_tasks_params(add_selected_items=True)
         prepare_params.request = request
+        # 质检模式：从 request 读取（GET 或 POST body）
+        req_data = getattr(request, 'data', None)
+        _qc = int_from_request(request.GET, 'quality_check', 0) or (isinstance(req_data, dict) and req_data.get('quality_check'))
+        prepare_params.quality_check = _qc in (1, '1', True)
 
     # use filters and selected items from request if it's specified
     else:
@@ -324,7 +328,7 @@ def get_prepare_params(request, project):
             data = json.loads(unquote(request.GET['query']))
         # data payload from body
         else:
-            data = request.data
+            data = request.data if request.data is not None else {}
 
         selected = data.get('selectedItems', {'all': True, 'excluded': []})
         if not isinstance(selected, dict):
@@ -347,15 +351,47 @@ def get_prepare_params(request, project):
                 )
         filters = data.get('filters', None)
         ordering = data.get('ordering', [])
+        # 任务分发设计：无显式 ordering 时使用项目任务配置中的「任务排序方法」
+        if not ordering and hasattr(project, 'task_config'):
+            config = project.task_config or project.task_config_draft or {}
+            task_sort_method = (config or {}).get('task_sort_method', 'id_asc')
+            ordering = _task_sort_method_to_ordering(task_sort_method)
+        # 质检模式：从 request 读取 quality_check（GET 或 data），兼容 1 / "1" / True
+        _qc = int_from_request(request.GET, 'quality_check', 0) or (isinstance(data, dict) and data.get('quality_check'))
+        quality_check = _qc in (1, '1', True)
         prepare_params = PrepareParams(
-            project=project.id, selectedItems=selected, data=data, filters=filters, ordering=ordering, request=request
+            project=project.id,
+            selectedItems=selected,
+            data=data,
+            filters=filters,
+            ordering=ordering,
+            request=request,
+            quality_check=quality_check,
         )
     return prepare_params
+
+
+def _task_sort_method_to_ordering(task_sort_method):
+    """将任务配置中的 task_sort_method 转为 data_manager 的 ordering 列表。
+    id_asc=按任务ID升序，random=随机，prediction_score=按预测得分（最低优先）
+    """
+    if task_sort_method == 'random':
+        return ['?']
+    if task_sort_method == 'prediction_score':
+        return ['prediction_score']
+    return ['id']
 
 
 def get_prepared_queryset(request, project):
     prepare_params = get_prepare_params(request, project)
     queryset = Task.prepared.only_filtered(prepare_params=prepare_params)
+    # 质检模式：仅分发 质检中、复检中 的子任务
+    if getattr(prepare_params, 'quality_check', False):
+        from tasks.choices import TaskStatusChoices
+
+        queryset = queryset.filter(
+            task_status__in=[TaskStatusChoices.QUALITY_CHECKING, TaskStatusChoices.RECHECK]
+        )
     return queryset
 
 

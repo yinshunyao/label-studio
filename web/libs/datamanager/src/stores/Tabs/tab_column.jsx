@@ -94,6 +94,11 @@ export const TabColumn = types
       return getRoot(self).viewsStore.selected;
     },
 
+    /** 固定列（ID、完成时间、标注人、质检人、状态 / 标注页 ID、状态）不可隐藏 */
+    get isFixedColumn() {
+      return self.parentView?.fixedColumnAliases?.has(self.alias) ?? false;
+    },
+
     get key() {
       return self.id;
     },

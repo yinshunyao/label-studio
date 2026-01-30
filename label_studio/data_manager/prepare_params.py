@@ -43,6 +43,8 @@ class PrepareParams(BaseModel):
     filters: Optional[Filters] = None
     data: Optional[dict] = None
     request: Optional[Any] = None
+    # 质检模式：为 True 时仅分发 task_status 为 质检中/复检中 的子任务
+    quality_check: bool = False
 
     @property
     def projects(self) -> List[int]:

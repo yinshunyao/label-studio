@@ -56,6 +56,7 @@ const getBreadcrumbTitle = (path, originalTitle, store) => {
       const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
       const urlParams = new URLSearchParams(window.location.search);
       const isQualityCheckMode = urlParams.get("quality_check") === "1";
+      const isLabelingMode = urlParams.get("labeling") === "1";
 
       // 根据角色或URL参数确定功能项标题
       let actionTitle = null;
@@ -75,6 +76,10 @@ const getBreadcrumbTitle = (path, originalTitle, store) => {
       // 如果路径是/data（文件列表视图），显示功能项标题
       const isDataView = path.includes("/data");
       if (isDataView && actionTitle) {
+        // 标注/质检模式下（labeling=1）显示「XXX / 标注所有」或「XXX / 质检所有」
+        if (isLabelingMode) {
+          return `任务管理 > 任务中心 > ${project.title} / ${actionTitle}所有`;
+        }
         return `任务管理 > 任务中心 > ${project.title}${actionTitle}`;
       }
 

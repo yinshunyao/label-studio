@@ -591,9 +591,87 @@ const ParagraphsLoadingModel = types.model().actions((self) => ({
   },
 
   updateValue(store) {
-    const value = parseValue(self.value, store.task.dataObj);
+    // Debug: log task structure before parsing
+    if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+      console.log("[Paragraphs] updateValue - task structure:", store.task);
+      console.log("[Paragraphs] updateValue - task.dataObj:", store.task.dataObj);
+      console.log("[Paragraphs] updateValue - task.dataObj.humanMachineDialogue:", store.task.dataObj?.humanMachineDialogue);
+      console.log("[Paragraphs] updateValue - task.dataObj.data:", store.task.dataObj?.data);
+      console.log("[Paragraphs] updateValue - task.dataObj.data?.humanMachineDialogue:", store.task.dataObj?.data?.humanMachineDialogue);
+    }
+    
+    let value = parseValue(self.value, store.task.dataObj);
+    const fieldName = self.value.slice(1); // Remove $ prefix
+    
+    // If parseValue returned "待输入" or value is not an array (which Paragraphs needs), try multiple paths
+    if (value === "待输入" || value === null || value === undefined || !Array.isArray(value)) {
+      if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+        console.log("[Paragraphs] updateValue - parseValue returned:", value, "type:", typeof value, "isArray:", Array.isArray(value));
+        console.log("[Paragraphs] updateValue - trying alternative paths for field:", fieldName);
+      }
+      
+      // Try direct access on dataObj
+      if (store.task.dataObj && store.task.dataObj[fieldName] && Array.isArray(store.task.dataObj[fieldName])) {
+        value = store.task.dataObj[fieldName];
+        if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+          console.log("[Paragraphs] updateValue - found data via direct access on dataObj, value:", value);
+        }
+      }
+      // Try nested data path (dataObj.data)
+      else if (store.task.dataObj?.data && store.task.dataObj.data[fieldName] && Array.isArray(store.task.dataObj.data[fieldName])) {
+        value = store.task.dataObj.data[fieldName];
+        if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+          console.log("[Paragraphs] updateValue - found data via dataObj.data path, value:", value);
+        }
+      }
+      // Try task.data directly (if dataObj is the full task object)
+      else if (store.task.data) {
+        try {
+          const taskData = typeof store.task.data === 'string' ? JSON.parse(store.task.data) : store.task.data;
+          if (taskData[fieldName] && Array.isArray(taskData[fieldName])) {
+            value = taskData[fieldName];
+            if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+              console.log("[Paragraphs] updateValue - found data via task.data, value:", value);
+            }
+          }
+        } catch (e) {
+          if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+            console.error("[Paragraphs] updateValue - error parsing task.data:", e);
+          }
+        }
+      }
+      
+      if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+        if (!Array.isArray(value) && value !== "待输入" && value !== null && value !== undefined) {
+          console.warn("[Paragraphs] updateValue - value is not an array after all attempts:", value, "type:", typeof value);
+        } else if (value === "待输入" || value === null || value === undefined) {
+          console.warn("[Paragraphs] updateValue - data not found in any path, will use empty array");
+        }
+      }
+    }
+
+    // Debug: log the value type and content for troubleshooting
+    if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+      console.log("[Paragraphs] updateValue - value type:", typeof value, "isArray:", Array.isArray(value), "value:", value);
+      console.log("[Paragraphs] self.valuetype:", self.valuetype, "LS_SECURE_MODE:", window.LS_SECURE_MODE);
+    }
 
     if (self.valuetype === "url") {
+      if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+        console.log("[Paragraphs] updateValue - valuetype is 'url', treating value as URL");
+      }
+      
+      // If value is already an array, treat it as JSON data instead of URL
+      // This can happen when valuetype is set to "url" by default (e.g., in secure mode)
+      // but the data is actually provided as JSON array
+      if (Array.isArray(value)) {
+        if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+          console.log("[Paragraphs] updateValue - value is array but valuetype is 'url', treating as JSON data");
+        }
+        self.setRemoteValue(value);
+        return;
+      }
+      
       const url = value;
 
       if (!isValidObjectURL(url, true)) {
@@ -630,14 +708,60 @@ const ParagraphsLoadingModel = types.model().actions((self) => ({
   setRemoteValue(val) {
     const errors = [];
 
+    // Debug: log the incoming value for troubleshooting
+    if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+      console.log("[Paragraphs] setRemoteValue called - val type:", typeof val, "isArray:", Array.isArray(val), "val:", val);
+      console.log("[Paragraphs] self.value:", self.value, "self.namekey:", self.namekey, "self.textkey:", self.textkey);
+    }
+
+    // Handle edge cases: if val is null, undefined, empty string, or "待输入", treat as empty array
+    // "待输入" is returned by parseValue when data is undefined/null, but Paragraphs needs an array
+    if (val === null || val === undefined || val === "" || val === "待输入") {
+      if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+        console.log("[Paragraphs] setRemoteValue - val is null/undefined/empty/待输入, converting to empty array");
+      }
+      val = [];
+    }
+    
+    // If val is a string, try to parse it as JSON
+    if (typeof val === "string") {
+      if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+        console.log("[Paragraphs] setRemoteValue - val is string, attempting to parse:", val);
+      }
+      if (val.trim().startsWith("[")) {
+        try {
+          val = JSON.parse(val);
+          if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+            console.log("[Paragraphs] setRemoteValue - parsed JSON successfully, val is now:", val);
+          }
+        } catch (e) {
+          // If parsing fails, treat as error
+          if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+            console.error("[Paragraphs] setRemoteValue - JSON parse failed:", e);
+          }
+          errors.push("Provided data is a string but not valid JSON");
+        }
+      } else {
+        // String but not JSON array - this might be the issue
+        if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+          console.error("[Paragraphs] setRemoteValue - val is string but not a JSON array:", val);
+        }
+      }
+    }
+
     if (!Array.isArray(val)) {
+      if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+        console.error("[Paragraphs] setRemoteValue - val is NOT an array after processing. Type:", typeof val, "Value:", val);
+      }
       errors.push("Provided data is not an array");
     } else {
-      if (!(self.namekey in val[0])) {
-        errors.push(`"${self.namekey}" field not found in task data; check your <b>nameKey</b> parameter`);
-      }
-      if (!(self.textkey in val[0])) {
-        errors.push(`"${self.textkey}" field not found in task data; check your <b>textKey</b> parameter`);
+      if (val.length > 0) {
+        if (!(self.namekey in val[0])) {
+          errors.push(`"${self.namekey}" field not found in task data; check your <b>nameKey</b> parameter`);
+        }
+        if (!(self.textkey in val[0])) {
+          errors.push(`"${self.textkey}" field not found in task data; check your <b>textKey</b> parameter`);
+        }
       }
     }
     if (errors.length) {

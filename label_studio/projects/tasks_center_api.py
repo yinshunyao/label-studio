@@ -10,6 +10,8 @@ from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+import copy
+import json
 import logging
 import xml.etree.ElementTree as ET
 from xml.dom import minidom
@@ -892,11 +894,16 @@ class TasksCenterListAPI(generics.ListAPIView):
                                        user.role.code in ['admin', 'super_admin'])
             
             for item, instance in zip(serializer.data, page):
-                # 从task_config或task_config_draft中获取配置
-                config = instance.task_config or instance.task_config_draft or {}
+                # 与 retrieve 一致：草稿优先用 task_config_draft，否则用 task_config
+                if getattr(instance, 'is_draft', False) and instance.task_config_draft:
+                    config = instance.task_config_draft
+                else:
+                    config = instance.task_config or instance.task_config_draft or {}
                 task_members = config.get('task_members', [])
-                # 获取任务负责人ID列表
-                task_managers = list(instance.members.values_list('user__id', flat=True))
+                # task_managers 独立字段：仅从 config 读取，不与 task_members 混着处理
+                task_managers = config.get('task_managers', [])
+                if not isinstance(task_managers, list):
+                    task_managers = list(task_managers) if task_managers else []
                 
                 # 直接使用 project_status 字段（已经是中文值，不需要映射）
                 project_status = instance.project_status or '草稿'
@@ -971,11 +978,16 @@ class TasksCenterListAPI(generics.ListAPIView):
                                    user.role.code in ['admin', 'super_admin'])
         
         for item, instance in zip(serializer.data, queryset):
-            # 从task_config或task_config_draft中获取配置
-            config = instance.task_config or instance.task_config_draft or {}
+            # 与 retrieve 一致：草稿优先用 task_config_draft，否则用 task_config
+            if getattr(instance, 'is_draft', False) and instance.task_config_draft:
+                config = instance.task_config_draft
+            else:
+                config = instance.task_config or instance.task_config_draft or {}
             task_members = config.get('task_members', [])
-            # 获取任务负责人ID列表
-            task_managers = list(instance.members.values_list('user__id', flat=True))
+            # task_managers 独立字段：仅从 config 读取，不与 task_members 混着处理
+            task_managers = config.get('task_managers', [])
+            if not isinstance(task_managers, list):
+                task_managers = list(task_managers) if task_managers else []
             
             # 直接使用 project_status 字段（已经是中文值，不需要映射）
             project_status = instance.project_status or '草稿'
@@ -1083,10 +1095,21 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             elif labels:
                 logger.warning(f"Template {template_id} not found, cannot merge labels")
         
+        # task_managers 独立字段：仅保存请求中的负责人 ID 列表，不与 task_members 混着处理
+        task_managers_raw = data.get('task_managers')
+        if task_managers_raw is None:
+            task_managers_raw = []
+        task_managers_raw = task_managers_raw if isinstance(task_managers_raw, list) else list(task_managers_raw or [])
         task_config = {
             'dataset_id': dataset_id,
             'data_source_id': dataset_id,  # 保持兼容
             'task_members': data.get('task_members', []),
+            'task_managers': task_managers_raw,
+            'task_sort_method': data.get('task_sort_method', 'id_asc'),
+            # 步骤2 第3部分: 标注重叠配置
+            'annotator_count_per_task': data.get('annotator_count_per_task', 1),
+            'calculate_consistency': data.get('calculate_consistency', False),
+            'consistency_threshold': data.get('consistency_threshold', 70),
             'template_category': data.get('template_category'),
             'template_id': template_id,
             'preannotation_enabled': data.get('preannotation_enabled', False),
@@ -1241,6 +1264,7 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
+        instance.refresh_from_db()
         # 判断是保存草稿还是更新配置
         is_draft = request.data.get('save_as_draft', False)
         serializer = self.get_serializer(data=request.data, partial=partial, context={'save_as_draft': is_draft})
@@ -1254,8 +1278,11 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
         instance.planned_start_time = data.get('planned_start_time', instance.planned_start_time)
         instance.planned_end_time = data.get('planned_end_time', instance.planned_end_time)
         
-        # 获取现有配置（优先使用 task_config，如果没有则使用 task_config_draft）
-        existing_config = instance.task_config or instance.task_config_draft or {}
+        # 获取现有配置：写入 task_config 时优先以 task_config_draft 为基准，避免用已过期的 task_config 覆盖正确数据
+        if is_draft:
+            existing_config = instance.task_config or instance.task_config_draft or {}
+        else:
+            existing_config = instance.task_config_draft or instance.task_config or {}
         
         # 检查验证后的数据中是否包含特定字段（用于判断是否使用新值）
         # 注意：对于 task_members，我们同时检查 request.data 和 validated_data
@@ -1299,18 +1326,53 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             # 如果 validated_data 中没有，但从 request.data 中有，使用 request.data 中的值
             raw_task_members = request.data.get('task_members')
             if raw_task_members is not None:
-                # 确保是列表格式
                 if isinstance(raw_task_members, list):
                     task_members = raw_task_members
+                elif isinstance(raw_task_members, str):
+                    # 兼容 form 提交时被序列化成 JSON 字符串的情况
+                    try:
+                        task_members = json.loads(raw_task_members)
+                        if not isinstance(task_members, list):
+                            task_members = existing_config.get('task_members', [])
+                    except (TypeError, ValueError):
+                        logger.warning("task_members string is not valid JSON, keeping existing")
                 else:
                     logger.warning(f"Invalid task_members format: {type(raw_task_members)}, expected list")
         
-        # 合并现有配置和新数据，确保 task_members 等字段不会丢失
+        # task_managers 独立字段：仅从请求或现有配置读取，不与 task_members 混着处理
+        task_managers = existing_config.get('task_managers')
+        if data_has_field('task_managers'):
+            task_managers = data.get('task_managers')
+        elif request_has_field('task_managers') and request.data.get('task_managers') is not None:
+            raw = request.data.get('task_managers')
+            if isinstance(raw, list):
+                task_managers = raw
+            elif isinstance(raw, str):
+                try:
+                    task_managers = json.loads(raw)
+                    if not isinstance(task_managers, list):
+                        task_managers = existing_config.get('task_managers')
+                except (TypeError, ValueError):
+                    task_managers = existing_config.get('task_managers')
+            else:
+                task_managers = existing_config.get('task_managers')
+        if task_managers is None:
+            task_managers = []
+        if not isinstance(task_managers, list):
+            task_managers = list(task_managers) if task_managers else []
+        
+        # 合并现有配置和新数据
         # 如果验证后的数据中包含字段，使用新值；否则保留现有值
         task_config = {
             'dataset_id': dataset_id,
             'data_source_id': dataset_id,  # 保持兼容
             'task_members': task_members,  # 使用处理后的 task_members
+            'task_managers': task_managers,  # 仅负责人，不与 task_members 混淆
+            'task_sort_method': data.get('task_sort_method', 'id_asc') if data_has_field('task_sort_method') else existing_config.get('task_sort_method', 'id_asc'),
+            # 步骤2 第3部分: 标注重叠配置
+            'annotator_count_per_task': data.get('annotator_count_per_task', 1) if data_has_field('annotator_count_per_task') else existing_config.get('annotator_count_per_task', 1),
+            'calculate_consistency': data.get('calculate_consistency', False) if data_has_field('calculate_consistency') else existing_config.get('calculate_consistency', False),
+            'consistency_threshold': data.get('consistency_threshold', 70) if data_has_field('consistency_threshold') else existing_config.get('consistency_threshold', 70),
             'template_category': data.get('template_category') if data_has_field('template_category') else existing_config.get('template_category'),
             'template_id': template_id,
             'preannotation_enabled': data.get('preannotation_enabled', False) if data_has_field('preannotation_enabled') else existing_config.get('preannotation_enabled', False),
@@ -1349,7 +1411,17 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
         if label_config is not None:
             instance.label_config = label_config
         
-        instance.save()
+        # 显式指定 update_fields，确保 task_config/task_config_draft 等 JSON 字段被持久化
+        # （避免因可变对象引用等导致 ORM 未标记为 dirty 而不写入 DB）
+        update_fields = [
+            'title', 'description', 'task_number_code', 'planned_start_time', 'planned_end_time',
+            'label_config', 'is_draft',
+        ]
+        if is_draft:
+            update_fields.append('task_config_draft')
+        else:
+            update_fields.append('task_config')
+        instance.save(update_fields=update_fields)
         
         # 如果保存为草稿，确保状态设置为草稿（CREATED）
         if is_draft:
@@ -1430,11 +1502,11 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
         else:
             config = instance.task_config or instance.task_config_draft or {}
         
-        # 获取任务负责人ID列表（从ProjectMember获取）
-        task_managers = list(instance.members.values_list('user__id', flat=True))
-        
-        # 确保task_members在响应中（从config中获取，如果没有则返回空列表）
+        # task_members / task_managers 独立返回，仅从 config 读取，不与其他字段混着处理
         task_members = config.get('task_members', [])
+        task_managers = config.get('task_managers', [])
+        if not isinstance(task_managers, list):
+            task_managers = list(task_managers) if task_managers else []
         
         # 兼容旧数据：如果config中有data_source_id但没有dataset_id，则使用data_source_id作为dataset_id
         if 'dataset_id' not in config and 'data_source_id' in config:
@@ -1863,9 +1935,38 @@ class TaskStartAPI(generics.GenericAPIView):
             # 状态转换成功后，再保存is_draft和配置
             try:
                 project.is_draft = False
-                # 如果任务配置在task_config_draft中，复制到task_config
-                if project.task_config_draft and not project.task_config:
-                    project.task_config = project.task_config_draft
+                # 启动时始终以 task_config_draft 为准写回 task_config；task_managers 独立保存，不与其他字段混着处理
+                if project.task_config_draft:
+                    project.task_config = copy.deepcopy(project.task_config_draft)
+                
+                # 按 task_config 同步“标注重叠配置”和“任务成员”
+                task_config = project.task_config or {}
+                # 1. 标注员数量：写入 Project.maximum_annotations，供创建子任务时使用
+                annotator_count = task_config.get('annotator_count_per_task', 1)
+                if annotator_count is None:
+                    annotator_count = 1
+                annotator_count = max(1, min(3, int(annotator_count)))
+                project.maximum_annotations = annotator_count
+                # 2. 任务成员：将 task_config.task_members 与现有负责人一起同步到 ProjectMember
+                existing_manager_ids = set(
+                    project.members.values_list('user_id', flat=True)
+                )
+                task_members = task_config.get('task_members') or []
+                task_member_user_ids = {
+                    int(m['user_id']) for m in task_members
+                    if m.get('user_id') is not None
+                }
+                all_member_ids = existing_manager_ids | task_member_user_ids
+                if all_member_ids:
+                    users = User.objects.filter(
+                        id__in=all_member_ids,
+                        active_organization=request.user.active_organization,
+                    )
+                    ProjectMember.objects.filter(project=project).delete()
+                    ProjectMember.objects.bulk_create([
+                        ProjectMember(project=project, user=u, enabled=True)
+                        for u in users
+                    ])
                 
                 # 处理label_config：优先使用已存在的label_config（用户在标注界面配置中修改的代码）
                 # 只有在label_config为空或不存在时，才根据template_id和labels重新生成

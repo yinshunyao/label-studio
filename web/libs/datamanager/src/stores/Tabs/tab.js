@@ -80,19 +80,37 @@ export const Tab = types
       });
     },
 
+    // 固定列 alias 集合：列表模式与标注页面不同，固定列不可隐藏且始终在左侧
+    get fixedColumnAliases() {
+      const isLabeling = self.root?.isLabeling ?? false;
+      if (isLabeling) {
+        return new Set(['id', 'task_status']);
+      }
+      return new Set(['id', 'completed_at', 'annotators', 'quality_inspector', 'task_status']);
+    },
+
     // get fields formatted as columns structure for react-table
+    // 列表模式：固定且按顺序的列 ID、完成时间、标注人、质检人、状态；其余列可自定义显示/隐藏，固定列始终在左侧
+    // 标注页面：左侧列固定且按顺序 ID、状态
     get fieldsAsColumns() {
-      // 必须展示的字段按照顺序：ID、状态、完成时间、文件名称、标注人、质检人、标注次数
-      const requiredFields = [
+      const isLabeling = self.root?.isLabeling ?? false;
+      const fixedAliases = self.fixedColumnAliases;
+
+      // 标注页面：仅固定列 ID、状态
+      const labelingRequiredFields = [
         { alias: 'id', title: 'ID' },
         { alias: 'task_status', title: '状态' },
+      ];
+      // 列表模式：固定列 ID、完成时间、标注人、质检人、状态
+      const listRequiredFields = [
+        { alias: 'id', title: 'ID' },
         { alias: 'completed_at', title: '完成时间' },
-        { alias: 'storage_filename', title: '文件名称' },
         { alias: 'annotators', title: '标注人' },
         { alias: 'quality_inspector', title: '质检人' },
-        { alias: 'total_annotations', title: '标注次数' },
+        { alias: 'task_status', title: '状态' },
       ];
-      
+      const requiredFields = isLabeling ? labelingRequiredFields : listRequiredFields;
+
       // 获取所有字段
       const allFields = self.columns.reduce((res, column) => {
         if (!column.parent) {
@@ -100,8 +118,7 @@ export const Tab = types
         }
         return res;
       }, []);
-      
-      // 创建字段映射表，方便查找
+
       const fieldMap = new Map();
       allFields.forEach((field) => {
         const alias = field.alias || field.original?.alias;
@@ -109,21 +126,13 @@ export const Tab = types
           fieldMap.set(alias, field);
         }
       });
-      
-      // 按照指定顺序提取字段
+
+      // 1. 固定列按设计顺序排在前面
       const result = [];
       for (const requiredField of requiredFields) {
         const field = fieldMap.get(requiredField.alias);
         if (field) {
-          // 优先使用后端返回的标题（original.title），因为后端已经定义了正确的中文标题
-          // 如果没有，则使用字段对象自身的title，最后才使用默认标题
-          let finalTitle = field.original?.title || field.title || requiredField.title;
-          
-          // 特殊处理：将"标注个数"改为"标注次数"以符合需求
-          if (requiredField.alias === 'total_annotations' && finalTitle === '标注个数') {
-            finalTitle = '标注次数';
-          }
-          
+          const finalTitle = field.original?.title || field.title || requiredField.title;
           result.push({
             ...field,
             title: finalTitle,
@@ -131,12 +140,34 @@ export const Tab = types
           });
         }
       }
-      
+
+      // 2. 除固定列外的其他列可按隐藏状态显示/隐藏，顺序与 targetColumns 一致
+      if (!isLabeling) {
+        const optionalColumns = self.targetColumns.filter(
+          (c) => !fixedAliases.has(c.alias) && !c.hidden,
+        );
+        for (const col of optionalColumns) {
+          const field = fieldMap.get(col.alias);
+          if (field) {
+            const finalTitle = field.original?.title || field.title || col.title;
+            result.push({
+              ...field,
+              title: finalTitle,
+              original: field.original,
+            });
+          }
+        }
+      }
+
       return result;
     },
 
+    // 仅非固定列参与“隐藏”过滤，固定列始终显示
     get hiddenColumnsList() {
-      return self.columns.filter((c) => c.hidden).map((c) => c.key);
+      const fixedAliases = self.fixedColumnAliases;
+      return self.columns
+        .filter((c) => c.hidden && !fixedAliases.has(c.alias))
+        .map((c) => c.key);
     },
 
     get availableFilters() {

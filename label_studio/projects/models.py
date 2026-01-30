@@ -705,7 +705,8 @@ class Project(ProjectMixin, FsmHistoryStateModel):
         annotations_from_data = set(self.summary.created_annotations)
         if annotations_from_data and not annotations_from_data.issubset(annotations_from_config):
             different_annotations = list(annotations_from_data.difference(annotations_from_config))
-            diff_str = []
+            incompatible_annotations = []
+            incompatible_from_names = set()
             for ann_tuple in different_annotations:
                 from_name, to_name, t = ann_tuple.split('|')
                 # TODO tags that operate as both object and control tags; should be special registry/logic for them
@@ -718,15 +719,44 @@ class Project(ProjectMixin, FsmHistoryStateModel):
                     or not check_toname_in_config_by_regex(config_string, to_name)
                     or t not in get_all_types(config_string)
                 ):
-                    diff_str.append(
-                        f'{self.summary.created_annotations[ann_tuple]} '
-                        f'with from_name={from_name}, to_name={to_name}, type={t}'
-                    )
-            if len(diff_str) > 0:
-                diff_str = '\n'.join(diff_str)
-                raise ValidationError(
-                    f'Created annotations are incompatible with provided labeling schema, we found:\n{diff_str}'
-                )
+                    incompatible_annotations.append(ann_tuple)
+                    incompatible_from_names.add(from_name)
+            
+            # Auto-clean incompatible annotations from summary instead of raising error
+            if len(incompatible_annotations) > 0:
+                with transaction.atomic():
+                    # Re-fetch summary with lock to ensure we have the latest data
+                    summary = ProjectSummary.objects.select_for_update().get(project=self)
+                    # Remove incompatible annotations from created_annotations
+                    for ann_tuple in incompatible_annotations:
+                        if ann_tuple in summary.created_annotations:
+                            count = summary.created_annotations.pop(ann_tuple)
+                            from_name, to_name, t = ann_tuple.split('|')
+                            logger.info(
+                                f'Project {self.id}: Removed {count} incompatible annotation(s) '
+                                f'with from_name={from_name}, to_name={to_name}, type={t} from summary'
+                            )
+                    
+                    # Remove incompatible labels from created_labels and created_labels_drafts
+                    for from_name in incompatible_from_names:
+                        if from_name in summary.created_labels:
+                            labels_count = sum(summary.created_labels[from_name].values(), 0)
+                            summary.created_labels.pop(from_name)
+                            logger.info(
+                                f'Project {self.id}: Removed {labels_count} label(s) '
+                                f'for incompatible control tag "{from_name}" from created_labels'
+                            )
+                        if from_name in summary.created_labels_drafts:
+                            draft_labels_count = sum(summary.created_labels_drafts[from_name].values(), 0)
+                            summary.created_labels_drafts.pop(from_name)
+                            logger.info(
+                                f'Project {self.id}: Removed {draft_labels_count} draft label(s) '
+                                f'for incompatible control tag "{from_name}" from created_labels_drafts'
+                            )
+                    
+                    summary.save(update_fields=['created_annotations', 'created_labels', 'created_labels_drafts'])
+                    # Refresh the cached summary object
+                    self.summary.refresh_from_db()
 
         # validate labels consistency
         labels_from_config, dynamic_label_from_config = get_all_labels(config_string)

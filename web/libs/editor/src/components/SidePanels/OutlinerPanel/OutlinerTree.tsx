@@ -221,7 +221,10 @@ const useDataTree = ({ regions, rootClass, footer }: any) => {
         "--selection-color": color.alpha(0.1).css(),
       },
       className: rootClass.elem("node").mod(mods).toClassName(),
-      title: (data: any) => <RootTitle {...data} />,
+      title: (data: any) => {
+        const { key: nodeKey, ...rest } = data;
+        return <RootTitle key={nodeKey} {...rest} />;
+      },
       locked,
     };
   }, []);

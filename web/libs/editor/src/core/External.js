@@ -76,6 +76,11 @@ function onNextTask(nextTaskId) {}
 
 function onPrevTask(prevTaskId) {}
 
+/**
+ * Callback when "返回任务数据列表" is pressed on completion page (return to data list)
+ */
+function onNavigateToDataList() {}
+
 export default {
   onDeleteAnnotation,
   onEntityCreate,
@@ -94,4 +99,5 @@ export default {
   onStorageInitialized,
   onNextTask,
   onPrevTask,
+  onNavigateToDataList,
 };

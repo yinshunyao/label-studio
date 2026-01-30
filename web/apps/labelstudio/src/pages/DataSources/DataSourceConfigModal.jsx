@@ -120,6 +120,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [confirmed, setConfirmed] = useState(false);
   const previewPageSize = 10; // 每页显示10条
 
+  // 步骤4预览下钻：当前浏览路径，null 表示数据源根目录（仅 local 存储）
+  const [previewCurrentPath, setPreviewCurrentPath] = useState(null);
+
   // 服务器文件存储目录浏览相关状态
   const [browsingPath, setBrowsingPath] = useState("");
   const [browseDirectories, setBrowseDirectories] = useState([]);
@@ -274,9 +277,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       if (isEditMode && dataSource && !formData.name) {
         return;
       }
-      // 延迟一下确保 formData 已经更新，然后调用 loadPreview（local / client 等均在 loadPreview 内发请求）
+      // 延迟一下确保 formData 已经更新，然后调用 loadPreview(null) 从数据源根目录加载（下钻时从子目录返回会单独调用 loadPreview(path)）
       const timer = setTimeout(() => {
-        loadPreview();
+        loadPreview(null);
       }, 100);
       return () => clearTimeout(timer);
     }
@@ -358,8 +361,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
   };
 
-  // 加载文件预览
-  const loadPreview = async () => {
+  // 加载文件预览。optionalPath: 仅 local 存储时有效；undefined=用当前路径，null=数据源根，string=指定路径；传入时会更新 previewCurrentPath
+  const loadPreview = async (optionalPath) => {
     setLoadingPreview(true);
     try {
       const config = formData.connection_config || {};
@@ -412,9 +415,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         return;
       }
 
-      // 如果是服务器文件存储，直接使用浏览接口
+      // 如果是服务器文件存储，直接使用浏览接口（支持下钻：通过 optionalPath / previewCurrentPath 指定子目录）
       if (formData.storage_type === "local") {
-        const relativePath = config.server_path || "";
+        const pathToLoad = optionalPath !== undefined
+          ? (optionalPath ?? (config.server_path || ""))
+          : (previewCurrentPath ?? (config.server_path || ""));
+        if (optionalPath !== undefined) {
+          setPreviewCurrentPath(optionalPath);
+        }
+        const relativePath = pathToLoad;
         // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
         const fileFilter = (isEditMode && dataSource?.file_filter) 
           ? dataSource.file_filter 
@@ -448,7 +457,13 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         // 编辑模式：优先使用当前 formData 中的配置（服务器文件存储）
         // 如果是服务器文件存储，使用浏览接口
         if (formData.storage_type === "local") {
-          const relativePath = config.server_path || "";
+          const pathToLoad = optionalPath !== undefined
+            ? (optionalPath ?? (config.server_path || ""))
+            : (previewCurrentPath ?? (config.server_path || ""));
+          if (optionalPath !== undefined) {
+            setPreviewCurrentPath(optionalPath);
+          }
+          const relativePath = pathToLoad;
           // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
           const fileFilter = (isEditMode && dataSource?.file_filter) 
             ? dataSource.file_filter 
@@ -547,6 +562,23 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     // 当滚动到距离底部50px以内时，加载更多
     if (scrollHeight - scrollTop - clientHeight < 50 && hasMore && !loadingMore) {
       loadMoreFiles();
+    }
+  };
+
+  // 步骤4 本地存储下钻：返回上级目录
+  const handlePreviewBack = () => {
+    const config = formData.connection_config || {};
+    const base = config.server_path || "";
+    const current = previewCurrentPath;
+    if (!current || current === base) {
+      loadPreview(null);
+      return;
+    }
+    const parent = current.split("/").slice(0, -1).join("/");
+    if (parent === base || parent === "") {
+      loadPreview(null);
+    } else {
+      loadPreview(parent);
     }
   };
 
@@ -1439,6 +1471,16 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             1. 数据文件预览
           </Typography>
 
+          {/* 本地存储：下钻时显示当前路径与「返回上级」 */}
+          {formData.storage_type === "local" && (previewCurrentPath !== null && previewCurrentPath !== undefined) && (
+            <div className={rootClass.elem("preview-breadcrumb")} style={{ marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
+              <Typography variant="body2">当前路径: {previewCurrentPath || formData.connection_config?.server_path || "（根目录）"}</Typography>
+              <Button variant="ghost" size="small" onClick={handlePreviewBack}>
+                返回上级
+              </Button>
+            </div>
+          )}
+
           {loadingPreview ? (
             <div className={rootClass.elem("loading-state")}>加载中...</div>
           ) : displayedFiles.length > 0 ? (
@@ -1456,7 +1498,20 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                   </thead>
                   <tbody>
                     {displayedFiles.map((file, index) => (
-                      <tr key={index}>
+                      <tr
+                        key={index}
+                        onClick={
+                          file.isDirectory && formData.storage_type === "local"
+                            ? () => {
+                                const base = (previewCurrentPath ?? formData.connection_config?.server_path) || "";
+                                const subpath = file.relative_path || (base ? `${base}/${file.name}` : file.name);
+                                loadPreview(subpath);
+                              }
+                            : undefined
+                        }
+                        style={file.isDirectory && formData.storage_type === "local" ? { cursor: "pointer" } : undefined}
+                        title={file.isDirectory && formData.storage_type === "local" ? "点击进入文件夹" : undefined}
+                      >
                         <td>
                           {file.isDirectory ? "📁" : "📄"} {file.name}
                         </td>
@@ -1465,7 +1520,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                         <td>{formatDate(file.last_modified)}</td>
                         <td>
                           {!file.isDirectory && (formData.storage_type === "local" || formData.storage_type === "client") && (
-                            <Button variant="ghost" size="small" onClick={() => handlePreviewFile(file)}>
+                            <Button variant="ghost" size="small" onClick={(e) => { e.stopPropagation(); handlePreviewFile(file); }}>
                               预览
                             </Button>
                           )}
