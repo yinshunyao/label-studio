@@ -407,6 +407,11 @@ class UserAPI(viewsets.ModelViewSet):
         if validated_data.get('role'):
             instance.role = validated_data['role']
         
+        # 设置用户标签（如果有）
+        tags = validated_data.get('tags')
+        if tags is not None:
+            instance.tags = tags if isinstance(tags, list) else []
+        
         # 设置默认密码为ls123456
         default_password = 'ls123456'
         instance.set_password(default_password)

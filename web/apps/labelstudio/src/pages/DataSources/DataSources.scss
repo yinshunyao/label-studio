@@ -18,12 +18,11 @@
   // 搜索操作栏
   &__search-bar {
     display: flex !important;
+    flex-direction: column !important;
     visibility: visible !important;
     opacity: 1 !important;
     position: relative !important;
     z-index: 1 !important;
-    justify-content: space-between;
-    align-items: center;
     margin-top: 16px;
     margin-bottom: 16px;
     padding: 16px;
@@ -34,6 +33,15 @@
     box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
     width: 100%;
     box-sizing: border-box;
+    gap: 12px;
+  }
+
+  &__search-bar-row {
+    display: flex !important;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: nowrap;
+    min-width: 0;
   }
 
   &__search-left {
@@ -43,13 +51,128 @@
     align-items: center;
     flex: 1;
     gap: 12px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap; // 搜索栏第一行保持一行，避免场景筛选掉到下面
     min-width: 0; // 防止 flex 子元素溢出
   }
 
   &__filter-select {
     width: 150px;
     flex-shrink: 0;
+  }
+
+  // 业务场景筛选下拉
+  &__scenario-filter-wrapper {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  &__scenario-filter-trigger {
+    min-width: 140px;
+    padding: 8px 12px;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+    background: #fff;
+    border: 1px solid #d9d9d9;
+    border-radius: 4px;
+    color: var(--color-neutral-content, #000);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &:hover {
+      border-color: #40a9ff;
+    }
+  }
+
+  // Portal 外层：仅负责 fixed 定位，无额外样式
+  &__scenario-dropdown-portal {
+    position: fixed;
+    z-index: 1050;
+  }
+
+  &__scenario-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 4px;
+    background: #fff;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+    z-index: 1050;
+    min-width: 200px;
+
+    // 在 Portal 内时由外层负责定位，下拉框紧贴左上角
+    .data-sources__scenario-dropdown-portal & {
+      position: relative;
+      top: 0;
+      left: 0;
+      margin-top: 0;
+    }
+  }
+
+  &__scenario-dropdown-inner {
+    display: flex;
+    min-height: 120px;
+    // 一级、二级始终两列布局，避免悬停时布局跳动导致鼠标“离开”
+    align-items: stretch;
+  }
+
+  &__scenario-l1-list,
+  &__scenario-l2-list {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 0;
+    min-width: 180px;
+    max-width: 220px;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  &__scenario-l2-list {
+    border-left: 1px solid #e8e8e8;
+    min-width: 180px;
+    // 无悬停时也占位，保证从一级移到二级时不会触发 leave
+    background: #fafafa;
+  }
+
+  &__scenario-l2-placeholder {
+    padding: 12px 16px;
+    font-size: 12px;
+    color: #999;
+    min-width: 180px;
+    border-left: 1px solid #e8e8e8;
+    background: #fafafa;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__scenario-option {
+    display: block;
+    width: 100%;
+    padding: 8px 12px;
+    font-size: 13px;
+    text-align: left;
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--color-neutral-content, #000);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &:hover,
+    &_hover {
+      background: #f5f5f5;
+    }
+
+    &_active {
+      background: #e6f7ff;
+      color: #1890ff;
+    }
   }
 
   &__search-input-wrapper {

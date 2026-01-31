@@ -224,11 +224,14 @@ class DatasetSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'group']
     
     def get_data_source(self, obj):
-        """Get data source object"""
+        """Get data source object (含业务场景ID，供前端展示场景标签)"""
         if obj.data_source:
             return {
                 'id': obj.data_source.id,
                 'name': obj.data_source.name,
+                'business_scenario_ids': getattr(
+                    obj.data_source, 'business_scenario_ids', None
+                ) or [],
             }
         return None
     

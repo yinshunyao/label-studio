@@ -134,7 +134,7 @@
   }
 
   &__quality-score {
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 600;
   }
 
@@ -161,6 +161,11 @@
     background: #f5f5f5;
     color: #333;
     border: 1px solid #e0e0e0;
+    cursor: pointer;
+
+    &:hover {
+      background: #e8e8e8;
+    }
   }
 
   &__task-more {
@@ -183,10 +188,14 @@
   &__actions-cell {
     display: flex;
     align-items: center;
-    gap: 0;
+    gap: 8px;
     flex-wrap: nowrap;
     min-width: 0;
     white-space: nowrap;
+  }
+
+  &__action-sep {
+    display: none; /* 仅用 gap 分隔，不需要可见分隔符 */
   }
 
   &__action-link {

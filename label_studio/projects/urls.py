@@ -69,6 +69,7 @@ _api_urlpatterns_tasks_center = [
     path('reviewers/', tasks_center_api.ReviewersListAPI.as_view(), name='reviewers-list'),
     path('quality-checkers/', tasks_center_api.QualityCheckersListAPI.as_view(), name='quality-checkers-list'),
     path('all-users-for-members/', tasks_center_api.AllUsersForMembersAPI.as_view(), name='all-users-for-members'),
+    path('recommend-members/', tasks_center_api.RecommendMembersAPI.as_view(), name='recommend-members'),
     # 文件列表视图API
     path('<int:project_id>/files/', tasks_center_api.TaskFileListAPI.as_view(), name='task-file-list'),
     path('<int:project_id>/files/batch-annotate/', tasks_center_api.BatchAnnotateAPI.as_view(), name='batch-annotate'),

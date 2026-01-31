@@ -14,6 +14,8 @@
 
   &__content {
     flex: 1;
+    min-width: 0;
+    overflow-x: auto;
   }
 
   &__loading,
@@ -34,17 +36,9 @@
 
   &__name-cell,
   &__role-cell {
-    cursor: pointer;
     padding: 6px 12px;
-    border-radius: var(--corner-radius-smaller);
-    transition: all 150ms ease-out;
     display: inline-block;
     min-width: 80px;
-
-    &:hover {
-      background: var(--color-neutral-background-subtle);
-      color: var(--color-primary-content);
-    }
   }
 
   &__name-edit,
@@ -78,6 +72,9 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 260px;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
   }
 
   &__reset-password-btn {
@@ -269,6 +266,137 @@
       transform: translateY(0);
       box-shadow: 0 2px 4px rgb(0 0 0 / 8%);
     }
+  }
+
+  // 用户标签
+  &__tags-cell {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 180px;
+  }
+
+  &__tags-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  &__tags-empty {
+    color: var(--color-neutral-content-subtler);
+    font-size: 14px;
+  }
+
+  &__tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    border-radius: var(--corner-radius-smaller);
+    background: var(--color-neutral-background-subtle);
+    color: var(--color-neutral-content);
+    border: 1px solid var(--color-neutral-border);
+
+    &:hover .user-management__tag-delete {
+      opacity: 1;
+    }
+  }
+
+  &__tag-delete {
+    padding: 0;
+    margin: 0;
+    margin-left: 2px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--color-danger-content);
+    opacity: 0;
+    transition: opacity 150ms ease-out;
+
+    &:hover {
+      color: var(--color-danger-content);
+    }
+  }
+
+  &__tag-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px dashed var(--color-neutral-border);
+    border-radius: var(--corner-radius-smaller);
+    background: transparent;
+    color: var(--color-neutral-content-subtler);
+    font-size: 16px;
+    cursor: pointer;
+    transition: all 150ms ease-out;
+
+    &:hover {
+      border-color: var(--color-primary-border);
+      color: var(--color-primary-content);
+    }
+  }
+
+  &__tag-add-row {
+    min-width: 120px;
+  }
+
+  &__tag-input {
+    width: 100%;
+    min-width: 120px;
+    padding: 4px 8px;
+    font-size: 12px;
+    border: 1px solid var(--color-neutral-border);
+    border-radius: var(--corner-radius-smaller);
+    outline: none;
+    background: var(--color-neutral-background);
+    color: var(--color-neutral-content);
+  }
+
+  &__tag-examples {
+    margin-bottom: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__tag-examples-label {
+    font-size: 12px;
+    color: var(--color-neutral-content-subtler);
+  }
+
+  &__tag-example-chip {
+    padding: 4px 10px;
+    font-size: 12px;
+    border-radius: var(--corner-radius-smaller);
+    border: 1px solid var(--color-primary-border-subtle);
+    background: var(--color-primary-emphasis-subtle);
+    color: var(--color-primary-content);
+    cursor: pointer;
+    transition: all 150ms ease-out;
+
+    &:hover {
+      background: var(--color-primary-emphasis);
+    }
+  }
+
+  &__modal-tags-row {
+    margin-bottom: 10px;
+  }
+
+  &__modal-tags-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
   }
 }
 

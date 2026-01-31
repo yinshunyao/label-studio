@@ -351,21 +351,43 @@ export const DatasetsPage = () => {
         const displayTasks = tasks.slice(0, 2);
         const remainingCount = tasks.length - 2;
 
+        const openTaskList = (e) => {
+          e.stopPropagation();
+          setEditingDataset(dataset);
+          setTaskListModalMode("view");
+          setShowTaskListModal(true);
+        };
+
         return (
           <div className={rootClass.elem("tasks-cell")}>
             {displayTasks.map((task, index) => (
-              <span key={task.id || index} className={rootClass.elem("task-badge")}>
+              <span
+                key={task.id || index}
+                className={rootClass.elem("task-badge")}
+                onClick={openTaskList}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openTaskList(e);
+                  }
+                }}
+              >
                 {task.name || task.task_name || "-"}
               </span>
             ))}
             {remainingCount > 0 && (
               <span
                 className={rootClass.elem("task-more")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditingDataset(dataset);
-                  setTaskListModalMode("view");
-                  setShowTaskListModal(true);
+                onClick={openTaskList}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openTaskList(e);
+                  }
                 }}
               >
                 +{remainingCount}
@@ -392,6 +414,16 @@ export const DatasetsPage = () => {
               }}
             >
               详情
+            </span>
+            <span className={rootClass.elem("action-sep")}> </span>
+            <span
+              className={rootClass.elem("action-link")}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleEditDataset(dataset);
+              }}
+            >
+              配置
             </span>
           </div>
         );

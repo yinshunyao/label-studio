@@ -7,13 +7,25 @@ import "./DataSourcePreviewSelect.scss";
 
 const rootClass = cn("data-source-preview-select");
 
-export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm }) => {
+// 从已选条目（如 formData.selected_data_items）解析为 Set<relative_path>，用于“查看已选文件（可新增）”场景
+const getInitialSelectedSet = (items) => {
+  if (!items || !items.length) return new Set();
+  return new Set(
+    items.map((i) =>
+      typeof i === "object" && i !== null && "relative_path" in i ? i.relative_path : String(i)
+    )
+  );
+};
+
+export const DataSourcePreviewSelect = ({ dataSource, onClose, onConfirm, initialSelectedItems }) => {
   const api = React.useContext(ApiContext);
   const abortController = useAbortController();
   const [currentPath, setCurrentPath] = useState("");
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [selectedItems, setSelectedItems] = useState(new Set()); // 存储选中项的relative_path
+  const [selectedItems, setSelectedItems] = useState(() =>
+    getInitialSelectedSet(initialSelectedItems)
+  ); // 存储选中项的 relative_path；支持初始已选（查看/管理已选文件可新增）
 
   // 从 data_source_files 表加载文件列表（用于数据集创建预览）
   const loadFilesFromTable = useCallback(async () => {

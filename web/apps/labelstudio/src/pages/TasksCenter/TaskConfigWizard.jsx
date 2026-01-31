@@ -838,9 +838,30 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
   const [memberRoleFilter, setMemberRoleFilter] = useState("");
   const [allUsers, setAllUsers] = useState([]);
   const [selectedUserIds, setSelectedUserIds] = useState([]);
+  const [recommendedRoles, setRecommendedRoles] = useState({}); // 智能推荐选中的用户角色：userId -> "标注员"|"审核员"|"质检员"
+  const [recommendLoading, setRecommendLoading] = useState(false); // 智能推荐请求中
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const pageSize = 10;
+  const [scenarioList, setScenarioList] = useState([]); // 业务场景列表，用于展示数据源关联的场景标签（参考 DatasetConfigModal）
+
+  // 加载业务场景列表（用于展示数据源关联的业务场景，与数据集信息查询时一致）
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .callApi("dataSourceScenarioList", { suppressError: true })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.response ?? res ?? [];
+        setScenarioList(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setScenarioList([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   // 加载选中的数据集
   useEffect(() => {
@@ -1058,6 +1079,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
     setMemberSearchName("");
     setMemberRoleFilter("");
     setCurrentPage(1);
+    setRecommendedRoles({});
     // 重置时加载所有用户
     loadAllUsersForMembers();
   };
@@ -1153,6 +1175,65 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
     setSelectedUserIds((prev) => prev.filter((id) => id !== userId));
   };
 
+  // 智能推荐成员：确认后先清空当前选择（负责人保留），再根据数据集场景调用后端推荐并更新已选用户与角色
+  const handleSmartRecommend = async () => {
+    if (!selectedDataset) return;
+    // 先清空当前选择（除任务负责人外；负责人不在 selectedUserIds 中，故直接清空即可）
+    setSelectedUserIds([]);
+    setRecommendedRoles({});
+
+    const datasetName = selectedDataset.name || "";
+    const scenarioIds = selectedDataset.data_source?.business_scenario_ids || [];
+    const scenarioNames = scenarioIds
+      .map((id) => {
+        const s = scenarioList.find((sc) => String(sc.id) === String(id));
+        return s ? s.name : "";
+      })
+      .filter(Boolean);
+    const business_scenario_labels = [datasetName, ...scenarioNames];
+    const users = allUsers.map((u) => ({
+      user_id: u.id,
+      role: u.role_name || u.role?.name || "",
+      tags: Array.isArray(u.tags) ? u.tags : [],
+    }));
+
+    setRecommendLoading(true);
+    try {
+      const response = await api.callApi("tasks-center-recommend-members", {
+        suppressError: false,
+        body: { business_scenario_labels, users },
+      });
+      const data = response?.response || response || {};
+      const annotators = data.annotators || [];
+      const quality_inspectors = data.quality_inspectors || [];
+      const reviewers = data.reviewers || [];
+      const ids = [];
+      const roles = {};
+      [...annotators, ...quality_inspectors, ...reviewers].forEach((item) => {
+        const uid = item.user_id;
+        if (uid != null && !ids.includes(uid)) {
+          ids.push(uid);
+          roles[uid] = item.role || "标注员";
+        }
+      });
+      setSelectedUserIds(ids);
+      setRecommendedRoles(roles);
+
+      // 若有角色未找到合适人选，弹窗提示
+      const emptyRoleNames = [];
+      if (annotators.length === 0) emptyRoleNames.push("标注员");
+      if (quality_inspectors.length === 0) emptyRoleNames.push("质检员");
+      if (reviewers.length === 0) emptyRoleNames.push("审核员");
+      if (emptyRoleNames.length > 0) {
+        window.alert(`以下角色未找到合适成员：${emptyRoleNames.join("、")}`);
+      }
+    } catch (err) {
+      console.error("Smart recommend failed:", err);
+    } finally {
+      setRecommendLoading(false);
+    }
+  };
+
   // 确认添加成员
   const handleConfirmAddMembers = () => {
     const selectedUsers = allUsers.filter((u) => selectedUserIds.includes(u.id));
@@ -1160,8 +1241,8 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
     const validTaskRoles = ["项目负责人", "标注员", "审核员", "质检员"];
 
     const newMembers = selectedUsers.map((u) => {
-      // 获取用户的实际角色名称
-      let userRole = u.role_name || u.role?.name;
+      // 优先使用智能推荐的角色，否则使用用户的实际角色名称
+      let userRole = recommendedRoles[u.id] || u.role_name || u.role?.name;
 
       // 如果用户角色不在有效任务角色列表中，使用"标注员"作为默认值
       if (!userRole || !validTaskRoles.includes(userRole)) {
@@ -1173,7 +1254,8 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
         username: u.username,
         first_name: u.first_name || "",
         last_name: u.last_name || "",
-        role: userRole, // 使用用户的实际角色
+        role: userRole,
+        user_tags: Array.isArray(u.tags) ? u.tags : [],
       };
     });
 
@@ -1207,14 +1289,14 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
     return name || member.username || `用户${member.user_id}`;
   };
 
-  // 获取已选用户显示 - 使用 useMemo 缓存结果
+  // 获取已选用户显示 - 使用 useMemo 缓存结果；智能推荐的角色优先
   const selectedUsersDisplay = useMemo(() => {
     return allUsers
       .filter((u) => selectedUserIds.includes(u.id))
       .map((u) => {
         const name = `${u.first_name || ""} ${u.last_name || ""}`.trim();
-        // 优先使用用户对象中的角色名称，如果没有则检查已存在的成员，最后使用默认值
-        let role = u.role_name || u.role?.name;
+        // 优先使用智能推荐的角色，否则用户对象中的角色，再否则已存在成员的角色，最后默认标注员
+        let role = recommendedRoles[u.id] || u.role_name || u.role?.name;
         if (!role) {
           const existingMember = (formData.task_members || []).find((m) => m.user_id === u.id);
           role = existingMember ? existingMember.role : null;
@@ -1224,7 +1306,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
         }
         return { ...u, displayName: name || u.username, role };
       });
-  }, [allUsers, selectedUserIds, formData.task_members]);
+  }, [allUsers, selectedUserIds, formData.task_members, recommendedRoles]);
 
   // 角色选项
   const roleOptions = [
@@ -1306,7 +1388,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
           </Button>
         </div>
 
-        {/* 数据集信息展示 */}
+        {/* 选中的数据集信息展示：7 项、标签格式、灰底灰黑、label 右对齐/内容左对齐、2 列 */}
         {selectedDataset && (
           <div className={cn("task-config-wizard").elem("dataset-info").toClassName()} style={{ marginTop: "16px" }}>
             <div className={cn("task-config-wizard").elem("dataset-info-content").toClassName()}>
@@ -1334,7 +1416,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
                     数据集数据量：
                   </span>
                   <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
-                    {selectedDataset.data_count || 0}
+                    {selectedDataset.data_count ?? 0}
                   </span>
                 </div>
                 <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
@@ -1350,7 +1432,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
                 <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
                   <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>存储类型：</span>
                   <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
-                    {selectedDataset.data_source_storage_type || "-"}
+                    {getStorageTypeDisplay(selectedDataset.data_source_storage_type) || "-"}
                   </span>
                 </div>
                 <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
@@ -1367,17 +1449,48 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
                     {selectedDataset.group_display || getGroupDisplay(selectedDataset.group) || "-"}
                   </span>
                 </div>
+                <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
+                  <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>业务场景：</span>
+                  <div className={cn("task-config-wizard").elem("dataset-info-tags-wrap").toClassName()}>
+                    {(selectedDataset.data_source?.business_scenario_ids || []).length > 0 ? (
+                      (selectedDataset.data_source.business_scenario_ids || []).map((id) => {
+                        const item = scenarioList.find((s) => String(s.id) === String(id));
+                        return (
+                          <span
+                            key={id}
+                            className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}
+                          >
+                            {item ? item.name : id}
+                          </span>
+                        );
+                      })
+                    ) : (
+                      <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>-</span>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* 成员管理 */}
+      {/* 成员管理：必须先选定数据集后才能继续 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-          <div className={cn("task-config-wizard").elem("section-title").toClassName()}>2. 任务成员列表</div>
-          <Button onClick={handleOpenAddMemberModal} size="small" disabled={readOnly}>
+          <div>
+            <div className={cn("task-config-wizard").elem("section-title").toClassName()}>2. 任务成员列表</div>
+            {!formData.dataset_id && (
+              <div style={{ fontSize: "12px", color: "#8c8c8c", marginTop: "4px" }}>
+                请先选择数据集后再进行成员管理
+              </div>
+            )}
+          </div>
+          <Button
+            onClick={handleOpenAddMemberModal}
+            size="small"
+            disabled={readOnly || !formData.dataset_id}
+          >
             添加成员
           </Button>
         </div>
@@ -1390,14 +1503,15 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
                 <th>成员信息</th>
                 <th>任务角色</th>
                 <th>用户名</th>
+                <th>用户标签</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
               {allMembersForDisplay.length === 0 ? (
                 <tr>
-                  <td colSpan="4" style={{ textAlign: "center", color: "#999", padding: "20px" }}>
-                    暂无成员，请点击"添加成员"添加
+                  <td colSpan="5" style={{ textAlign: "center", color: "#999", padding: "20px" }}>
+                    {formData.dataset_id ? '暂无成员，请点击"添加成员"添加' : "请先选择数据集后再添加成员"}
                   </td>
                 </tr>
               ) : (
@@ -1412,7 +1526,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
                           options={roleOptions}
                           onBlur={() => setEditingMemberId(null)}
                           autoFocus
-                          disabled={readOnly}
+                          disabled={readOnly || !formData.dataset_id}
                         />
                       ) : (
                         <span>{member.role}</span>
@@ -1420,13 +1534,20 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
                     </td>
                     <td>{member.username}</td>
                     <td>
+                      {Array.isArray(member.user_tags)
+                        ? member.user_tags.join("、")
+                        : Array.isArray(member.tags)
+                          ? member.tags.join("、")
+                          : "-"}
+                    </td>
+                    <td>
                       {member.role !== "项目负责人" && (
                         <div style={{ display: "flex", gap: "8px" }}>
                           <Button
                             look="ghost"
                             size="small"
                             onClick={() => setEditingMemberId(member.user_id)}
-                            disabled={readOnly}
+                            disabled={readOnly || !formData.dataset_id}
                           >
                             编辑
                           </Button>
@@ -1434,7 +1555,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
                             look="ghost"
                             size="small"
                             onClick={() => handleDeleteMember(member.user_id)}
-                            disabled={readOnly}
+                            disabled={readOnly || !formData.dataset_id}
                           >
                             删除
                           </Button>
@@ -1617,6 +1738,9 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
           selectedUsersDisplay={selectedUsersDisplay}
           onConfirm={handleConfirmAddMembers}
           taskManagers={formData.task_managers || []}
+          onSmartRecommend={handleSmartRecommend}
+          recommendLoading={recommendLoading}
+          canSmartRecommend={!!selectedDataset}
         />
       )}
     </div>
@@ -3044,6 +3168,9 @@ const AddMemberModal = ({
   selectedUsersDisplay,
   onConfirm,
   taskManagers,
+  onSmartRecommend,
+  recommendLoading,
+  canSmartRecommend,
 }) => {
   if (!open) return null;
 
@@ -3052,6 +3179,16 @@ const AddMemberModal = ({
     if (e.key === "Enter" && onSearch) {
       onSearch();
     }
+  };
+
+  const handleSmartRecommendClick = () => {
+    if (
+      selectedUserIds.length > 0 &&
+      !window.confirm("使用智能推荐将清空当前已选成员（任务负责人保留），是否继续？")
+    ) {
+      return;
+    }
+    onSmartRecommend?.();
   };
 
   return (
@@ -3068,7 +3205,7 @@ const AddMemberModal = ({
         </div>
 
         <div className={cn("task-config-wizard").elem("modal-content").toClassName()}>
-          {/* 搜索栏 */}
+          {/* 搜索栏：用户名/姓名搜索、角色过滤、搜索按钮、智能推荐 */}
           <div className={cn("task-config-wizard").elem("member-search-row").toClassName()}>
             <Input
               placeholder="搜索用户名、姓名"
@@ -3092,6 +3229,15 @@ const AddMemberModal = ({
             <Button onClick={onSearch} variant="primary" look="outlined" size="small" style={{ marginLeft: 8 }}>
               搜索
             </Button>
+            <Button
+              onClick={handleSmartRecommendClick}
+              disabled={!canSmartRecommend || recommendLoading}
+              look="outlined"
+              size="small"
+              style={{ marginLeft: 8 }}
+            >
+              {recommendLoading ? "推荐中…" : "智能推荐"}
+            </Button>
           </div>
 
           {/* 已选用户标签 */}
@@ -3114,7 +3260,7 @@ const AddMemberModal = ({
             </div>
           )}
 
-          {/* 用户列表 */}
+          {/* 用户列表：多选框、用户名、姓名、角色、用户标签 */}
           <div className={cn("task-config-wizard").elem("member-list").toClassName()}>
             <table>
               <thead>
@@ -3123,12 +3269,13 @@ const AddMemberModal = ({
                   <th>用户名</th>
                   <th>姓名</th>
                   <th>角色</th>
+                  <th>用户标签</th>
                 </tr>
               </thead>
               <tbody>
                 {paginatedUsers.length === 0 ? (
                   <tr>
-                    <td colSpan="4" style={{ textAlign: "center", padding: "20px", color: "#999" }}>
+                    <td colSpan="5" style={{ textAlign: "center", padding: "20px", color: "#999" }}>
                       暂无用户
                     </td>
                   </tr>
@@ -3146,6 +3293,8 @@ const AddMemberModal = ({
                     if (!role) {
                       role = isTaskManager ? "项目负责人" : "标注员";
                     }
+                    const userTags = Array.isArray(user.tags) ? user.tags : [];
+                    const tagsDisplay = userTags.length > 0 ? userTags.join("、") : "-";
 
                     return (
                       <tr key={user.id} style={isTaskManager ? { opacity: 0.6, backgroundColor: "#f5f5f5" } : {}}>
@@ -3161,6 +3310,7 @@ const AddMemberModal = ({
                         <td>{user.username}</td>
                         <td>{name || "-"}</td>
                         <td>{role}</td>
+                        <td>{tagsDisplay}</td>
                       </tr>
                     );
                   })

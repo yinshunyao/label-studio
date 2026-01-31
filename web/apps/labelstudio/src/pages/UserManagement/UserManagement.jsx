@@ -12,6 +12,16 @@ import "./UserManagement.scss";
 
 const rootClass = cn("user-management");
 
+// 按角色展示的标签范例（角色 code -> 标签列表）
+const ROLE_TAG_EXAMPLES = {
+  quality_inspector: ["桥隧结构专家", "燃气安全专家", "智慧水务专家"],
+  reviewer: ["桥隧结构专家", "燃气安全专家", "智慧水务专家"],
+  annotator: ["路面病害", "管网识别", "交通标志", "绿地植被", "设备仪表"],
+  admin: [],
+  super_admin: [],
+  other: [],
+};
+
 export const UserManagementPage = () => {
   const api = React.useContext(ApiContext);
   const { user: currentUser } = useAuth();
@@ -21,15 +31,17 @@ export const UserManagementPage = () => {
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [networkState, setNetworkState] = useState(null);
-  const [editingUser, setEditingUser] = useState(null);
-  const [editingField, setEditingField] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  /** 编辑时当前选中的用户，非空则弹窗为编辑模式 */
+  const [editingUserRecord, setEditingUserRecord] = useState(null);
   const [newUser, setNewUser] = useState({
     username: "",
     first_name: "",
     role: null,
+    tags: [],
   });
   const [createError, setCreateError] = useState("");
+  const [newTagInput, setNewTagInput] = useState("");
 
   useUpdatePageTitle("用户管理");
 
@@ -95,45 +107,24 @@ export const UserManagementPage = () => {
     fetchRoles();
   }, []);
 
-  // 更新用户姓名
-  const handleUpdateName = async (userId, fullName) => {
-    try {
-      const user = users.find((u) => u.id === userId);
-      if (!user) return;
-
-      // 将全名保存到first_name字段
-      await api.callApi("updateUser", {
-        params: { pk: userId },
-        body: {
-          first_name: fullName,
-          last_name: "", // 清空last_name，因为全名保存在first_name中
-        },
+  // 打开编辑弹窗时，用当前用户数据填充表单
+  useEffect(() => {
+    if (editingUserRecord) {
+      setNewUser({
+        username: editingUserRecord.username || "",
+        first_name: getUserFullName(editingUserRecord),
+        role: editingUserRecord.role_id ?? null,
+        tags: Array.isArray(editingUserRecord.tags) ? [...editingUserRecord.tags] : [],
       });
-
-      fetchUsers();
-      setEditingUser(null);
-      setEditingField(null);
-    } catch (error) {
-      console.error("Failed to update user name:", error);
     }
-  };
+  }, [editingUserRecord]);
 
-  // 更新用户角色
-  const handleUpdateRole = async (userId, roleId) => {
-    try {
-      await api.callApi("updateUser", {
-        params: { pk: userId },
-        body: {
-          role: roleId || null,
-        },
-      });
-
-      fetchUsers();
-      setEditingUser(null);
-      setEditingField(null);
-    } catch (error) {
-      console.error("Failed to update user role:", error);
-    }
+  // 根据角色 id 获取标签范例
+  const getTagExamplesByRoleId = (roleId) => {
+    if (!roleId) return [];
+    const role = roles.find((r) => r.id === roleId);
+    if (!role || !role.code) return [];
+    return ROLE_TAG_EXAMPLES[role.code] || [];
   };
 
   // 删除用户
@@ -213,6 +204,42 @@ export const UserManagementPage = () => {
     return `${firstName} ${lastName}`.trim() || user.username || user.email || "未命名";
   };
 
+  // 保存编辑（更新用户）
+  const handleSaveEdit = async () => {
+    if (!editingUserRecord) return;
+    setCreateError("");
+    if (!newUser.first_name.trim()) {
+      setCreateError("姓名不能为空");
+      return;
+    }
+    try {
+      await api.callApi("updateUser", {
+        params: { pk: editingUserRecord.id },
+        body: {
+          first_name: newUser.first_name.trim(),
+          last_name: "",
+          role: newUser.role || null,
+          tags: Array.isArray(newUser.tags) ? newUser.tags : [],
+        },
+      });
+      setEditingUserRecord(null);
+      setCreateError("");
+      fetchUsers();
+      toast?.show({
+        message: "用户信息已更新",
+        type: ToastType.success,
+      });
+    } catch (error) {
+      console.error("Failed to update user:", error);
+      const errorData = error?.response?.data || error?.response || {};
+      setCreateError(errorData?.detail || "更新失败，请稍后重试");
+      toast?.show({
+        message: errorData?.detail || "更新失败，请稍后重试",
+        type: ToastType.error,
+      });
+    }
+  };
+
   // 创建新用户
   const handleCreateUser = async () => {
     setCreateError("");
@@ -253,6 +280,9 @@ export const UserManagementPage = () => {
       if (newUser.role) {
         body.role = newUser.role;
       }
+      if (Array.isArray(newUser.tags) && newUser.tags.length > 0) {
+        body.tags = newUser.tags;
+      }
 
       const result = await api.callApi("createUser", {
         body,
@@ -272,7 +302,7 @@ export const UserManagementPage = () => {
       }
 
       // 重置表单
-      setNewUser({ username: "", first_name: "", role: null });
+      setNewUser({ username: "", first_name: "", role: null, tags: [] });
       setShowCreateModal(false);
       setCreateError("");
       fetchUsers();
@@ -311,56 +341,9 @@ export const UserManagementPage = () => {
       cell: ({ row }) => {
         const user = row.original;
         if (!user) return null;
-
-        const isEditing = editingUser === user.id && editingField === "name";
-        const fullName = getUserFullName(user);
-
-        if (isEditing) {
-          return (
-            <div className={rootClass.elem("name-edit")}>
-              <input
-                type="text"
-                defaultValue={getUserFullName(user)}
-                placeholder="姓名"
-                className={rootClass.elem("name-input")}
-                onBlur={(e) => {
-                  const fullName = e.target.value.trim();
-                  if (fullName) {
-                    handleUpdateName(user.id, fullName);
-                  } else {
-                    setEditingUser(null);
-                    setEditingField(null);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    const fullName = e.target.value.trim();
-                    if (fullName) {
-                      handleUpdateName(user.id, fullName);
-                    } else {
-                      setEditingUser(null);
-                      setEditingField(null);
-                    }
-                  } else if (e.key === "Escape") {
-                    setEditingUser(null);
-                    setEditingField(null);
-                  }
-                }}
-                autoFocus
-              />
-            </div>
-          );
-        }
-
         return (
-          <div
-            className={rootClass.elem("name-cell")}
-            onClick={() => {
-              setEditingUser(user.id);
-              setEditingField("name");
-            }}
-          >
-            <Typography variant="body1">{fullName}</Typography>
+          <div className={rootClass.elem("name-cell")}>
+            <Typography variant="body1">{getUserFullName(user)}</Typography>
           </div>
         );
       },
@@ -371,42 +354,33 @@ export const UserManagementPage = () => {
       cell: ({ row }) => {
         const user = row.original;
         if (!user) return null;
-
-        const isEditing = editingUser === user.id && editingField === "role";
-
-        if (isEditing) {
-          const roleOptions = roles.map((role) => ({
-            value: role.id,
-            label: role.name,
-          }));
-
-          return (
-            <div className={rootClass.elem("role-edit")}>
-              <Select
-                value={user.role_id || null}
-                options={[{ value: null, label: "无角色" }, ...roleOptions]}
-                onChange={(value) => {
-                  handleUpdateRole(user.id, value);
-                }}
-                onBlur={() => {
-                  setEditingUser(null);
-                  setEditingField(null);
-                }}
-                autoFocus
-              />
-            </div>
-          );
-        }
-
         return (
-          <div
-            className={rootClass.elem("role-cell")}
-            onClick={() => {
-              setEditingUser(user.id);
-              setEditingField("role");
-            }}
-          >
+          <div className={rootClass.elem("role-cell")}>
             <Typography variant="body1">{user.role_name || "无角色"}</Typography>
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: "tags",
+      header: "用户标签",
+      cell: ({ row }) => {
+        const user = row.original;
+        if (!user) return null;
+        const tags = Array.isArray(user.tags) ? user.tags : [];
+        return (
+          <div className={rootClass.elem("tags-cell")}>
+            <div className={rootClass.elem("tags-list")}>
+              {tags.length === 0 ? (
+                <span className={rootClass.elem("tags-empty")}>—</span>
+              ) : (
+                tags.map((tag, idx) => (
+                  <span key={idx} className={rootClass.elem("tag-chip")}>
+                    {tag}
+                  </span>
+                ))
+              )}
+            </div>
           </div>
         );
       },
@@ -414,6 +388,8 @@ export const UserManagementPage = () => {
     {
       accessorKey: "actions",
       header: "操作",
+      minSize: 280,
+      size: 280,
       cell: ({ row }) => {
         const user = row.original;
         if (!user) return null;
@@ -432,6 +408,16 @@ export const UserManagementPage = () => {
 
         return (
           <div className={rootClass.elem("actions-cell")}>
+            <Button
+              size="small"
+              variant="secondary"
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditingUserRecord(user);
+              }}
+            >
+              编辑
+            </Button>
             <Button
               size="small"
               className={rootClass.elem("reset-password-btn")}
@@ -481,7 +467,12 @@ export const UserManagementPage = () => {
         <Button
           variant="primary"
           size="small"
-          onClick={() => setShowCreateModal(true)}
+          onClick={() => {
+            setShowCreateModal(true);
+            setEditingUserRecord(null);
+            setNewUser({ username: "", first_name: "", role: null, tags: [] });
+            setCreateError("");
+          }}
           className={rootClass.elem("create-btn")}
         >
           新建用户
@@ -500,13 +491,21 @@ export const UserManagementPage = () => {
         />
       </div>
 
-      {/* 新建用户弹窗 */}
-      {showCreateModal && (
+      {/* 新建/编辑用户弹窗（复用同一表单） */}
+      {(showCreateModal || editingUserRecord) && (
         <div className={rootClass.elem("modal-overlay")}>
           <div className={rootClass.elem("modal")}>
             <div className={rootClass.elem("modal-header")}>
-              <Typography variant="h3">新建用户</Typography>
-              <Button variant="ghost" size="small" onClick={() => setShowCreateModal(false)}>
+              <Typography variant="h3">{editingUserRecord ? "编辑用户" : "新建用户"}</Typography>
+              <Button
+                variant="ghost"
+                size="small"
+                onClick={() => {
+                  setShowCreateModal(false);
+                  setEditingUserRecord(null);
+                  setCreateError("");
+                }}
+              >
                 ×
               </Button>
             </div>
@@ -520,11 +519,15 @@ export const UserManagementPage = () => {
                   type="text"
                   className={rootClass.elem("form-input")}
                   value={newUser.username}
-                  onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
+                  onChange={(e) => !editingUserRecord && setNewUser({ ...newUser, username: e.target.value })}
                   placeholder="请输入用户名（英文、数字或下划线）"
                   pattern="[a-zA-Z0-9_]+"
+                  readOnly={!!editingUserRecord}
+                  disabled={!!editingUserRecord}
                 />
-                <div className={rootClass.elem("form-hint")}>用户名只能包含英文、数字或下划线</div>
+                {!editingUserRecord && (
+                  <div className={rootClass.elem("form-hint")}>用户名只能包含英文、数字或下划线</div>
+                )}
               </div>
 
               <div className={rootClass.elem("form-group")}>
@@ -549,16 +552,93 @@ export const UserManagementPage = () => {
                 />
               </div>
 
+              <div className={rootClass.elem("form-group")}>
+                <label className={rootClass.elem("form-label")}>用户标签</label>
+                {newUser.role && getTagExamplesByRoleId(newUser.role).length > 0 && (
+                  <div className={rootClass.elem("tag-examples")}>
+                    <span className={rootClass.elem("tag-examples-label")}>标签范例：</span>
+                    {getTagExamplesByRoleId(newUser.role).map((example) => (
+                      <button
+                        key={example}
+                        type="button"
+                        className={rootClass.elem("tag-example-chip")}
+                        onClick={() => {
+                          const current = newUser.tags || [];
+                          if (!current.includes(example)) {
+                            setNewUser({ ...newUser, tags: [...current, example] });
+                          }
+                        }}
+                      >
+                        {example}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className={rootClass.elem("modal-tags-row")}>
+                  <input
+                    type="text"
+                    className={rootClass.elem("form-input")}
+                    value={newTagInput}
+                    onChange={(e) => setNewTagInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const t = newTagInput.trim();
+                        if (t) {
+                          const current = newUser.tags || [];
+                          if (!current.includes(t)) {
+                            setNewUser({ ...newUser, tags: [...current, t] });
+                            setNewTagInput("");
+                          }
+                        }
+                      }
+                    }}
+                    placeholder="输入标签后回车添加"
+                  />
+                </div>
+                <div className={rootClass.elem("modal-tags-list")}>
+                  {(newUser.tags || []).map((tag, idx) => (
+                    <span key={idx} className={rootClass.elem("tag-chip")}>
+                      {tag}
+                      <button
+                        type="button"
+                        className={rootClass.elem("tag-delete")}
+                        onClick={() => {
+                          const next = (newUser.tags || []).filter((_, i) => i !== idx);
+                          setNewUser({ ...newUser, tags: next });
+                        }}
+                        aria-label="删除标签"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
               {createError && <div className={rootClass.elem("error-message")}>{createError}</div>}
             </div>
 
             <div className={rootClass.elem("modal-footer")}>
-              <Button variant="ghost" onClick={() => setShowCreateModal(false)}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setShowCreateModal(false);
+                  setEditingUserRecord(null);
+                  setCreateError("");
+                }}
+              >
                 取消
               </Button>
-              <Button variant="primary" onClick={handleCreateUser}>
-                创建
-              </Button>
+              {editingUserRecord ? (
+                <Button variant="primary" onClick={handleSaveEdit}>
+                  保存
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={handleCreateUser}>
+                  创建
+                </Button>
+              )}
             </div>
           </div>
         </div>

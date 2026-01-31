@@ -158,6 +158,14 @@ class User(UserMixin, AbstractBaseUser, PermissionsMixin, UserLastActivityMixin)
         'users.Role', null=True, blank=True, on_delete=models.SET_NULL, related_name='users', help_text='用户角色'
     )
 
+    # 用户标签，用于业务系统参考（如：桥隧结构专家、路面病害等）
+    tags = models.JSONField(
+        _('user tags'),
+        default=list,
+        blank=True,
+        help_text=_('User tags for business reference, stored as list of strings'),
+    )
+
     objects = UserManager()
 
     EMAIL_FIELD = 'email'

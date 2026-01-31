@@ -1631,6 +1631,82 @@ class AllUsersForMembersAPI(generics.ListAPIView):
 
 @extend_schema(
     tags=['Tasks Center'],
+    summary='根据数据集场景智能推荐成员',
+    description='根据数据集的业务场景标签与用户角色、标签，通过 LLM 推荐标注员、质检员、审核员',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'business_scenario_labels': {
+                    'type': 'array',
+                    'items': {'type': 'string'},
+                    'description': '业务场景标签列表，第一个为数据集名称，其余为场景名称',
+                },
+                'users': {
+                    'type': 'array',
+                    'items': {
+                        'type': 'object',
+                        'properties': {
+                            'user_id': {'type': 'integer'},
+                            'role': {'type': 'string'},
+                            'tags': {'type': 'array', 'items': {'type': 'string'}},
+                        },
+                    },
+                    'description': '候选用户列表（可选，不传则使用当前组织所有用户）',
+                },
+            },
+        },
+    },
+    responses={
+        200: OpenApiResponse(description='推荐结果：annotators, quality_inspectors, reviewers'),
+    },
+)
+class RecommendMembersAPI(generics.GenericAPIView):
+    """根据数据集场景智能推荐成员 API"""
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.projects_view)
+
+    def post(self, request, *args, **kwargs):
+        from projects.functions.datasets_match_user import recommend_users_for_dataset
+
+        body = request.data or {}
+        business_scenario_labels = body.get('business_scenario_labels') or []
+        if not isinstance(business_scenario_labels, list):
+            business_scenario_labels = []
+
+        users_payload = body.get('users')
+        if users_payload is not None and isinstance(users_payload, list):
+            users = [u for u in users_payload if isinstance(u, dict) and u.get('user_id') is not None]
+        else:
+            organization = request.user.active_organization
+            if not organization:
+                return Response({
+                    'annotators': [],
+                    'quality_inspectors': [],
+                    'reviewers': [],
+                })
+            org_users = User.objects.filter(
+                active_organization=organization
+            ).select_related('role')
+            users = []
+            for u in org_users:
+                role_name = u.role.name if u.role else ''
+                tags = u.tags if isinstance(u.tags, list) else []
+                users.append({
+                    'user_id': u.id,
+                    'role': role_name,
+                    'tags': tags,
+                })
+
+        result = recommend_users_for_dataset(
+            business_scenario_labels=business_scenario_labels,
+            users=users,
+        )
+        return Response(result)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
     summary='获取质检员列表',
     description='获取可选的质检员列表',
     responses={

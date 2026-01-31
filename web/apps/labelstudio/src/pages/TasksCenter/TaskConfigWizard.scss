@@ -751,6 +751,19 @@
     flex: 1;
   }
 
+  // 业务场景等多标签一行展示（灰底标签、可换行）
+  &__dataset-info-tags-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+
+    .task-config-wizard__dataset-info-tag {
+      flex: 0 0 auto;
+    }
+  }
+
   &__input-with-suffix {
     position: relative;
     display: inline-flex;

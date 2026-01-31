@@ -39,6 +39,7 @@ export const API_CONFIG = {
     "tasks-center-reviewers": "/tasks-center/reviewers",
     "tasks-center-quality-checkers": "/tasks-center/quality-checkers",
     "tasks-center-all-users-for-members": "/tasks-center/all-users-for-members",
+    "tasks-center-recommend-members": "POST:/tasks-center/recommend-members",
     "tasks-center-config-create": "POST:/tasks-center/config",
     "tasks-center-config-update": "PATCH:/tasks-center/config/:pk",
     "tasks-center-config-retrieve": "/tasks-center/config/:pk/retrieve",

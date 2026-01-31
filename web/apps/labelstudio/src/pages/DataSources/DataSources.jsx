@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Button, DataTable, Typography, Select, useToast, ToastType } from "@humansignal/ui";
 import { ApiContext } from "../../providers/ApiProvider";
-import { useAbortController, useUpdatePageTitle } from "@humansignal/core";
+import { useUpdatePageTitle } from "@humansignal/core";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { cn } from "../../utils/bem";
 import { Input } from "../../components/Form";
@@ -15,7 +16,6 @@ export const DataSourcesPage = () => {
   const api = React.useContext(ApiContext);
   const { user: currentUser } = useAuth();
   const toast = useToast();
-  const abortController = useAbortController();
   const [dataSources, setDataSources] = useState([]);
   const [networkState, setNetworkState] = useState(null); // 初始为 null，而不是 "loading"
   const [selectedRows, setSelectedRows] = useState({});
@@ -24,95 +24,162 @@ export const DataSourcesPage = () => {
 
   // 搜索和筛选状态
   const [statusFilter, setStatusFilter] = useState("all");
-  const [groupFilter, setGroupFilter] = useState("all");
+  const [scenarioFilter, setScenarioFilter] = useState(""); // "" = 全部场景，或 L1-xx / L2-xx-xx
   const [searchValue, setSearchValue] = useState("");
   const [hasSearchConditions, setHasSearchConditions] = useState(false);
 
+  // 业务场景列表（用于筛选下拉）
+  const [scenarioList, setScenarioList] = useState([]);
+  const [scenarioDropdownOpen, setScenarioDropdownOpen] = useState(false);
+  const [scenarioHoverL1, setScenarioHoverL1] = useState(null);
+  const [scenarioDropdownRect, setScenarioDropdownRect] = useState(null); // { left, top } 用于 Portal 定位
+  const scenarioFilterWrapperRef = useRef(null);
+  const scenarioTriggerRef = useRef(null);
+  const dataFetchErrorShownRef = useRef(false); // 后端失败时只提示 1 次
+  const dataFetchInProgressRef = useRef(false); // 防止并发/循环请求
+  const listAbortControllerRef = useRef(null); // 本页自管 AbortController，避免 useAbortController 的 renew 导致 effect 反复触发
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
   useUpdatePageTitle("数据资产");
+
+  // 加载业务场景列表
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .callApi("dataSourceScenarioList", { suppressError: true })
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.response ?? res ?? [];
+        setScenarioList(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setScenarioList([]);
+      });
+    return () => { cancelled = true; };
+  }, [api]);
+
+  // 打开时测量触发器位置，用于 Portal 定位（与启用状态 Select 一样浮在表格之上）
+  useLayoutEffect(() => {
+    if (!scenarioDropdownOpen || !scenarioTriggerRef.current) {
+      setScenarioDropdownRect(null);
+      return;
+    }
+    const updateRect = () => {
+      if (scenarioTriggerRef.current) {
+        const rect = scenarioTriggerRef.current.getBoundingClientRect();
+        setScenarioDropdownRect({ left: rect.left, top: rect.bottom + 4 });
+      }
+    };
+    updateRect();
+    window.addEventListener("scroll", updateRect, true);
+    window.addEventListener("resize", updateRect);
+    return () => {
+      window.removeEventListener("scroll", updateRect, true);
+      window.removeEventListener("resize", updateRect);
+    };
+  }, [scenarioDropdownOpen]);
+
+  // 点击外部关闭业务场景下拉
+  useEffect(() => {
+    if (!scenarioDropdownOpen) return;
+    const onMouseDown = (e) => {
+      if (scenarioFilterWrapperRef.current && !scenarioFilterWrapperRef.current.contains(e.target)) {
+        const portalRoot = document.getElementById("data-sources-scenario-dropdown-portal");
+        if (portalRoot && portalRoot.contains(e.target)) return;
+        setScenarioDropdownOpen(false);
+        setScenarioHoverL1(null);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, [scenarioDropdownOpen]);
 
   // 检查是否有搜索条件
   useEffect(() => {
-    const hasConditions = statusFilter !== "all" || groupFilter !== "all" || searchValue.trim() !== "";
+    const hasConditions =
+      statusFilter !== "all" || scenarioFilter !== "" || searchValue.trim() !== "";
     setHasSearchConditions(hasConditions);
-  }, [statusFilter, groupFilter, searchValue]);
+  }, [statusFilter, scenarioFilter, searchValue]);
 
-  // 获取数据源列表
-  const fetchDataSources = useCallback(async () => {
+  // 获取数据源列表（本页自管 AbortController + 仅依赖筛选条件，避免 abortController/toast 引用变化导致 effect 循环请求）
+  const fetchDataSourcesRef = useRef(null);
+  fetchDataSourcesRef.current = async function fetchDataSources(opts = {}) {
+    const { search = searchValue, status = statusFilter, scenario = scenarioFilter } = opts;
+    if (dataFetchInProgressRef.current) return;
+    dataFetchInProgressRef.current = true;
+    if (listAbortControllerRef.current) listAbortControllerRef.current.abort();
+    listAbortControllerRef.current = new AbortController();
+    const signal = listAbortControllerRef.current.signal;
     setNetworkState("loading");
-    abortController.renew();
 
     try {
       const params = {};
-
-      // 添加搜索参数
-      if (searchValue.trim()) {
-        params.search = searchValue.trim();
-      }
-
-      // 添加状态筛选参数
-      if (statusFilter !== "all") {
-        params.is_enabled = statusFilter === "enabled";
-      }
-
-      // 添加分组筛选参数
-      if (groupFilter !== "all") {
-        params.group = groupFilter;
-      }
+      if ((search ?? searchValue).trim()) params.search = (search ?? searchValue).trim();
+      if ((status ?? statusFilter) !== "all") params.is_enabled = (status ?? statusFilter) === "enabled";
+      if (scenario ?? scenarioFilter) params.business_scenario = scenario ?? scenarioFilter;
 
       const data = await api.callApi("dataSourcesList", {
         params,
-        signal: abortController.controller.current.signal,
-        errorFilter: (e) => e.error && e.error.includes("aborted"),
+        signal,
+        errorFilter: (e) => e && e.error && String(e.error).includes("aborted"),
       });
 
-      // 安全处理响应数据
       if (data && typeof data === "object") {
         setDataSources(data.results || (Array.isArray(data) ? data : []));
       } else {
         setDataSources([]);
       }
       setNetworkState("loaded");
+      dataFetchErrorShownRef.current = false;
     } catch (error) {
+      if (error && error.name === "AbortError") return;
       console.error("Failed to fetch data sources:", error);
       setNetworkState("error");
+      if (!dataFetchErrorShownRef.current) {
+        dataFetchErrorShownRef.current = true;
+        toastRef.current?.show({
+          message: "加载数据源列表失败，请稍后重试",
+          type: ToastType.error,
+        });
+      }
+    } finally {
+      dataFetchInProgressRef.current = false;
     }
-  }, [api, abortController, searchValue, statusFilter, groupFilter]);
+  };
 
+  // 仅当筛选条件变化时拉取列表（不依赖 fetch 函数引用，避免循环请求）；出错后用户改筛选会再次拉取
   useEffect(() => {
-    fetchDataSources();
-  }, [fetchDataSources]);
+    fetchDataSourcesRef.current?.();
+    return () => {
+      if (listAbortControllerRef.current) listAbortControllerRef.current.abort();
+    };
+  }, [statusFilter, scenarioFilter, searchValue]);
 
   // 处理搜索
   const handleSearch = () => {
-    fetchDataSources();
+    fetchDataSourcesRef.current?.();
   };
 
-  // 处理状态筛选变化
+  // 处理状态筛选变化（仅改状态，由 effect 根据 statusFilter 变化自动拉取）
   const handleStatusFilterChange = (value) => {
     setStatusFilter(value);
-    // 选择即生效查询
-    setTimeout(() => {
-      fetchDataSources();
-    }, 0);
   };
 
-  // 处理分组筛选变化
-  const handleGroupFilterChange = (value) => {
-    setGroupFilter(value);
-    // 选择即生效查询
-    setTimeout(() => {
-      fetchDataSources();
-    }, 0);
+  // 处理业务场景筛选变化（仅改状态，由 effect 根据 scenarioFilter 变化自动拉取）
+  const handleScenarioFilterChange = (scenarioId) => {
+    setScenarioFilter(scenarioId);
+    setScenarioDropdownOpen(false);
+    setScenarioHoverL1(null);
   };
 
-  // 清除搜索条件
+  // 清除搜索条件（仅改状态，由 effect 根据筛选条件变化自动拉取）
   const handleClearConditions = () => {
     setStatusFilter("all");
-    setGroupFilter("all");
+    setScenarioFilter("");
     setSearchValue("");
-    setTimeout(() => {
-      fetchDataSources();
-    }, 0);
+    setScenarioDropdownOpen(false);
+    setScenarioHoverL1(null);
   };
 
   // 处理新建数据源
@@ -169,7 +236,7 @@ export const DataSourcesPage = () => {
         });
       }
       handleCloseConfigModal();
-      fetchDataSources();
+      fetchDataSourcesRef.current?.();
       return result;
     } catch (error) {
       console.error("Failed to save data source:", error);
@@ -195,7 +262,7 @@ export const DataSourcesPage = () => {
           type: ToastType.error,
         });
       }
-      fetchDataSources();
+      fetchDataSourcesRef.current?.();
     } catch (error) {
       console.error("Failed to test connection:", error);
       toast?.show({
@@ -226,7 +293,7 @@ export const DataSourcesPage = () => {
         message: `批量测试完成：成功 ${successCount} 个，失败 ${selectedIds.length - successCount} 个`,
         type: ToastType.info,
       });
-      fetchDataSources();
+      fetchDataSourcesRef.current?.();
     } catch (error) {
       console.error("Failed to batch test connection:", error);
       toast?.show({
@@ -269,7 +336,7 @@ export const DataSourcesPage = () => {
           message: "数据源已启用",
           type: ToastType.success,
         });
-        fetchDataSources();
+        fetchDataSourcesRef.current?.();
       } else {
         // 如果没有明确的成功标志，也检查是否有错误信息
         const errorMessage = result?.response?.error || result?.error || "启用失败，请稍后重试";
@@ -301,7 +368,7 @@ export const DataSourcesPage = () => {
           message: "数据源已停用",
           type: ToastType.success,
         });
-        fetchDataSources();
+        fetchDataSourcesRef.current?.();
       } else {
         toast?.show({
           message: result.error || "停用失败，请稍后重试",
@@ -522,15 +589,6 @@ export const DataSourcesPage = () => {
         // 确保 isEnabled 是布尔值
         const isEnabledBool = Boolean(isEnabled);
 
-        // 调试信息
-        console.log("[DataSources] Action cell - dataSource:", {
-          id: dataSource.id,
-          name: dataSource.name,
-          is_enabled: isEnabled,
-          isEnabledBool: isEnabledBool,
-        });
-        console.log("[DataSources] Will render button:", !isEnabledBool ? "启用" : "停用");
-
         return (
           <div className={rootClass.elem("actions-cell")}>
             <span
@@ -622,13 +680,12 @@ export const DataSourcesPage = () => {
     { value: "disabled", label: "未启用" },
   ];
 
-  // 分组筛选选项
-  const groupFilterOptions = [
-    { value: "all", label: "全部分组" },
-    { value: "bim", label: "BIM类数据集" },
-    { value: "construction_safety", label: "施工安全类" },
-    { value: "general", label: "通用类" },
-  ];
+  // 业务场景展示名称
+  const getScenarioFilterLabel = () => {
+    if (!scenarioFilter) return "全部场景";
+    const item = scenarioList.find((s) => s.id === scenarioFilter);
+    return item ? item.name : scenarioFilter;
+  };
 
   // 获取搜索条件文本
   const getSearchConditionsText = () => {
@@ -637,9 +694,8 @@ export const DataSourcesPage = () => {
       const statusLabel = statusFilterOptions.find((opt) => opt.value === statusFilter)?.label;
       conditions.push(`状态: ${statusLabel}`);
     }
-    if (groupFilter !== "all") {
-      const groupLabel = groupFilterOptions.find((opt) => opt.value === groupFilter)?.label;
-      conditions.push(`分组: ${groupLabel}`);
+    if (scenarioFilter) {
+      conditions.push(`业务场景: ${getScenarioFilterLabel()}`);
     }
     if (searchValue.trim()) {
       conditions.push(`名称: ${searchValue.trim()}`);
@@ -647,11 +703,12 @@ export const DataSourcesPage = () => {
     return conditions.join(" | ");
   };
 
-  // 调试信息
-  if (process.env.NODE_ENV === "development") {
-    console.log("[DataSources] Rendering - networkState:", networkState);
-    console.log("[DataSources] dataSources.length:", dataSources?.length);
-  }
+  const l1Scenarios = scenarioList.filter((s) => Number(s.level) === 1);
+  const l2ScenariosForHover = scenarioHoverL1
+    ? scenarioList.filter(
+        (s) => Number(s.level) === 2 && String(s.parent_scenario || "") === String(scenarioHoverL1),
+      )
+    : [];
 
   // 如果打开了配置向导，显示配置向导而不是数据源列表
   if (showConfigModal) {
@@ -672,24 +729,101 @@ export const DataSourcesPage = () => {
       className={rootClass.toClassName()}
       style={{ display: "block", width: "100%", visibility: "visible", opacity: 1 }}
     >
-      {/* 搜索操作栏 - 始终显示 */}
+      {/* 搜索操作栏：第一行筛选+操作，有条件时第二行展示条件 */}
       <div
         className={rootClass.elem("search-bar")}
         style={{
           display: "flex",
+          flexDirection: "column",
           visibility: "visible",
           opacity: 1,
           position: "relative",
           zIndex: 1,
         }}
       >
+        <div className={rootClass.elem("search-bar-row")}>
         <div className={rootClass.elem("search-left")}>
           <div className={rootClass.elem("filter-select")}>
             <Select value={statusFilter} onChange={handleStatusFilterChange} options={statusFilterOptions} />
           </div>
 
-          <div className={rootClass.elem("filter-select")}>
-            <Select value={groupFilter} onChange={handleGroupFilterChange} options={groupFilterOptions} />
+          {/* 业务场景筛选：用 Portal 渲染到 body，与启用状态 Select 一致，浮在表格之上；一级悬停展示二级 */}
+          <div className={rootClass.elem("scenario-filter-wrapper")} ref={scenarioFilterWrapperRef}>
+            <button
+              ref={scenarioTriggerRef}
+              type="button"
+              className={rootClass.elem("scenario-filter-trigger")}
+              onClick={() => setScenarioDropdownOpen((v) => !v)}
+            >
+              {getScenarioFilterLabel()}
+            </button>
+            {scenarioDropdownOpen &&
+              scenarioDropdownRect &&
+              createPortal(
+                <div
+                  id="data-sources-scenario-dropdown-portal"
+                  className={rootClass.elem("scenario-dropdown-portal")}
+                  style={{
+                    position: "fixed",
+                    left: scenarioDropdownRect.left,
+                    top: scenarioDropdownRect.top,
+                    zIndex: 1050,
+                  }}
+                >
+                  <div
+                    className={rootClass.elem("scenario-dropdown")}
+                    onMouseLeave={() => setScenarioHoverL1(null)}
+                    role="listbox"
+                  >
+                    <div className={rootClass.elem("scenario-dropdown-inner")}>
+                      <div className={rootClass.elem("scenario-l1-list")}>
+                        <button
+                          type="button"
+                          className={rootClass.elem("scenario-option").mod({ active: !scenarioFilter })}
+                          onClick={() => handleScenarioFilterChange("")}
+                        >
+                          全部场景
+                        </button>
+                        {l1Scenarios.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            className={rootClass.elem("scenario-option").mod({
+                              active: scenarioFilter === s.id,
+                              hover: scenarioHoverL1 === s.id,
+                            })}
+                            onMouseEnter={() => setScenarioHoverL1(s.id)}
+                            onMouseOver={() => setScenarioHoverL1(s.id)}
+                            onClick={() => handleScenarioFilterChange(s.id)}
+                          >
+                            {s.name}
+                          </button>
+                        ))}
+                      </div>
+                      {/* 二级列始终渲染：有悬停且存在二级时显示列表，否则显示占位 */}
+                      {scenarioHoverL1 && l2ScenariosForHover.length > 0 ? (
+                        <div className={rootClass.elem("scenario-l2-list")}>
+                          {l2ScenariosForHover.map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              className={rootClass.elem("scenario-option").mod({ active: scenarioFilter === s.id })}
+                              onClick={() => handleScenarioFilterChange(s.id)}
+                            >
+                              {s.name}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className={rootClass.elem("scenario-l2-placeholder")}>
+                          {scenarioList.length > 0 ? "悬停左侧一级场景显示二级" : "加载中..."}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>,
+                document.body,
+              )}
           </div>
 
           <div className={rootClass.elem("search-input-wrapper")}>
@@ -762,14 +896,14 @@ export const DataSourcesPage = () => {
             批量添加
           </Button> */}
         </div>
-      </div>
-
-      {/* 搜索条件展示行 */}
-      {hasSearchConditions && (
-        <div className={rootClass.elem("search-conditions")}>
-          <Typography variant="body2">{getSearchConditionsText()}</Typography>
         </div>
-      )}
+        {/* 搜索条件展示行：在搜索栏内部第二行，不单独在表单下面 */}
+        {hasSearchConditions && (
+          <div className={rootClass.elem("search-conditions")}>
+            <Typography variant="body2">{getSearchConditionsText()}</Typography>
+          </div>
+        )}
+      </div>
 
       {/* 数据源列表 */}
       <div className={rootClass.elem("content")}>

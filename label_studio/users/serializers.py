@@ -86,6 +86,24 @@ class BaseUserSerializer(FlexFieldsModelSerializer):
     def get_role_code(self, instance):
         return instance.role.code if instance.role else None
 
+    def validate_tags(self, value):
+        """用户标签：必须是字符串列表，每项非空且长度合理"""
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise serializers.ValidationError('用户标签必须为列表')
+        result = []
+        for i, item in enumerate(value):
+            if not isinstance(item, str):
+                raise serializers.ValidationError(f'用户标签第{i + 1}项必须为字符串')
+            s = item.strip()
+            if not s:
+                continue
+            if len(s) > 50:
+                raise serializers.ValidationError(f'用户标签「{s[:20]}…」长度不能超过50')
+            result.append(s)
+        return result
+
     class Meta:
         model = User
         fields = (
@@ -107,6 +125,7 @@ class BaseUserSerializer(FlexFieldsModelSerializer):
             'role_id',
             'role_name',
             'role_code',
+            'tags',
         )
 
 
@@ -116,6 +135,7 @@ class BaseUserSerializerUpdate(BaseUserSerializer):
         extra_kwargs = {
             'role': {'required': False, 'allow_null': True},
             'username': {'required': False},
+            'tags': {'required': False},
         }
 
 

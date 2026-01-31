@@ -28,12 +28,12 @@ SESSION_COOKIE_SECURE = get_bool_env('SESSION_COOKIE_SECURE', False)
 
 SESSION_ENGINE = 'django.contrib.sessions.backends.signed_cookies'
 
-SENTRY_DSN = get_env('SENTRY_DSN', 'https://68b045ab408a4d32a910d339be8591a4@o227124.ingest.sentry.io/5820521')
+# 默认不发送到 Sentry，避免非用户访问产生的外部请求；需要时可设置环境变量 SENTRY_DSN
+SENTRY_DSN = get_env('SENTRY_DSN', None)
 SENTRY_ENVIRONMENT = get_env('SENTRY_ENVIRONMENT', 'opensource')
 
-FRONTEND_SENTRY_DSN = get_env(
-    'FRONTEND_SENTRY_DSN', 'https://5f51920ff82a4675a495870244869c6b@o227124.ingest.sentry.io/5838868'
-)
+# 前端同上，默认屏蔽；需要时可设置 FRONTEND_SENTRY_DSN
+FRONTEND_SENTRY_DSN = get_env('FRONTEND_SENTRY_DSN', None)
 FRONTEND_SENTRY_ENVIRONMENT = get_env('FRONTEND_SENTRY_ENVIRONMENT', 'opensource')
 
 EDITOR_KEYMAP = json.dumps(get_env('EDITOR_KEYMAP'))

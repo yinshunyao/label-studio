@@ -8,10 +8,11 @@ import uuid
 import time
 from pathlib import Path
 from django.conf import settings
+from django.db import connection
+from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotModified
 from django.core.files.uploadedfile import InMemoryUploadedFile, TemporaryUploadedFile
 from core.permissions import ViewClassPermission, all_permissions
-from django.db.models import Q
 from rest_framework.exceptions import ValidationError
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
 from rest_framework import viewsets, status
@@ -32,6 +33,19 @@ from .utils import test_storage_connection, list_storage_files, scan_data_source
 from core.redis import start_job_async_or_sync
 
 logger = logging.getLogger(__name__)
+
+
+def _filter_queryset_by_scenario_ids(queryset, scenario_ids):
+    """Filter queryset to rows whose business_scenario_ids (JSON array) contains at least one of scenario_ids. Used when DB does not support JSONField __contains (e.g. MySQL)."""
+    if not scenario_ids:
+        return queryset.none()
+    ids_set = set(scenario_ids)
+    pks = [
+        obj.pk
+        for obj in queryset.only('pk', 'business_scenario_ids')
+        if obj.business_scenario_ids and ids_set.intersection(set(obj.business_scenario_ids))
+    ]
+    return queryset.filter(pk__in=pks) if pks else queryset.none()
 
 
 class DataSourceViewSet(viewsets.ModelViewSet):
@@ -83,10 +97,39 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             is_enabled_bool = is_enabled.lower() in ('true', '1', 'yes')
             queryset = queryset.filter(is_enabled=is_enabled_bool)
         
-        # Filter by group if provided
-        group = self.request.query_params.get('group', '')
-        if group:
-            queryset = queryset.filter(group=group)
+        # Filter by business scenario: 二级 id 精确匹配；一级 id（如 L1-01）取该一级下所有二级 id 再过滤
+        # scenario.json 中二级 id 为 L1-01-01、L1-01-02 等（三段），一级为 L1-01（两段）。按分段数区分一级/二级
+        # PostgreSQL 支持 JSONField __contains；SQLite/MySQL 等用 Python 过滤
+        business_scenario = (self.request.query_params.get('business_scenario') or '').strip()
+        if business_scenario:
+            parts = business_scenario.split('-')
+            # 三段及以上（如 L1-01-01、L2-01-01）视为二级场景 id，精确匹配
+            is_level2_id = len(parts) >= 3
+            if is_level2_id:
+                if connection.vendor == 'postgresql':
+                    queryset = queryset.filter(business_scenario_ids__contains=[business_scenario])
+                else:
+                    queryset = _filter_queryset_by_scenario_ids(queryset, [business_scenario])
+            else:
+                # 两段（如 L1-01）视为一级场景，取该一级下所有二级 id，过滤出包含任一的数据源
+                scenario_path = Path(__file__).resolve().parent.parent / 'core' / 'scenario.json'
+                try:
+                    with open(scenario_path, 'r', encoding='utf-8') as f:
+                        scenarios = json.load(f)
+                except (FileNotFoundError, json.JSONDecodeError):
+                    scenarios = []
+                l2_ids = [
+                    s['id'] for s in scenarios
+                    if isinstance(s, dict) and s.get('level') == 2 and s.get('parent_scenario') == business_scenario
+                ]
+                if l2_ids:
+                    if connection.vendor == 'postgresql':
+                        q = Q()
+                        for lid in l2_ids:
+                            q = q | Q(business_scenario_ids__contains=[lid])
+                        queryset = queryset.filter(q)
+                    else:
+                        queryset = _filter_queryset_by_scenario_ids(queryset, l2_ids)
         
         return queryset.order_by('-created_at')
     
