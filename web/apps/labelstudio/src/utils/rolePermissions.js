@@ -37,7 +37,8 @@ export const MENU_PERMISSIONS = {
  */
 export const hasMenuPermission = (userRoleCode, allowedRoles) => {
   if (!userRoleCode || !allowedRoles) return false;
-  return allowedRoles.includes(userRoleCode);
+  const normalized = String(userRoleCode).trim().toLowerCase();
+  return allowedRoles.some((r) => String(r).toLowerCase() === normalized);
 };
 
 /**

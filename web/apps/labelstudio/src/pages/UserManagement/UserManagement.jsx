@@ -463,7 +463,9 @@ export const UserManagementPage = () => {
   return (
     <div className={rootClass.toClassName()}>
       <div className={rootClass.elem("header")}>
-        {/* 移除 PagePath，面包屑已在顶部显示 */}
+        <Typography variant="h3" className={rootClass.elem("title")}>
+          用户管理
+        </Typography>
         <Button
           variant="primary"
           size="small"
@@ -491,10 +493,18 @@ export const UserManagementPage = () => {
         />
       </div>
 
-      {/* 新建/编辑用户弹窗（复用同一表单） */}
+      {/* 新建/编辑用户弹窗（复用同一表单）；点击遮罩不关闭，避免误操作丢失未保存内容 */}
       {(showCreateModal || editingUserRecord) && (
-        <div className={rootClass.elem("modal-overlay")}>
-          <div className={rootClass.elem("modal")}>
+        <div
+          className={rootClass.elem("modal-overlay")}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) e.stopPropagation();
+          }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) e.preventDefault();
+          }}
+        >
+          <div className={rootClass.elem("modal")} onClick={(e) => e.stopPropagation()}>
             <div className={rootClass.elem("modal-header")}>
               <Typography variant="h3">{editingUserRecord ? "编辑用户" : "新建用户"}</Typography>
               <Button

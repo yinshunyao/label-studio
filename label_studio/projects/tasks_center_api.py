@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 from xml.dom import minidom
 
 from core.permissions import all_permissions, ViewClassPermission
-from core.utils.common import get_attr_or_item
+from core.utils.common import get_attr_or_item, temporary_disconnect_all_signals
 from core.utils.io import find_dir, read_yaml
 from projects.api import ProjectListPagination, read_templates_and_groups
 from projects.models import Project, ProjectMember
@@ -25,6 +25,105 @@ from projects.serializers import ProjectSerializer, TaskConfigSerializer
 from users.models import User
 
 logger = logging.getLogger(__name__)
+
+
+def _dedupe_quality_tag_list(expert_quality_config):
+    """从专家质检配置中汇总所有标签并去重，返回任务级质检标签列表"""
+    if not expert_quality_config or not isinstance(expert_quality_config, list):
+        return []
+    seen = set()
+    result = []
+    for item in expert_quality_config:
+        tag_list = item.get('tag_list') or item.get('tags') or []
+        for t in tag_list:
+            if t and t not in seen:
+                seen.add(t)
+                result.append(t)
+    return result
+
+
+def get_quality_tag_list_for_project(project):
+    """从项目的 task_config 获取质检标签列表（与 quality_tag_list 顺序一致）"""
+    config = project.task_config or project.task_config_draft or {}
+    tag_list = config.get('quality_tag_list')
+    if tag_list and isinstance(tag_list, list):
+        return tag_list
+    return _dedupe_quality_tag_list(config.get('expert_quality_config', []))
+
+
+def get_expert_tag_bitmask(project, user):
+    """
+    获取专家需要质检的标签在 quality_tag_list 中对应的位掩码。
+    若用户不是该项目的专家，返回 None；否则返回 int 位掩码，用于过滤 task.label_bitmap。
+    """
+    config = project.task_config or project.task_config_draft or {}
+    expert_config = config.get('expert_quality_config') or []
+    if not isinstance(expert_config, list):
+        return None
+    expert_tags = set()
+    for item in expert_config:
+        if not isinstance(item, dict):
+            continue
+        eid = item.get('expert_id')
+        if eid is None:
+            continue
+        try:
+            eid = int(eid) if not isinstance(eid, int) else eid
+        except (TypeError, ValueError):
+            continue
+        if eid == user.id:
+            tag_list = item.get('tag_list') or item.get('tags') or []
+            expert_tags.update(str(t) for t in tag_list if t)
+            break
+    if not expert_tags:
+        return None
+    quality_tag_list = get_quality_tag_list_for_project(project)
+    if not quality_tag_list:
+        return None
+    bitmask = 0
+    for i, tag in enumerate(quality_tag_list):
+        if i >= 32:
+            break
+        if tag in expert_tags:
+            bitmask |= (1 << i)
+    return bitmask if bitmask else None
+
+
+def update_task_label_bitmap(task):
+    """
+    根据任务下所有有效标注结果，按质检标签列表顺序更新 task.label_bitmap。
+    标注员保存标注时调用；多标注员或标注更新时按最新标签合并。
+    """
+    from tasks.models import Task
+    from data_manager.actions.cache_labels import extract_labels
+
+    project = task.project
+    quality_tag_list = get_quality_tag_list_for_project(project)
+    if not quality_tag_list:
+        Task.objects.filter(pk=task.pk).update(label_bitmap=0)
+        return
+
+    try:
+        from label_studio_sdk.label_interface import LabelInterface
+        label_interface = LabelInterface(project.label_config)
+        label_interface_tags = {tag.name: tag for tag in label_interface.find_tags('control')}
+    except Exception:
+        label_interface_tags = None
+
+    # 汇总该任务下所有有效标注中的标签（按最新标注结果合并）
+    all_labels = set()
+    for ann in task.annotations.filter(was_cancelled=False).only('result'):
+        labels = extract_labels(ann, control_tag=None, label_interface_tags=label_interface_tags)
+        all_labels.update(labels)
+
+    bitmap = 0
+    for i, tag in enumerate(quality_tag_list):
+        if i >= 32:  # 位图最多支持 32 位，避免溢出
+            break
+        if tag in all_labels:
+            bitmap |= (1 << i)
+
+    Task.objects.filter(pk=task.pk).update(label_bitmap=bitmap)
 
 
 def get_task_type_display(task_type):
@@ -306,6 +405,16 @@ def get_status_filters_for_role(role):
             'rechecking': '复核中',
             'completed': '已完成',
         })
+    elif role == 'expert':  # 专家：可查看分配给自己的标注任务并进行质检
+        status_filters.update({
+            'annotating': '标注中',
+            'correction': '整改中',
+            'quality_checking': '质检中',
+            'recheck': '复检中',
+            'reviewing': '审核中',
+            'rechecking': '复核中',
+            'completed': '已完成',
+        })
     elif role == 'reviewer':  # 审核员
         status_filters.update({
             'pending_review': '待审核',
@@ -335,8 +444,8 @@ def filter_projects_by_status(queryset, status, role):
     使用FSM状态进行筛选
     """
     # 使用FSM状态进行筛选（使用annotate添加状态注解，然后筛选）
-    # 如果是标注员或质检员，即使状态是'all'，也要排除草稿状态的任务
-    if role in ['annotator', 'quality_inspector'] and (not status or status == 'all'):
+    # 如果是标注员、质检员或专家，即使状态是'all'，也要排除草稿状态的任务
+    if role in ['annotator', 'quality_inspector', 'expert'] and (not status or status == 'all'):
         from fsm.state_choices import ProjectStateChoices
         # 使用子查询来筛选状态，因为状态存储在FSM表中
         from fsm.state_models import ProjectState
@@ -456,6 +565,43 @@ def filter_projects_by_status(queryset, status, role):
                 Q(_current_state=ProjectStateChoices.RECHECKING) |
                 Q(_current_state='RECHECKING')
             )
+    elif role == 'expert':
+        # 专家的状态筛选逻辑（与质检员相同）
+        if status == 'completed':
+            queryset = queryset.filter(_current_state=ProjectStateChoices.COMPLETED)
+        elif status == 'annotating':
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.IN_PROGRESS) |
+                Q(_current_state=ProjectStateChoices.ANNOTATING) |
+                Q(_current_state='IN_PROGRESS') |
+                Q(_current_state='ANNOTATING') |
+                Q(_current_state='ANNOTATION_IN_PROGRESS')
+            )
+        elif status == 'correction':
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.CORRECTION) |
+                Q(_current_state='CORRECTION')
+            )
+        elif status == 'quality_checking':
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.QUALITY_CHECKING) |
+                Q(_current_state='QUALITY_CHECKING')
+            )
+        elif status == 'recheck':
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.RECHECK) |
+                Q(_current_state='RECHECK')
+            )
+        elif status == 'reviewing':
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.REVIEWING) |
+                Q(_current_state='REVIEWING')
+            )
+        elif status == 'rechecking':
+            queryset = queryset.filter(
+                Q(_current_state=ProjectStateChoices.RECHECKING) |
+                Q(_current_state='RECHECKING')
+            )
     elif role == 'reviewer':
         # 审核员的状态筛选逻辑
         if status == 'completed':
@@ -530,10 +676,10 @@ class TasksCenterListAPI(generics.ListAPIView):
             '-created_at'
         )
         
-        # 如果是标注员或质检员，需要过滤任务
+        # 如果是标注员、质检员或专家，需要过滤任务
         # 注意：由于JSONField的contains查找器在某些数据库后端不支持，
         # 我们将在list方法中进一步过滤分配给自己的任务
-        if role == 'annotator' or role == 'quality_inspector':
+        if role == 'annotator' or role == 'quality_inspector' or role == 'expert':
             # 自己作为负责人的任务（通过ProjectMember）
             queryset = Project.objects.filter(
                 organization=organization,
@@ -567,8 +713,8 @@ class TasksCenterListAPI(generics.ListAPIView):
         role = get_user_role(user)
         status_filters = get_status_filters_for_role(role)
         
-        # 如果是标注员、质检员或审核员，需要先收集所有相关的项目ID（包括负责人和分配的）
-        if role == 'annotator' or role == 'quality_inspector' or role == 'reviewer':
+        # 如果是标注员、质检员、专家或审核员，需要先收集所有相关的项目ID（包括负责人和分配的）
+        if role == 'annotator' or role == 'quality_inspector' or role == 'expert' or role == 'reviewer':
             from projects.models import Project
             from django.db.models import Q, Value
             from django.db.models.functions import JSONObject
@@ -734,6 +880,26 @@ class TasksCenterListAPI(generics.ListAPIView):
                                     if (member_role == '质检员' or member_role == 'quality_inspector' or member_role == 'quality_checker') and member_user_id == user.id:
                                         assigned_project_ids.add(project.id)
                                         break
+            elif role == 'expert':
+                # 专家：通过 task_config.expert_quality_config 查询，配置项为 [{ expert_id, expert_name?, tag_list }, ...]
+                expert_projects = Project.objects.filter(
+                    organization=organization
+                ).exclude(id__in=manager_project_ids).only('id', 'task_config', 'task_config_draft')
+                for project in expert_projects:
+                    config = project.task_config or project.task_config_draft or {}
+                    expert_config = config.get('expert_quality_config') or []
+                    if isinstance(expert_config, list):
+                        for item in expert_config:
+                            if isinstance(item, dict):
+                                eid = item.get('expert_id')
+                                if eid is not None:
+                                    try:
+                                        eid = int(eid) if not isinstance(eid, int) else eid
+                                        if eid == user.id:
+                                            assigned_project_ids.add(project.id)
+                                            break
+                                    except (TypeError, ValueError):
+                                        pass
             elif role == 'reviewer':
                 # 审核员：通过task_config.reviewers查询，类似质检员的逻辑
                 logger.debug(f"Reviewer query: user_id={user.id}, manager_project_ids={manager_project_ids}")
@@ -942,17 +1108,32 @@ class TasksCenterListAPI(generics.ListAPIView):
                     ]
                 ).count()
                 
-                # 质检进度X2：统计"审核中"、"复核中"状态的子任务总数
+                # 质检进度：已质检的子任务数 = quality_result 非 0 的子任务数
                 quality_checked_count = Task.objects.filter(
+                    project=instance
+                ).exclude(quality_result=0).count()
+                # 质检第一次通过数：quality_result 为 8、9 的子任务数
+                first_pass_count = Task.objects.filter(
                     project=instance,
-                    task_status__in=[
-                        TaskStatusChoices.REVIEWING,  # 审核中
-                        TaskStatusChoices.RECHECKING,  # 复核中
-                    ]
+                    quality_result__in=(8, 9),
                 ).count()
+                # 质量分数 = 质检第一次通过数 / 已质检子任务数 * 100，保留两位四舍五入；未启动质检不展示
+                if quality_checked_count > 0:
+                    quality_score = round(float(first_pass_count) / quality_checked_count * 100, 2)
+                else:
+                    quality_score = None
+                min_quality_score = config.get('min_quality_score')
+                if min_quality_score is not None:
+                    try:
+                        min_quality_score = int(min_quality_score)
+                    except (TypeError, ValueError):
+                        min_quality_score = None
                 
-                # 添加额外字段
-                item['task_config'] = config
+                # 添加额外字段；manual_check_percentage 不可为 null，默认 25 表示 25%
+                item['task_config'] = {
+                    **config,
+                    'manual_check_percentage': config.get('manual_check_percentage') if config.get('manual_check_percentage') is not None else 25,
+                }
                 item['task_members'] = task_members
                 item['task_managers'] = task_managers
                 item['dataset_name'] = dataset_name
@@ -961,6 +1142,8 @@ class TasksCenterListAPI(generics.ListAPIView):
                 item['annotation_progress'] = annotated_count  # 已标注的子任务数
                 item['quality_progress'] = quality_checked_count  # 已质检的子任务数
                 item['total_tasks'] = total_tasks  # 总子任务数
+                item['quality_score'] = quality_score  # 质量分数（未启动质检为 None）
+                item['min_quality_score'] = min_quality_score  # 最低质量分数
                 results.append(item)
             
             response = self.get_paginated_response(results)
@@ -1026,14 +1209,26 @@ class TasksCenterListAPI(generics.ListAPIView):
                 ]
             ).count()
             
-            # 质检进度X2：统计"审核中"、"复核中"状态的子任务总数
+            # 质检进度：已质检的子任务数 = quality_result 非 0 的子任务数
             quality_checked_count = Task.objects.filter(
+                project=instance
+            ).exclude(quality_result=0).count()
+            # 质检第一次通过数：quality_result 为 8、9 的子任务数
+            first_pass_count = Task.objects.filter(
                 project=instance,
-                task_status__in=[
-                    TaskStatusChoices.REVIEWING,  # 审核中
-                    TaskStatusChoices.RECHECKING,  # 复核中
-                ]
+                quality_result__in=(8, 9),
             ).count()
+            # 质量分数 = 质检第一次通过数 / 已质检子任务数 * 100，保留两位四舍五入；未启动质检不展示
+            if quality_checked_count > 0:
+                quality_score = round(float(first_pass_count) / quality_checked_count * 100, 2)
+            else:
+                quality_score = None
+            min_quality_score = config.get('min_quality_score')
+            if min_quality_score is not None:
+                try:
+                    min_quality_score = int(min_quality_score)
+                except (TypeError, ValueError):
+                    min_quality_score = None
             
             # 添加额外字段
             item['task_config'] = config
@@ -1045,6 +1240,8 @@ class TasksCenterListAPI(generics.ListAPIView):
             item['annotation_progress'] = annotated_count  # 已标注的子任务数
             item['quality_progress'] = quality_checked_count  # 已质检的子任务数
             item['total_tasks'] = total_tasks  # 总子任务数
+            item['quality_score'] = quality_score  # 质量分数（未启动质检为 None）
+            item['min_quality_score'] = min_quality_score  # 最低质量分数
             results.append(item)
         
         response_data = {
@@ -1118,8 +1315,15 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'label_system_id': data.get('label_system_id'),
             'labels': labels,
             'quality_check_items': data.get('quality_check_items', []),
-            'manual_check_percentage': data.get('manual_check_percentage'),
+            # 抽样检查比例：仅存 manual_check_percentage，不可为 null，默认 25 表示 25%
+            'manual_check_percentage': (
+                data.get('manual_check_percentage') if data.get('manual_check_percentage') is not None
+                else data.get('sampling_check_percentage') if data.get('sampling_check_percentage') is not None
+                else 25
+            ),
             'quality_checkers': data.get('quality_checkers', []),
+            'expert_quality_config': data.get('expert_quality_config', []),
+            'quality_tag_list': _dedupe_quality_tag_list(data.get('expert_quality_config', [])),
             # 步骤6: 审核配置
             'review_mode': data.get('review_mode'),
             'min_reviewers': data.get('min_reviewers'),
@@ -1381,8 +1585,18 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'label_system_id': data.get('label_system_id') if data_has_field('label_system_id') else existing_config.get('label_system_id'),
             'labels': labels,
             'quality_check_items': data.get('quality_check_items', []) if data_has_field('quality_check_items') else existing_config.get('quality_check_items', []),
-            'manual_check_percentage': data.get('manual_check_percentage') if data_has_field('manual_check_percentage') else existing_config.get('manual_check_percentage'),
+            # 抽样检查比例：仅存 manual_check_percentage，不可为 null，默认 25 表示 25%
+            'manual_check_percentage': (
+                data.get('manual_check_percentage') if data_has_field('manual_check_percentage') and data.get('manual_check_percentage') is not None
+                else data.get('sampling_check_percentage') if data_has_field('sampling_check_percentage') and data.get('sampling_check_percentage') is not None
+                else existing_config.get('manual_check_percentage') if existing_config.get('manual_check_percentage') is not None
+                else 25
+            ),
             'quality_checkers': data.get('quality_checkers', []) if data_has_field('quality_checkers') else existing_config.get('quality_checkers', []),
+            'expert_quality_config': data.get('expert_quality_config', []) if data_has_field('expert_quality_config') else existing_config.get('expert_quality_config', []),
+            'quality_tag_list': _dedupe_quality_tag_list(
+                data.get('expert_quality_config', []) if data_has_field('expert_quality_config') else existing_config.get('expert_quality_config', [])
+            ),
             # 步骤6: 审核配置
             'review_mode': data.get('review_mode') if data_has_field('review_mode') else existing_config.get('review_mode'),
             'min_reviewers': data.get('min_reviewers') if data_has_field('min_reviewers') else existing_config.get('min_reviewers'),
@@ -1522,6 +1736,7 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
             config['labels'] = labels
         
         # 确保 label_config 被正确返回（优先使用 instance.label_config，这是数据库中存储的真实值）
+        # manual_check_percentage 不可为 null，默认 25 表示 25%
         # 放在 **config 之后，确保覆盖 config 中可能存在的旧值
         response_data = {
             'id': instance.id,
@@ -1533,6 +1748,7 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
             'task_managers': task_managers,
             'task_members': task_members,  # 明确返回task_members
             **config,
+            'manual_check_percentage': config.get('manual_check_percentage') if config.get('manual_check_percentage') is not None else 25,
             'label_config': instance.label_config or config.get('label_config', ''),  # 明确返回label_config，放在最后确保使用数据库中的值
         }
         
@@ -2364,6 +2580,39 @@ class TaskResetAPI(generics.GenericAPIView):
 
 @extend_schema(
     tags=['Tasks Center'],
+    summary='删除任务',
+    description='仅管理员和超级管理员可删除任务，将清理该任务的 project 及关联的 task 等数据',
+    responses={
+        204: OpenApiResponse(description='删除成功'),
+        403: OpenApiResponse(description='无权限，仅管理员和超级管理员可删除'),
+    },
+)
+class TaskDeleteAPI(generics.GenericAPIView):
+    """删除任务API - 仅管理员和超级管理员可删除，清理 project 及关联数据"""
+    queryset = Project.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Project.objects.filter(organization=self.request.user.active_organization)
+
+    def delete(self, request, pk):
+        """删除任务：仅管理员/超级管理员可操作，清理 project 和 task 等关联数据"""
+        role = get_user_role(request.user)
+        if role not in ('admin', 'super_admin'):
+            return Response(
+                {'error': '仅管理员和超级管理员可以删除任务'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        project = self.get_object()
+        project_id = project.id
+        with temporary_disconnect_all_signals():
+            project.delete()
+        logger.info(f"Task center delete: project_id={project_id} deleted by user_id={request.user.id}")
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
     summary='提交任务',
     description='将任务状态从标注中或整改中切换为质检中',
     responses={
@@ -2788,67 +3037,93 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
             pk=project_id
         )
         
-        # 检查用户角色
+        # 检查用户角色：质检员或专家可执行
         role = get_user_role(request.user)
-        if role != 'quality_inspector':
+        if role not in ('quality_inspector', 'expert'):
             return Response(
-                {'error': '只有质检员可以执行此操作'},
+                {'error': '只有质检员或专家可以执行此操作'},
                 status=status.HTTP_403_FORBIDDEN
             )
         
         action = request.data.get('action')
         task_ids = request.data.get('task_ids', [])
-        
-        # 检查任务状态是否为质检中或复检中（质检员可以在质检中和复检中状态进行质检）
-        # 注意：应该检查 task.task_status（子任务状态），而不是 project.project_status（项目状态）
         from tasks.choices import TaskStatusChoices
         
-        # 支持的状态：质检中和复检中（兼容中文和英文状态值）
-        allowed_states = [
-            TaskStatusChoices.QUALITY_CHECKING,  # '质检中'
-            TaskStatusChoices.RECHECK,  # '复检中'
-            'QUALITY_CHECKING',
-            'RECHECK',
-            'quality_checking',
-            'recheck',
-            '质检中',  # 中文状态值
-            '复检中',  # 中文状态值
-        ]
-        
-        # 状态匹配函数：更健壮的匹配逻辑
-        def is_status_allowed(status_value, allowed_statuses):
-            if not status_value:
-                return False
-            status_str = str(status_value).strip()
-            for allowed_status in allowed_statuses:
-                allowed_str = str(allowed_status).strip()
-                # 精确匹配
-                if status_str == allowed_str:
-                    return True
-                # 忽略大小写匹配（对于英文值）
-                if status_str.lower() == allowed_str.lower():
-                    return True
-                # 对于中文状态，检查是否包含关键字符
-                if '质检' in status_str and '质检' in allowed_str:
-                    return True
-                if '复检' in status_str and '复检' in allowed_str:
-                    return True
-            return False
-        
-        with transaction.atomic():
+        if role == 'expert':
+            # 专家：不校验任务状态；排除已专家驳回(reject_result=3)的任务
             tasks = Task.objects.filter(project=project, id__in=task_ids)
+            valid_tasks = [t for t in tasks if (t.reject_result or 0) != 3]
+            invalid_task_ids = [(t.id, '已专家驳回') for t in tasks if (t.reject_result or 0) == 3]
+            if not valid_tasks:
+                if invalid_task_ids:
+                    return Response(
+                        {'error': '所选任务均已被专家驳回，无法再更新'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                return Response(
+                    {'error': '没有找到有效的任务'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            with transaction.atomic():
+                for task in valid_tasks:
+                    quality_status = task.quality_status or {}
+                    is_first_round = (task.expert_result or 0) == 0
+                    if action == 'approve_all':
+                        quality_status['status'] = 'passed'
+                        task.task_status = TaskStatusChoices.REVIEWING
+                        task.expert_result = 9 if is_first_round else 2
+                    elif action == 'reject_all':
+                        quality_status['status'] = 'rejected'
+                        task.task_status = TaskStatusChoices.CORRECTION
+                        task.expert_result = 1
+                        task.reject_result = 3  # 专家驳回，不可再更新
+                    else:
+                        return Response(
+                            {'error': '无效的操作'},
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
+                    quality_status['checked_by'] = request.user.id
+                    quality_status['checked_at'] = timezone.now().isoformat()
+                    task.quality_status = quality_status
+                    task.save()
+        else:
+            # 质检员：检查任务状态为质检中或复检中
+            allowed_states = [
+                TaskStatusChoices.QUALITY_CHECKING,
+                TaskStatusChoices.RECHECK,
+                'QUALITY_CHECKING',
+                'RECHECK',
+                'quality_checking',
+                'recheck',
+                '质检中',
+                '复检中',
+            ]
+            def is_status_allowed(status_value, allowed_statuses):
+                if not status_value:
+                    return False
+                status_str = str(status_value).strip()
+                for allowed_status in allowed_statuses:
+                    allowed_str = str(allowed_status).strip()
+                    if status_str == allowed_str:
+                        return True
+                    if status_str.lower() == allowed_str.lower():
+                        return True
+                    if '质检' in status_str and '质检' in allowed_str:
+                        return True
+                    if '复检' in status_str and '复检' in allowed_str:
+                        return True
+                return False
             
-            # 检查所有任务的状态，只处理状态为质检中或复检中的任务
-            valid_tasks = []
-            invalid_task_ids = []
-            for task in tasks:
-                task_status = task.task_status
-                if is_status_allowed(task_status, allowed_states):
-                    valid_tasks.append(task)
-                else:
-                    invalid_task_ids.append((task.id, task_status))
+            with transaction.atomic():
+                tasks = Task.objects.filter(project=project, id__in=task_ids)
+                valid_tasks = []
+                invalid_task_ids = []
+                for task in tasks:
+                    if is_status_allowed(task.task_status, allowed_states):
+                        valid_tasks.append(task)
+                    else:
+                        invalid_task_ids.append((task.id, task.task_status))
             
-            # 如果没有有效的任务，返回错误
             if not valid_tasks:
                 if invalid_task_ids:
                     invalid_statuses = ', '.join([f'任务{tid}: {status}' for tid, status in invalid_task_ids])
@@ -2856,30 +3131,32 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
                         {'error': f'所有任务的状态都不是质检中或复检中，无法执行质检操作。任务状态：{invalid_statuses}'},
                         status=status.HTTP_400_BAD_REQUEST
                     )
-                else:
-                    return Response(
-                        {'error': '没有找到有效的任务'},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
+                return Response(
+                    {'error': '没有找到有效的任务'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
             
-            # 只处理状态正确的任务
             for task in valid_tasks:
                 quality_status = task.quality_status or {}
-                
+                t_status = task.task_status
+                is_first_round = t_status in (
+                    TaskStatusChoices.QUALITY_CHECKING, 'QUALITY_CHECKING', 'quality_checking', '质检中'
+                )
                 if action == 'approve_all':
                     quality_status['status'] = 'passed'
-                    # 更新子任务状态为审核中
                     task.task_status = TaskStatusChoices.REVIEWING
+                    task.quality_result = 9 if is_first_round else 2
+                    task.reject_result = task.reject_result or 0
                 elif action == 'reject_all':
                     quality_status['status'] = 'rejected'
-                    # 更新子任务状态为整改中
                     task.task_status = TaskStatusChoices.CORRECTION
+                    task.quality_result = 1
+                    task.reject_result = 2 if (task.reject_result or 0) >= 1 else 1
                 else:
                     return Response(
                         {'error': '无效的操作'},
                         status=status.HTTP_400_BAD_REQUEST
                     )
-                
                 quality_status['checked_by'] = request.user.id
                 quality_status['checked_at'] = timezone.now().isoformat()
                 task.quality_status = quality_status
@@ -2937,58 +3214,56 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
             pk=task_id
         )
         
-        # 检查用户角色
+        # 检查用户角色：质检员或专家可执行
         role = get_user_role(request.user)
-        if role != 'quality_inspector':
+        if role not in ('quality_inspector', 'expert'):
             return Response(
-                {'error': '只有质检员可以执行此操作'},
+                {'error': '只有质检员或专家可以执行此操作'},
                 status=status.HTTP_403_FORBIDDEN
             )
         
-        # 检查任务状态是否为质检中或复检中（质检员可以在质检中和复检中状态进行质检）
-        # 注意：应该检查 task.task_status（子任务状态），而不是 project.project_status（项目状态）
         from tasks.choices import TaskStatusChoices
         
-        # 获取任务的 task_status（子任务状态）
-        task_status = task.task_status
-        
-        # 支持的状态：质检中和复检中（兼容中文和英文状态值）
-        allowed_states = [
-            TaskStatusChoices.QUALITY_CHECKING,  # '质检中'
-            TaskStatusChoices.RECHECK,  # '复检中'
-            'QUALITY_CHECKING',
-            'RECHECK',
-            'quality_checking',
-            'recheck',
-            '质检中',  # 中文状态值
-            '复检中',  # 中文状态值
-        ]
-        
-        # 状态匹配函数：更健壮的匹配逻辑
-        def is_status_allowed(status_value, allowed_statuses):
-            if not status_value:
-                return False
-            status_str = str(status_value).strip()
-            for allowed_status in allowed_statuses:
-                allowed_str = str(allowed_status).strip()
-                # 精确匹配
-                if status_str == allowed_str:
-                    return True
-                # 忽略大小写匹配（对于英文值）
-                if status_str.lower() == allowed_str.lower():
-                    return True
-                # 对于中文状态，检查是否包含关键字符
-                if '质检' in status_str and '质检' in allowed_str:
-                    return True
-                if '复检' in status_str and '复检' in allowed_str:
-                    return True
-            return False
-        
-        if not is_status_allowed(task_status, allowed_states):
+        # 专家：专家驳回(reject_result=3)后不可再更新
+        if role == 'expert' and (task.reject_result or 0) == 3:
             return Response(
-                {'error': f'任务状态不是质检中或复检中，无法执行质检操作。当前任务状态：{task_status}'},
+                {'error': '该任务已被专家驳回，不可再更新'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        
+        # 质检员需要检查任务状态为质检中或复检中；专家不受此限制
+        task_status = task.task_status
+        if role == 'quality_inspector':
+            allowed_states = [
+                TaskStatusChoices.QUALITY_CHECKING,
+                TaskStatusChoices.RECHECK,
+                'QUALITY_CHECKING',
+                'RECHECK',
+                'quality_checking',
+                'recheck',
+                '质检中',
+                '复检中',
+            ]
+            def is_status_allowed(status_value, allowed_statuses):
+                if not status_value:
+                    return False
+                status_str = str(status_value).strip()
+                for allowed_status in allowed_statuses:
+                    allowed_str = str(allowed_status).strip()
+                    if status_str == allowed_str:
+                        return True
+                    if status_str.lower() == allowed_str.lower():
+                        return True
+                    if '质检' in status_str and '质检' in allowed_str:
+                        return True
+                    if '复检' in status_str and '复检' in allowed_str:
+                        return True
+                return False
+            if not is_status_allowed(task_status, allowed_states):
+                return Response(
+                    {'error': f'任务状态不是质检中或复检中，无法执行质检操作。当前任务状态：{task_status}'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
         
         action = request.data.get('action')
         has_modification = request.data.get('has_modification', False)
@@ -3014,6 +3289,33 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
             quality_status['checked_by'] = request.user.id
             quality_status['checked_at'] = timezone.now().isoformat()
             task.quality_status = quality_status
+            
+            # 1.1 更新质检结果与驳回结果（质检员更新 quality_result/reject_result，专家更新 expert_result/reject_result）
+            # quality_result / expert_result: 0 初始 1 驳回 2 二次质检接受 3 二次修改接受 8 第一次修改接受 9 第一次通过
+            # reject_result: 0 初始 1 第一次驳回 2 第二次驳回 3 专家驳回（不可再更新）
+            if role == 'expert':
+                is_first_round = (task.expert_result or 0) == 0
+                if action == 'reject':
+                    task.expert_result = 1  # 驳回
+                    task.reject_result = 3  # 专家驳回，且此后不可再更新
+                elif action == 'approve' or action == 'approve_with_modification':
+                    if is_first_round:
+                        task.expert_result = 9 if action == 'approve' and not has_modification else 8
+                    else:
+                        task.expert_result = 2 if action == 'approve' and not has_modification else 3
+            else:
+                is_first_round = task_status in (
+                    TaskStatusChoices.QUALITY_CHECKING, 'QUALITY_CHECKING', 'quality_checking', '质检中'
+                )
+                if action == 'reject':
+                    task.quality_result = 1  # 驳回
+                    task.reject_result = 2 if (task.reject_result or 0) >= 1 else 1  # 第二次驳回 / 第一次驳回
+                elif action == 'approve' or action == 'approve_with_modification':
+                    task.reject_result = task.reject_result or 0  # 接受不改变 reject_result
+                    if is_first_round:
+                        task.quality_result = 9 if action == 'approve' and not has_modification else 8  # 第一次通过 / 第一次修改接受
+                    else:
+                        task.quality_result = 2 if action == 'approve' and not has_modification else 3  # 二次质检接受 / 二次修改接受
             
             # 2. 更新子任务状态 (task.task_status)
             # 根据质检操作的结果，更新子任务状态：

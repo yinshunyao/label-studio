@@ -55,7 +55,13 @@ export default class ErrorBoundary extends Component {
         : `${errorInfo ? `Component Stack: ${errorInfo}` : ""}\n\n${this.state.error?.stack ?? ""}`;
 
       return (
-        <Modal onHide={() => location.reload()} style={{ width: "60vw" }} visible bare>
+        <Modal
+          onHide={() => location.reload()}
+          closeOnClickOutside={false}
+          style={{ width: "60vw" }}
+          visible
+          bare
+        >
           <div style={{ padding: 40 }}>
             <ErrorWrapper
               title="运行错误"

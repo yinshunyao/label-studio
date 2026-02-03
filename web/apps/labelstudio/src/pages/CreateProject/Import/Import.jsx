@@ -219,7 +219,7 @@ export const ImportPage = ({
     console.error(err);
     // @todo workaround for error about input size in a wrong html format
     if (typeof err === "string" && err.includes("RequestDataTooBig")) {
-      const message = "Imported file is too big";
+      const message = "导入的文件过大";
       const extra = err.match(/"exception_value">(.*)<\/pre>/)?.[1];
 
       err = { message, extra };
@@ -303,7 +303,7 @@ export const ImportPage = ({
 
       for (const f of files) {
         if (!allSupportedExtensions.includes(getFileExtension(f.name))) {
-          onError(new Error(`The filetype of file "${f.name}" is not supported.`));
+          onError(new Error(`不支持文件 "${f.name}" 的文件类型。`));
           return;
         }
         fd.append(f.name, f);
@@ -383,18 +383,18 @@ export const ImportPage = ({
           onSubmit={onLoadURL}
         >
           <Input placeholder="数据集 URL" name="url" ref={urlRef} rawClassName="h-[40px]" />
-          <Button variant="primary" look="outlined" type="submit" aria-label="Add URL">
+          <Button variant="primary" look="outlined" type="submit" aria-label="添加 URL">
             添加 URL
           </Button>
         </form>
-        <span>or</span>
+        <span>或</span>
         <Button
           variant="primary"
           look="outlined"
           type="button"
           onClick={() => document.getElementById("file-input").click()}
           leading={<IconUpload />}
-          aria-label="Upload file"
+          aria-label="上传文件"
         >
           上传{files.uploaded.length ? "更多" : ""}文件
         </Button>
@@ -471,7 +471,7 @@ export const ImportPage = ({
                             href="https://labelstud.io/guide/tasks.html#Import-data-from-the-Label-Studio-UI"
                             target="_blank"
                             rel="noopener noreferrer"
-                            aria-label="Upload limitations documentation (opens in a new tab)"
+                            aria-label="上传限制文档（在新标签页中打开）"
                           >
                             上传限制
                           </a>
@@ -480,7 +480,7 @@ export const ImportPage = ({
                             href="https://labelstud.io/guide/storage.html"
                             target="_blank"
                             rel="noopener noreferrer"
-                            aria-label="Cloud Storage documentation (opens in a new tab)"
+                            aria-label="云存储文档（在新标签页中打开）"
                           >
                             云存储
                           </a>{" "}
@@ -492,7 +492,7 @@ export const ImportPage = ({
                             href="https://labelstud.io/templates/multi-page-document-annotation"
                             target="_blank"
                             rel="noopener noreferrer"
-                            aria-label="Multi-image labeling documentation (opens in a new tab)"
+                            aria-label="多图像标注文档（在新标签页中打开）"
                           >
                             多图像标注
                           </a>

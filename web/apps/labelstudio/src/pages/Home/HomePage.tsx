@@ -12,15 +12,8 @@ import type { Page } from "../types/Page";
 
 const PROJECTS_TO_SHOW = 10;
 
+// 隐藏 API、Docs、GitHub、Slack Community，仅保留其他资源链接
 const resources = [
-  {
-    title: "Documentation",
-    url: "https://labelstud.io/guide/",
-  },
-  {
-    title: "API Documentation",
-    url: "https://api.labelstud.io/api-reference/introduction/getting-started",
-  },
   {
     title: "Release Notes",
     url: "https://labelstud.io/learn/categories/release-notes/",
@@ -28,10 +21,6 @@ const resources = [
   {
     title: "LabelStud.io Blog",
     url: "https://labelstud.io/blog/",
-  },
-  {
-    title: "Slack Community",
-    url: "https://slack.labelstud.io",
   },
 ];
 

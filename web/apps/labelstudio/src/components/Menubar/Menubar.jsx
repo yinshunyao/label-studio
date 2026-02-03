@@ -23,6 +23,7 @@ import { useContextComponent, useFixedLocation } from "../../providers/RoutesPro
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { cn } from "../../utils/bem";
 import { absoluteURL, isDefined } from "../../utils/helpers";
+import { getUserMenuPermissions } from "../../utils/rolePermissions";
 import { Breadcrumbs } from "../Breadcrumbs/Breadcrumbs";
 import { Menu } from "../Menu/Menu";
 import { VersionNotifier, VersionProvider } from "../VersionNotifier/VersionNotifier";
@@ -53,38 +54,43 @@ const RightContextMenu = ({ className, ...props }) => {
 };
 
 // 菜单配置 - 两级菜单结构（图标在组件内部创建）
-const getMenuConfig = () => [
+// 高质量数据集暂时隐藏；数据资产、系统设置仅对 管理者(admin) 和 超级管理员(super_admin) 可见
+const getFullMenuConfig = () => [
   {
     title: "任务管理",
-    icon: IconClipboardCheck, // 任务清单图标
+    key: "tasksCenter",
+    icon: IconClipboardCheck,
     children: [
-      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage", icon: IconTerminal }, // 终端/任务中心图标
+      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage", icon: IconTerminal },
     ],
   },
   {
     title: "数据资产",
-    icon: IconDatasets, // 数据集图标
+    key: "dataAssets",
+    icon: IconDatasets,
     children: [
-      { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage", icon: IconCloudCustom }, // 云/数据源图标
-      // { title: "数据标准管理", path: "/data-standards", page: "DataStandardsPage", icon: IconConfig }, // 暂时隐藏，功能未启用
-      { title: "数据集管理", path: "/datasets", page: "DatasetsPage", icon: IconFolderOpen }, // 打开的文件夹图标
+      { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage", icon: IconCloudCustom },
+      { title: "数据集管理", path: "/datasets", page: "DatasetsPage", icon: IconFolderOpen },
     ],
   },
-  {
-    title: "高质量数据集",
-    icon: IconStar, // 星标/高质量图标
-    children: [
-      { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage", icon: IconStar }, // 星标图标
-      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage", icon: IconDocument }, // 文档/申请图标
-    ],
-  },
+  // 高质量数据集暂时隐藏
+  // {
+  //   title: "高质量数据集",
+  //   key: "hqDataset",
+  //   icon: IconStar,
+  //   children: [
+  //     { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage", icon: IconStar },
+  //     { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage", icon: IconDocument },
+  //   ],
+  // },
   {
     title: "系统设置",
-    icon: IconGear, // 齿轮/设置图标
+    key: "systemSettings",
+    icon: IconGear,
     children: [
-      { title: "角色管理", path: "/roles", page: "RoleManagementPage", icon: IconUserEdit }, // 用户编辑/角色图标
-      { title: "用户管理", path: "/user-management", page: "UserManagementPage", icon: IconUserAdd }, // 用户添加图标
-      { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage", icon: IconBook }, // 书籍/基准图标
+      { title: "角色管理", path: "/roles", page: "RoleManagementPage", icon: IconUserEdit },
+      { title: "用户管理", path: "/user-management", page: "UserManagementPage", icon: IconUserAdd },
+      { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage", icon: IconBook },
     ],
   },
 ];
@@ -99,7 +105,6 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
 
   const config = useConfig();
   // 恢复侧边栏展开/收起功能
-  // 如果是项目页面（从任务中心跳转过来的），默认收起
   const isProjectPage = location.pathname.match(/^\/projects\/\d+\//);
   const defaultSidebarOpened = isProjectPage ? false : defaultOpened !== false;
   const [sidebarOpened, setSidebarOpened] = useState(defaultSidebarOpened);
@@ -108,10 +113,20 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     props: {},
   });
 
-  // 获取菜单配置
+  // 根据用户角色过滤菜单：数据资产、系统设置仅对 管理者(admin) 和 超级管理员(super_admin) 可见
+  // 用户未加载或无 role_code 时展示完整菜单，避免左侧菜单树为空
+  const menuPermissions = useMemo(() => getUserMenuPermissions(user?.role_code), [user?.role_code]);
   const MENU_CONFIG = useMemo(() => {
-    return getMenuConfig();
-  }, []);
+    const full = getFullMenuConfig();
+    const hasRole = user != null && user?.role_code != null && String(user.role_code).trim() !== "";
+    if (!hasRole) return full;
+    return full.filter((group) => {
+      if (group.key === "tasksCenter") return menuPermissions.tasksCenter;
+      if (group.key === "dataAssets") return menuPermissions.dataAssets;
+      if (group.key === "systemSettings") return menuPermissions.systemSettings;
+      return false;
+    });
+  }, [user, menuPermissions.tasksCenter, menuPermissions.dataAssets, menuPermissions.systemSettings]);
 
   const menubarClass = cn("menu-header");
   const menubarContext = menubarClass.elem("context");

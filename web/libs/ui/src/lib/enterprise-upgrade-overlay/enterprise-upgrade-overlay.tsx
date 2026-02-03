@@ -1,7 +1,6 @@
 import { forwardRef, type ReactNode } from "react";
 import { cn } from "../../utils/utils";
 import { Button } from "../button/button";
-import { EnterpriseBadge } from "../enterprise-badge/enterprise-badge";
 import { Typography } from "../typography/typography";
 import styles from "./enterprise-upgrade-overlay.module.scss";
 
@@ -110,10 +109,6 @@ export const EnterpriseUpgradeOverlay = forwardRef<HTMLDivElement, EnterpriseUpg
       <div ref={ref} className={cn(styles.overlay, className)} data-testid={testId}>
         <div className={styles.container}>
           <div className={styles.content}>
-            <div className={styles.badge}>
-              <EnterpriseBadge filled />
-            </div>
-
             <Typography variant="headline" size="medium" className={styles.title}>
               {title}
             </Typography>

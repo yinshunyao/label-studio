@@ -139,7 +139,7 @@ export const RoleManagementPage = () => {
     setShowPermissionSelector(true);
   };
 
-  // 权限标签组件
+  // 权限标签组件：鼠标悬停时在右上角显示红叉删除
   const PermissionTag = ({ permission, roleId }) => {
     const [showDelete, setShowDelete] = useState(false);
 
@@ -157,6 +157,7 @@ export const RoleManagementPage = () => {
               e.stopPropagation();
               handleRemovePermission(roleId, permission.id);
             }}
+            title="删除该权限"
           >
             ×
           </span>
@@ -182,24 +183,20 @@ export const RoleManagementPage = () => {
     {
       accessorKey: "permissions",
       header: "权限范围",
-      size: 600, // 设置列宽为600px
-      minSize: 400, // 最小宽度400px
+      size: 560,
+      minSize: 400,
       cell: ({ row }) => {
         const role = row.original;
-        const MAX_VISIBLE_PERMISSIONS = 5; // 最大显示权限数量
-        const visiblePermissions = role.permissions?.slice(0, MAX_VISIBLE_PERMISSIONS) || [];
-        const hiddenCount =
-          role.permissions?.length > MAX_VISIBLE_PERMISSIONS ? role.permissions.length - MAX_VISIBLE_PERMISSIONS : 0;
+        const permissionList = role.permissions || [];
 
         return (
           <div className={rootClass.elem("permissions-cell")}>
             <div className={rootClass.elem("permission-tags-wrapper")}>
-              {role.permissions && role.permissions.length > 0 ? (
+              {permissionList.length > 0 ? (
                 <div className={rootClass.elem("permission-tags")}>
-                  {visiblePermissions.map((permission) => (
+                  {permissionList.map((permission) => (
                     <PermissionTag key={permission.id} permission={permission} roleId={role.id} />
                   ))}
-                  {hiddenCount > 0 && <span className={rootClass.elem("permission-more")}>+{hiddenCount}个</span>}
                 </div>
               ) : (
                 <span className={rootClass.elem("no-permissions")}>暂无权限</span>
@@ -210,6 +207,7 @@ export const RoleManagementPage = () => {
               variant="ghost"
               className={rootClass.elem("add-permission-btn")}
               onClick={() => handleOpenPermissionSelector(role)}
+              title="添加权限"
             >
               +
             </Button>
@@ -224,7 +222,7 @@ export const RoleManagementPage = () => {
         const role = row.original;
         return (
           <Badge variant={role.role_type === "system" ? "info" : "secondary"}>
-            {role.role_type_display || "系统预设"}
+            {role.role_type_display ?? "系统预设"}
           </Badge>
         );
       },

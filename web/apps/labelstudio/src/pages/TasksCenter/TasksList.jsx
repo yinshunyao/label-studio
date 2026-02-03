@@ -12,6 +12,7 @@ export const TasksList = ({
   userRole,
   onConfigTask,
   onTaskStart,
+  onTaskDeleted,
 }) => {
   if (process.env.NODE_ENV === "development") {
     console.log("[TasksList] Rendering with tasks:", tasks);
@@ -28,6 +29,7 @@ export const TasksList = ({
             userRole={userRole}
             onConfigTask={onConfigTask}
             onTaskStart={onTaskStart}
+            onTaskDeleted={onTaskDeleted}
           />
         ))}
       </div>

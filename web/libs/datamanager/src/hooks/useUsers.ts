@@ -57,6 +57,7 @@ export const useDataManagerUsers = (
           page_size: pageSize,
           project: projectId,
           is_deleted: isDeleted,
+          for_task_members: true, // 数据列表/任务中心场景，非管理员也可拉取组织成员
         };
 
         if (role) params.role = role;

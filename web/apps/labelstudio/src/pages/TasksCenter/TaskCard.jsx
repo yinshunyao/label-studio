@@ -9,12 +9,13 @@ import { ApiContext } from "../../providers/ApiProvider";
  * 任务卡片组件
  * 根据不同用户角色显示不同的任务信息和操作按钮
  */
-export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
+export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDeleted }) => {
   const api = React.useContext(ApiContext);
   const toast = useToast();
   const [starting, setStarting] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // 获取任务状态
   const taskState = task.project_status || task.state || "草稿";
@@ -30,6 +31,10 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
   const annotationProgress = task.annotation_progress || 0; // 已标注的子任务数
   const qualityProgress = task.quality_progress || 0; // 已质检的子任务数
   const totalTasks = task.total_tasks || task.task_number || 0; // 总子任务数
+  const qualityScore = task.quality_score; // 质量分数（未启动质检为 null/undefined）
+  const minQualityScore = task.min_quality_score; // 最低质量分数
+  const showQualityScore = qualityProgress > 0 && qualityScore != null;
+  const qualityScorePass = showQualityScore && (minQualityScore == null || qualityScore >= minQualityScore);
 
   // 渲染配置按钮（所有状态都在右上角，图标按钮）
   const renderConfigButton = () => {
@@ -119,48 +124,107 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
       <div className={cn("task-card").elem("actions").toClassName()}>
         {/* 启动/重置按钮 */}
         {isDraft ? (
-          <Button
-            onClick={async (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              if (starting) return;
-              setStarting(true);
-              try {
-                const result = await api.callApi("tasks-center-start", {
-                  params: { pk: task.id },
-                  suppressError: true,
-                });
-                if (result?.error) {
-                  const errorMessage = result?.response?.error || result?.error || "启动任务失败，请稍后重试";
+          <>
+            <Button
+              onClick={async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (starting) return;
+                setStarting(true);
+                try {
+                  const result = await api.callApi("tasks-center-start", {
+                    params: { pk: task.id },
+                    suppressError: true,
+                  });
+                  if (result?.error) {
+                    const errorMessage = result?.response?.error || result?.error || "启动任务失败，请稍后重试";
+                    toast?.show({
+                      message: errorMessage,
+                      type: ToastType.error,
+                      duration: 5000,
+                    });
+                  } else if (result) {
+                    if (onTaskStart) {
+                      onTaskStart(task.id);
+                    }
+                  }
+                } catch (error) {
+                  console.error("启动任务失败:", error);
+                  const errorMessage = error?.response?.error || error?.error || "启动任务失败，请稍后重试";
                   toast?.show({
                     message: errorMessage,
                     type: ToastType.error,
                     duration: 5000,
                   });
-                } else if (result) {
-                  if (onTaskStart) {
-                    onTaskStart(task.id);
-                  }
+                } finally {
+                  setStarting(false);
                 }
-              } catch (error) {
-                console.error("启动任务失败:", error);
-                const errorMessage = error?.response?.error || error?.error || "启动任务失败，请稍后重试";
-                toast?.show({
-                  message: errorMessage,
-                  type: ToastType.error,
-                  duration: 5000,
+              }}
+              size="small"
+              variant="primary"
+              className={cn("task-card").elem("action-btn").toClassName()}
+              disabled={starting}
+            >
+              {starting ? "启动中..." : "启动"}
+            </Button>
+            {/* 删除按钮：仅管理员和超级管理员可见（草稿状态） */}
+            <Button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (deleting) return;
+                confirm({
+                  title: "确认删除任务",
+                  body: "确定要删除该任务吗？删除后将清理该任务及其关联的 project、task 等数据，此操作不可恢复。",
+                  okText: "确认删除",
+                  cancelText: "取消",
+                  onOk: async () => {
+                    setDeleting(true);
+                    try {
+                      const result = await api.callApi("tasks-center-delete", {
+                        params: { pk: task.id },
+                        suppressError: true,
+                      });
+                      if (result?.error) {
+                        const errorMessage =
+                          result?.response?.error || result?.error || "删除任务失败，请稍后重试";
+                        toast?.show({
+                          message: errorMessage,
+                          type: ToastType.error,
+                          duration: 5000,
+                        });
+                      } else {
+                        toast?.show({
+                          message: "任务已删除",
+                          type: ToastType.success,
+                          duration: 3000,
+                        });
+                        onTaskDeleted?.();
+                      }
+                    } catch (error) {
+                      console.error("删除任务失败:", error);
+                      const errorMessage =
+                        error?.response?.error || error?.error || "删除任务失败，请稍后重试";
+                      toast?.show({
+                        message: errorMessage,
+                        type: ToastType.error,
+                        duration: 5000,
+                      });
+                    } finally {
+                      setDeleting(false);
+                    }
+                  },
                 });
-              } finally {
-                setStarting(false);
-              }
-            }}
-            size="small"
-            variant="primary"
-            className={cn("task-card").elem("action-btn").toClassName()}
-            disabled={starting}
-          >
-            {starting ? "启动中..." : "启动"}
-          </Button>
+              }}
+              size="small"
+              look="outlined"
+              className={cn("task-card").elem("action-btn").toClassName()}
+              disabled={deleting}
+              style={{ color: "#ff4d4f", borderColor: "#ff4d4f" }}
+            >
+              {deleting ? "删除中..." : "删除"}
+            </Button>
+          </>
         ) : (
           <>
             <Button
@@ -241,6 +305,63 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
                 报告
               </Button>
             )}
+            {/* 删除按钮：仅管理员和超级管理员可见 */}
+            <Button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (deleting) return;
+                confirm({
+                  title: "确认删除任务",
+                  body: "确定要删除该任务吗？删除后将清理该任务及其关联的 project、task 等数据，此操作不可恢复。",
+                  okText: "确认删除",
+                  cancelText: "取消",
+                  onOk: async () => {
+                    setDeleting(true);
+                    try {
+                      const result = await api.callApi("tasks-center-delete", {
+                        params: { pk: task.id },
+                        suppressError: true,
+                      });
+                      if (result?.error) {
+                        const errorMessage =
+                          result?.response?.error || result?.error || "删除任务失败，请稍后重试";
+                        toast?.show({
+                          message: errorMessage,
+                          type: ToastType.error,
+                          duration: 5000,
+                        });
+                      } else {
+                        toast?.show({
+                          message: "任务已删除",
+                          type: ToastType.success,
+                          duration: 3000,
+                        });
+                        onTaskDeleted?.();
+                      }
+                    } catch (error) {
+                      console.error("删除任务失败:", error);
+                      const errorMessage =
+                        error?.response?.error || error?.error || "删除任务失败，请稍后重试";
+                      toast?.show({
+                        message: errorMessage,
+                        type: ToastType.error,
+                        duration: 5000,
+                      });
+                    } finally {
+                      setDeleting(false);
+                    }
+                  },
+                });
+              }}
+              size="small"
+              look="outlined"
+              className={cn("task-card").elem("action-btn").toClassName()}
+              disabled={deleting}
+              style={{ color: "#ff4d4f", borderColor: "#ff4d4f" }}
+            >
+              {deleting ? "删除中..." : "删除"}
+            </Button>
           </>
         )}
       </div>
@@ -464,8 +585,28 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
   return (
     <div className={cn("task-card").toClassName()} style={{ position: "relative" }}>
       {renderConfigButton()}
-      <div className={cn("task-card").elem("header").toClassName()}>
-        <div className={cn("task-card").elem("id").toClassName()}>任务ID：{task.id}</div>
+      <div
+        className={cn("task-card").elem("header").toClassName()}
+        style={{ display: "flex", alignItems: "center" }}
+      >
+        <div className={cn("task-card").elem("id").toClassName()} style={{ flex: 1, textAlign: "left" }}>
+          任务ID：{task.id}
+        </div>
+        {showQualityScore && (
+          <div
+            className={cn("task-card").elem("id").toClassName()}
+            style={{
+              flex: 1,
+              textAlign: "center",
+              color: qualityScorePass ? "#52c41a" : "#ff4d4f",
+              whiteSpace: "nowrap",
+            }}
+            title={minQualityScore != null ? `最低要求 ${minQualityScore}%` : undefined}
+          >
+            评分：{Number(qualityScore).toFixed(2)}%
+          </div>
+        )}
+        <div style={{ flex: 1 }} />
       </div>
       {renderTaskInfo()}
       {renderActions()}

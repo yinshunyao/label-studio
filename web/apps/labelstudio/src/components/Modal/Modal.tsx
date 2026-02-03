@@ -46,6 +46,7 @@ const createModal = (type: keyof typeof modalTypes) => {
     return modalTypes[type]({
       simple: false,
       providers: getDefaultProviders(),
+      closeOnClickOutside: false, // 所有弹窗点击外部不关闭，避免误操作丢失未保存内容
       ...props,
     });
   };

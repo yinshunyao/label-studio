@@ -1,4 +1,4 @@
-import { EnterpriseBadge, IconSpark } from "@humansignal/ui";
+import { IconSpark } from "@humansignal/ui";
 import { Alert, AlertTitle, AlertDescription } from "@humansignal/shad/components/ui/alert";
 import { IconCloudProviderGCS } from "@humansignal/icons";
 import type { ProviderConfig } from "@humansignal/app-common/blocks/StorageProviderForm/types/provider";
@@ -10,7 +10,6 @@ const gcsWifProvider: ProviderConfig = {
     "Configure your Google Cloud Storage connection with Workload Identity Federation authentication (proxy only)",
   icon: IconCloudProviderGCS,
   disabled: true,
-  badge: <EnterpriseBadge />,
   fields: [
     {
       name: "enterprise_info",

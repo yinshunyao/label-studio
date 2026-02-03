@@ -855,6 +855,221 @@
     line-height: 1.4;
   }
 
+  // 专家质检（步骤4 - 基础质量规则内）
+  &__expert-quality-block {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-neutral-border);
+  }
+
+  &__section-subtitle {
+    font-size: 14px;
+    font-weight: 500;
+    margin-bottom: 8px;
+    color: var(--color-neutral-content);
+  }
+
+  &__expert-quality-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  &__expert-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--color-neutral-background-subtle);
+    border-radius: var(--corner-radius-smaller);
+    border: 1px solid var(--color-neutral-border);
+  }
+
+  &__expert-name {
+    font-weight: 500;
+    min-width: 80px;
+    color: var(--color-neutral-content);
+  }
+
+  &__expert-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__expert-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    background: var(--color-primary-emphasis-subtle);
+    border: 1px solid var(--color-primary-border);
+    border-radius: var(--corner-radius-smaller);
+    font-size: 12px;
+    color: var(--color-primary-content);
+    position: relative;
+  }
+
+  &__expert-tag-remove {
+    margin-left: 4px;
+    cursor: pointer;
+    color: var(--color-danger-content);
+    font-size: 14px;
+    line-height: 1;
+    visibility: hidden;
+    &:hover {
+      color: var(--color-danger-content-stronger);
+    }
+  }
+
+  &__expert-row-remove {
+    margin-left: auto;
+  }
+
+  &__add-expert-btn {
+    margin-top: 4px;
+  }
+
+  // 专家弹窗：当前已配置专家（已有配置携带到弹窗中）
+  &__expert-existing-section {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    background: var(--color-neutral-background-subtle);
+    border-radius: var(--corner-radius-smaller);
+    border: 1px solid var(--color-neutral-border);
+  }
+
+  &__expert-existing-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-neutral-content);
+    margin-right: 8px;
+  }
+
+  &__expert-existing-list {
+    display: inline;
+  }
+
+  &__expert-existing-tag {
+    display: inline-block;
+    margin: 2px 6px 2px 0;
+    padding: 2px 8px;
+    font-size: 12px;
+    background: var(--color-primary-emphasis-subtle);
+    border: 1px solid var(--color-primary-border);
+    border-radius: var(--corner-radius-smaller);
+    color: var(--color-primary-content);
+  }
+
+  &__expert-existing-tag-sublabel {
+    margin-left: 4px;
+    color: var(--color-neutral-content-subtler);
+    font-size: 11px;
+  }
+
+  &__expert-row-already-added {
+    opacity: 0.75;
+    background: var(--color-neutral-background-subtle);
+  }
+
+  &__expert-badge-added {
+    display: inline-block;
+    padding: 2px 6px;
+    font-size: 11px;
+    color: var(--color-neutral-content-subtler);
+    background: var(--color-neutral-emphasis-subtle);
+    border-radius: var(--corner-radius-smaller);
+  }
+
+  // 专家弹窗内固定角色展示（与步骤2添加成员一致）
+  &__expert-role-fixed {
+    font-size: 13px;
+    color: var(--color-neutral-content);
+    margin-left: 8px;
+    padding: 6px 10px;
+    background: var(--color-neutral-background-subtle);
+    border: 1px solid var(--color-neutral-border);
+    border-radius: var(--corner-radius-smaller);
+  }
+
+  &__expert-labels-section {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-neutral-border);
+  }
+
+  &__expert-labels-title {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 8px;
+    color: var(--color-neutral-content);
+  }
+
+  // 添加专家弹窗（复用 add-member-modal 样式）
+  &__expert-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgb(0 0 0 / 50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+
+  &__expert-modal {
+    background: var(--color-neutral-background);
+    border-radius: var(--corner-radius);
+    width: 480px;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+  }
+
+  &__expert-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--color-neutral-border);
+  }
+
+  &__expert-modal-body {
+    padding: 16px 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  &__expert-label-checkboxes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-top: 8px;
+  }
+
+  &__expert-label-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  &__expert-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 16px 20px;
+    border-top: 1px solid var(--color-neutral-border);
+  }
+
   // 审核配置相关样式
   &__task-name-note {
     font-size: 12px;

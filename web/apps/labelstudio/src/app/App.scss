@@ -18,6 +18,12 @@ body {
   scrollbar-color: var(--color-neutral-border-bold) var(--color-neutral-background);
 }
 
+// 隐藏主题切换旁的 Beta 标识
+[class*="betaBadge"],
+[class*="beta-badge"] {
+  display: none !important;
+}
+
 .app-wrapper {
   width: 100vw;
   max-width: 100%;

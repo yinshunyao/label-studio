@@ -286,11 +286,11 @@ export class LSFWrapper {
     if (params) {
       const task = await api.call("task", { params });
       const noData = !task || (!task.annotations?.length && !task.drafts?.length);
-      const body = `Task #${taskID}${commentId ? ` with comment #${commentId}` : ""} was not found!`;
+      const body = `未找到任务 #${taskID}${commentId ? `（含评论 #${commentId}）` : ""}！`;
 
       if (noData) {
         Modal.modal({
-          title: "Can't find task",
+          title: "找不到任务",
           body,
         });
         return false;
@@ -407,12 +407,12 @@ export class LSFWrapper {
 
     if (isFF(FF_DEV_2887) && this.lsf?.commentStore?.hasUnsaved) {
       Modal.confirm({
-        title: "You have unsaved changes",
-        body: "There are comments which are not persisted. Please submit the annotation. Continuing will discard these comments.",
+        title: "您有未保存的更改",
+        body: "存在尚未保存的评论，请先提交标注。继续操作将丢弃这些评论。",
         onOk() {
           nextAction();
         },
-        okText: "Discard and continue",
+        okText: "放弃并继续",
       });
       return;
     }
@@ -751,7 +751,7 @@ export class LSFWrapper {
       this.datamanager.invoke("toast", {
         message: (
           <span>
-            {errorAction}, please try again or{" "}
+            {errorAction}，请重试，或{" "}
             <a
               href={supportUrl}
               target="_blank"
@@ -759,9 +759,9 @@ export class LSFWrapper {
               style={{ color: "inherit", textDecoration: "underline" }}
               onClick={(e) => e.stopPropagation()}
             >
-              contact our team
-            </a>{" "}
-            if it doesn't help.
+              联系我们的团队
+            </a>
+            ，若问题仍未解决。
           </span>
         ),
         type: "error",
@@ -895,7 +895,7 @@ export class LSFWrapper {
   };
 
   draftToast = (status, result = null) => {
-    this.showOperationToast(status, "Draft saved successfully", "Draft is not saved", result);
+    this.showOperationToast(status, "草稿已保存成功", "草稿未保存", result);
   };
 
   needsDraftSave = (annotation) => {
@@ -971,7 +971,7 @@ export class LSFWrapper {
     const canSkip = taskAllowSkip || hasForceSkipPermission;
     if (!canSkip) {
       console.warn("Task cannot be skipped: allow_skip is false and user lacks manager role");
-      this.showOperationToast(400, null, "This task cannot be skipped", { error: "Task cannot be skipped" });
+      this.showOperationToast(400, null, "此任务无法跳过", { error: "此任务无法跳过" });
       return;
     }
     const result = await this.submitCurrentAnnotation(
@@ -997,7 +997,7 @@ export class LSFWrapper {
     );
     const status = result?.$meta?.status;
 
-    this.showOperationToast(status, "Task skipped successfully", "Task is not skipped", result);
+    this.showOperationToast(status, "任务已成功跳过", "任务未跳过", result);
   };
 
   onUnskipTask = async () => {

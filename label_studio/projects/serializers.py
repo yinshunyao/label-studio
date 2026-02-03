@@ -538,15 +538,30 @@ class TaskConfigSerializer(serializers.Serializer):
     manual_check_percentage = serializers.IntegerField(
         required=False,
         allow_null=True,
+        default=25,
         min_value=0,
         max_value=100,
-        help_text='人工抽检比例（0-100）'
+        help_text='人工抽检比例（0-100），不可为 null，默认 25 表示 25%'
     )
     quality_checkers = serializers.ListField(
         child=serializers.IntegerField(),
         required=False,
         allow_empty=True,
         help_text='抽检人员ID列表'
+    )
+    # 专家质检：每个专家及其关注的标签 [{ expert_id: int, expert_name?: str, tag_list: [str] }]
+    expert_quality_config = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        allow_empty=True,
+        help_text='专家质检配置：专家ID、专家名称（展示用）、该专家关注的标签列表'
+    )
+    # 整个任务的质检标签列表（所有专家标签去重），由后端根据 expert_quality_config 计算存储
+    quality_tag_list = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        allow_empty=True,
+        help_text='任务级质检标签列表（去重）'
     )
     
     # 步骤6: 审核配置

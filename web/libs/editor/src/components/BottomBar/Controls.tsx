@@ -4,6 +4,7 @@
  * Only this component should get interface updates, other versions should be removed.
  */
 
+import { getEnv } from "mobx-state-tree";
 import { observer } from "mobx-react";
 import type React from "react";
 import { useCallback, useState, useEffect } from "react";
@@ -763,8 +764,19 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
               // 即使获取失败，也不影响操作成功的提示
             }
 
-            // 显示成功提示
-            alert(data.message || `${actionText}成功`);
+            // 质检成功后自动切换到下一任务或质检完成页（按比例质检时可能无下一任务，则显示完成页）
+            try {
+              const env = getEnv(store);
+              if (env?.events?.invoke) {
+                env.events.invoke("nextTask", undefined, undefined);
+              }
+            } catch (e) {
+              console.warn("质检后跳转下一任务失败:", e);
+            }
+
+            // 轻提示（自动跳转已触发，此处仅作反馈）
+            const message = data.message || `${actionText}成功`;
+            alert(message);
           } else {
             const errorData = await response
               .json()

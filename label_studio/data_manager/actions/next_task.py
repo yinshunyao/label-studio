@@ -15,32 +15,33 @@ logger = logging.getLogger(__name__)
 
 
 def _qc_progress_for_project(project):
-    """返回质检进度：已质检数、总子任务数、抽样检查比例（0-100）。
+    """返回质检进度：已质检数、总子任务数、抽样检查比例（0-100）、质量分数。
 
-    与任务中心统计口径一致：质检进度 = 审核中、复核中 的子任务数；总数为 project 子任务数。
-    抽样检查比例 = 已质检数 / 总子任务数，达到 manual_check_percentage 即视为达到抽样。
+    已质检数 = quality_result 非 0 的子任务数；总数为 project 子任务数。
+    质量分数 = 质检第一次通过数(quality_result 8,9) / 已质检数 * 100，保留两位；未启动质检为 None。
     """
-    from tasks.choices import TaskStatusChoices
-
     # 总子任务数：与任务中心一致，优先用 project.task_number（若有注解），否则用实际 count
     total_tasks = getattr(project, 'task_number', None)
     if total_tasks is None:
         total_tasks = Task.objects.filter(project=project).count()
     total_tasks = total_tasks or 0
 
-    # 已质检数：审核中、复核中、已完成（状态总体设计「已经质检」）
-    quality_checked = Task.objects.filter(
+    # 已质检数：quality_result 非 0 的子任务数
+    quality_checked = Task.objects.filter(project=project).exclude(quality_result=0).count()
+    # 质检第一次通过数：quality_result 为 8、9 的子任务数
+    first_pass_count = Task.objects.filter(
         project=project,
-        task_status__in=[
-            TaskStatusChoices.REVIEWING,   # 审核中
-            TaskStatusChoices.RECHECKING,  # 复核中
-            TaskStatusChoices.COMPLETED,   # 已完成
-        ],
+        quality_result__in=(8, 9),
     ).count()
+    if quality_checked > 0:
+        quality_score = round(float(first_pass_count) / quality_checked * 100, 2)
+    else:
+        quality_score = None
 
     config = getattr(project, 'task_config', None) or getattr(project, 'task_config_draft', None) or {}
-    manual_check_percentage = config.get('manual_check_percentage') or 0
-    return quality_checked, total_tasks, manual_check_percentage
+    # manual_check_percentage 不可为 null，默认 25 表示 25%
+    manual_check_percentage = config.get('manual_check_percentage') if config.get('manual_check_percentage') is not None else 25
+    return quality_checked, total_tasks, manual_check_percentage, quality_score
 
 
 def _annotation_progress_for_project(user, project):
@@ -75,17 +76,20 @@ def next_task(project, queryset, **kwargs):
         request.user, queryset, project, dm_queue, quality_check=quality_check
     )
 
-    quality_checked, total_tasks, manual_check_percentage = _qc_progress_for_project(project)
+    quality_checked, total_tasks, manual_check_percentage, quality_score = _qc_progress_for_project(project)
 
     if next_task_obj is None:
         # 质检模式：无可用任务时返回 200 + noTask，前端展示「质检任务完成页面」，不抛 404 避免当错误处理
         if quality_check:
-            return {
+            result = {
                 'noTask': True,
                 'quality_progress': quality_checked,
                 'total_tasks': total_tasks,
                 'manual_check_percentage': manual_check_percentage,
             }
+            if quality_score is not None:
+                result['quality_score'] = quality_score
+            return result
         raise NotFound(f'There are no tasks for {request.user}')
 
     # 质检模式：已达到抽样检查比例时不再下发任务，直接返回 noTask，前端跳转到「任务质检完成页面」（与标注完成页一致）
@@ -96,12 +100,15 @@ def next_task(project, queryset, **kwargs):
         pct = pct or 0
         required_count = math.ceil(total_tasks * pct / 100)
         if quality_checked >= required_count:
-            return {
+            result = {
                 'noTask': True,
                 'quality_progress': quality_checked,
                 'total_tasks': total_tasks,
                 'manual_check_percentage': manual_check_percentage,
             }
+            if quality_score is not None:
+                result['quality_score'] = quality_score
+            return result
 
     # serialize task；质检模式需返回 annotations，供前端选中已有标注并 PATCH 提交质检结果，避免 PATCH /api/annotations/null
     context = {
@@ -118,6 +125,8 @@ def next_task(project, queryset, **kwargs):
         response['quality_progress'] = quality_checked
         response['total_tasks'] = total_tasks
         response['manual_check_percentage'] = manual_check_percentage
+        if quality_score is not None:
+            response['quality_score'] = quality_score
     else:
         # 标注模式：返回标注进度，前端展示「已标注数+1 / 任务总数」
         annotation_progress, total_tasks = _annotation_progress_for_project(request.user, project)

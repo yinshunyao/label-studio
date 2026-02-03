@@ -240,6 +240,10 @@ export const TasksCenterPage = () => {
                 setCurrentPage(1);
                 fetchTasks(1, defaultPageSize);
               }}
+              onTaskDeleted={() => {
+                // 删除任务后刷新当前页列表
+                fetchTasks(currentPage, defaultPageSize);
+              }}
             />
           ) : (
             <EmptyTasksList />

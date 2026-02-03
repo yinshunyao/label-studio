@@ -43,7 +43,7 @@ const initializeDataManager = async (root, props, params) => {
   // 对于标注员、质检员、审核员：隐藏导入/导出，添加显示标注框，添加角色相关按钮
   // 对于其他角色：保持默认配置
   let toolbarConfig =
-    "actions columns filters ordering label-button loading-possum error-box | refresh import-button export-button density-toggle grid-size view-toggle";
+    "actions columns filters ordering progress-stats label-button loading-possum error-box | refresh import-button export-button density-toggle grid-size view-toggle";
   let defaultViewType = "list"; // 默认列表视图
 
   // 如果URL参数指定了模式，优先使用URL参数
@@ -51,7 +51,7 @@ const initializeDataManager = async (root, props, params) => {
     // 查看模式：不展示「标注所有任务」「标注显示任务」(label-button) 等操作，仅保留列表与显示标注框
     defaultViewType = "list";
     toolbarConfig =
-      "actions columns filters ordering loading-possum error-box | refresh show-annotations-toggle density-toggle grid-size view-toggle";
+      "actions columns filters ordering progress-stats loading-possum error-box | refresh show-annotations-toggle density-toggle grid-size view-toggle";
   } else if (isQualityCheckMode) {
     // 质检模式：显示标注框、全部通过、全部驳回
     // 进入页面默认是列表模式，采用紧凑模式
@@ -71,7 +71,7 @@ const initializeDataManager = async (root, props, params) => {
       localStorage.setItem(DENSITY_STORAGE_KEY, savedQcDensity);
     }
     toolbarConfig =
-      "actions columns filters ordering label-button loading-possum error-box | refresh show-annotations-toggle approve-all-button reject-all-button density-toggle grid-size view-toggle";
+      "actions columns filters ordering progress-stats label-button loading-possum error-box | refresh show-annotations-toggle approve-all-button reject-all-button density-toggle grid-size view-toggle";
   } else if (isAnnotator || isQualityInspector || isReviewer) {
     // 隐藏导入/导出，添加显示标注框和角色相关按钮
     defaultViewType = "grid"; // 默认卡片视图
@@ -79,15 +79,15 @@ const initializeDataManager = async (root, props, params) => {
     if (isAnnotator) {
       // 标注员：显示标注框、全部标注、全部撤销
       toolbarConfig =
-        "actions columns filters ordering label-button loading-possum error-box | refresh show-annotations-toggle annotate-all-button revoke-all-button density-toggle grid-size view-toggle";
+        "actions columns filters ordering progress-stats label-button loading-possum error-box | refresh show-annotations-toggle annotate-all-button revoke-all-button density-toggle grid-size view-toggle";
     } else if (isQualityInspector) {
       // 质检员：显示标注框、全部通过、全部驳回
       toolbarConfig =
-        "actions columns filters ordering label-button loading-possum error-box | refresh show-annotations-toggle approve-all-button reject-all-button density-toggle grid-size view-toggle";
+        "actions columns filters ordering progress-stats label-button loading-possum error-box | refresh show-annotations-toggle approve-all-button reject-all-button density-toggle grid-size view-toggle";
     } else {
       // 审核员：只显示标注框
       toolbarConfig =
-        "actions columns filters ordering label-button loading-possum error-box | refresh show-annotations-toggle density-toggle grid-size view-toggle";
+        "actions columns filters ordering progress-stats label-button loading-possum error-box | refresh show-annotations-toggle density-toggle grid-size view-toggle";
     }
   }
 
@@ -391,12 +391,14 @@ DataManagerPage.context = ({ dmRef }) => {
   const history = useHistory();
   const [submitting, setSubmitting] = useState(false);
 
-  const links = {
-    "/settings": "设置",
-  };
-
-  // 获取用户角色
+  // 获取用户角色（公共设计第5条：设置按钮仅管理员和超级管理员可见）
   const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
+  const isAdminOrSuperAdmin = userRole === "admin" || userRole === "super_admin";
+  const links = useMemo(() => {
+    const base = {};
+    if (isAdminOrSuperAdmin) base["/settings"] = "设置";
+    return base;
+  }, [isAdminOrSuperAdmin]);
 
   // 判断是否是标注员
   const isAnnotator = userRole === "annotator" || userRole === "AN";

@@ -64,6 +64,7 @@ _api_urlpatterns_tasks_center = [
     path('config/<int:pk>/retrieve/', tasks_center_api.TaskConfigRetrieveAPI.as_view(), name='task-config-retrieve'),
     path('<int:pk>/start/', tasks_center_api.TaskStartAPI.as_view(), name='task-start'),
     path('<int:pk>/reset/', tasks_center_api.TaskResetAPI.as_view(), name='task-reset'),
+    path('<int:pk>/delete/', tasks_center_api.TaskDeleteAPI.as_view(), name='task-delete'),
     path('<int:pk>/submit/', tasks_center_api.TaskSubmitAPI.as_view(), name='task-submit'),
     path('annotators/', tasks_center_api.AnnotatorsListAPI.as_view(), name='annotators-list'),
     path('reviewers/', tasks_center_api.ReviewersListAPI.as_view(), name='reviewers-list'),

@@ -4,67 +4,57 @@ import { useAPI } from "../../../providers/ApiProvider";
 import { cn } from "../../../utils/bem";
 import "./Config.scss";
 import { IconInfo } from "@humansignal/icons";
-import { Button, EnterpriseBadge } from "@humansignal/ui";
+import { Button } from "@humansignal/ui";
 
 const listClass = cn("templates-list");
 
 const Arrow = () => (
   <svg width="8" height="12" viewBox="0 0 8 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <title>Arrow Icon</title>
+    <title>箭头图标</title>
     <path opacity="0.9" d="M2 10L6 6L2 2" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
   </svg>
 );
 
-const TemplatesInGroup = ({ templates, group, onSelectRecipe, isEdition }) => {
+const TemplatesInGroup = ({ templates, group, onSelectRecipe }) => {
   const picked = templates
     .filter((recipe) => recipe.group === group)
     // templates without `order` go to the end of the list
     .sort((a, b) => (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY));
 
-  const isCommunityEdition = isEdition === "Community";
-
   return (
     <ul>
-      {picked.map((recipe) => {
-        const isEnterpriseTemplate = recipe.type === "enterprise";
-        const isDisabled = isCommunityEdition && isEnterpriseTemplate;
-
-        return (
-          <li
-            key={recipe.title}
-            onClick={() => !isDisabled && onSelectRecipe(recipe)}
-            className={listClass.elem("template").mod({ disabled: isDisabled })}
-            title={isDisabled ? "Enterprise feature - Available in Label Studio Enterprise" : ""}
-          >
-            <img src={recipe.image} alt={""} />
-            <div className="flex w-full relative">
-              <h3 className="flex flex-1 justify-center text-center">{recipe.title}</h3>
-              {isEnterpriseTemplate && isCommunityEdition && (
-                <EnterpriseBadge className="absolute bottom-[-10px] left-1/2 translate-x-[-40px]" />
-              )}
-            </div>
-          </li>
-        );
-      })}
+      {picked.map((recipe) => (
+        <li
+          key={recipe.title}
+          onClick={() => onSelectRecipe(recipe)}
+          className={listClass.elem("template")}
+        >
+          <img src={recipe.image} alt={""} />
+          <div className="flex w-full relative">
+            <h3 className="flex flex-1 justify-center text-center">{recipe.title}</h3>
+          </div>
+        </li>
+      ))}
     </ul>
   );
 };
 
 export const TemplatesList = ({ selectedGroup, selectedRecipe, onCustomTemplate, onSelectGroup, onSelectRecipe }) => {
   const [groups, setGroups] = React.useState([]);
+  const [groupsLabels, setGroupsLabels] = React.useState([]);
   const [templates, setTemplates] = React.useState();
   const api = useAPI();
-  const isEdition = window?.APP_SETTINGS?.version_edition;
 
   React.useEffect(() => {
     const fetchData = async () => {
       const res = await api.callApi("configTemplates");
 
       if (!res) return;
-      const { templates, groups } = res;
+      const { templates, groups, groups_labels } = res;
 
       setTemplates(templates);
-      setGroups(groups);
+      setGroups(groups || []);
+      setGroupsLabels(groups_labels || []);
     };
     fetchData();
   }, []);
@@ -75,7 +65,7 @@ export const TemplatesList = ({ selectedGroup, selectedRecipe, onCustomTemplate,
     <div className={listClass}>
       <aside className={listClass.elem("sidebar")}>
         <ul>
-          {groups.map((group) => (
+          {groups.map((group, index) => (
             <li
               key={group}
               onClick={() => onSelectGroup(group)}
@@ -84,7 +74,7 @@ export const TemplatesList = ({ selectedGroup, selectedRecipe, onCustomTemplate,
                 selected: selectedRecipe?.group === group,
               })}
             >
-              {group}
+              {groupsLabels[index] ?? group}
               <Arrow />
             </li>
           ))}
@@ -96,9 +86,9 @@ export const TemplatesList = ({ selectedGroup, selectedRecipe, onCustomTemplate,
           size="small"
           onClick={onCustomTemplate}
           className="w-full"
-          aria-label="Create custom template"
+          aria-label="创建自定义模板"
         >
-          Custom template
+          自定义模板
         </Button>
       </aside>
       <main>
@@ -107,17 +97,16 @@ export const TemplatesList = ({ selectedGroup, selectedRecipe, onCustomTemplate,
           templates={templates || []}
           group={selected}
           onSelectRecipe={onSelectRecipe}
-          isEdition={isEdition}
         />
       </main>
       <footer className="flex items-center justify-center gap-1">
         <IconInfo className={listClass.elem("info-icon")} width="20" height="20" />
         <span>
-          See the documentation to{" "}
+          查看文档以{" "}
           <a href="https://labelstud.io/guide" target="_blank" rel="noreferrer">
-            contribute a template
+            贡献模板
           </a>
-          .
+          。
         </span>
       </footer>
     </div>

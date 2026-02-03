@@ -542,20 +542,6 @@ export const DataSourcesPage = () => {
       },
     },
     {
-      accessorKey: "group",
-      header: "关联分组",
-      size: 110,
-      minSize: 90,
-      maxSize: 130,
-      cell: ({ row }) => {
-        const dataSource = row.original;
-        if (!dataSource) return null;
-
-        const group = dataSource.group_display || dataSource.group || "-";
-        return <div className={rootClass.elem("group-badge")}>{group}</div>;
-      },
-    },
-    {
       accessorKey: "is_enabled",
       header: "状态",
       size: 100,

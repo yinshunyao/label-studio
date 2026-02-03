@@ -99,6 +99,50 @@ export const instruments = {
   ordering: ({ size }) => {
     return <OrderButton size={size} style={style} />;
   },
+  // 标注任务数据管理页：展示 标注进度、质检进度、质检分数（质检未启动不展示分数）
+  "progress-stats": ({ size }) => {
+    const ProgressStats = inject(({ store }) => {
+      const project = store.project ?? {};
+      const totalTasks = project.total_tasks;
+      const hasTaskStats = typeof totalTasks === "number" && totalTasks > 0;
+      if (!hasTaskStats) return null;
+      const annotationProgress = project.annotation_progress ?? 0;
+      const qualityProgress = project.quality_progress ?? 0;
+      const qualityScore = project.quality_score;
+      const minQualityScore = project.min_quality_score;
+      const showQualityScore = qualityProgress > 0 && qualityScore != null;
+      const qualityScorePass = showQualityScore && (minQualityScore == null || qualityScore >= minQualityScore);
+      return (
+        <span
+          className={cn("progress-stats").toClassName()}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "12px",
+            fontSize: 13,
+            color: "#64748b",
+            marginLeft: 4,
+          }}
+        >
+          <span title="标注进度">
+            标注进度：{annotationProgress} / {totalTasks}
+          </span>
+          <span title="质检进度">
+            质检进度：{qualityProgress} / {totalTasks}
+          </span>
+          {showQualityScore && (
+            <span
+              title={minQualityScore != null ? `最低要求 ${minQualityScore}%` : "质量分数"}
+              style={{ fontWeight: 500, color: qualityScorePass ? "#52c41a" : "#ff4d4f" }}
+            >
+              质检分数：{Number(qualityScore).toFixed(2)}%
+            </span>
+          )}
+        </span>
+      );
+    })(observer(() => null));
+    return <ProgressStats />;
+  },
   "grid-size": ({ size }) => {
     return <GridWidthButton size={size} />;
   },

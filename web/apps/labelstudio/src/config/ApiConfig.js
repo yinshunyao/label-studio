@@ -45,6 +45,7 @@ export const API_CONFIG = {
     "tasks-center-config-retrieve": "/tasks-center/config/:pk/retrieve",
     "tasks-center-start": "POST:/tasks-center/:pk/start",
     "tasks-center-reset": "POST:/tasks-center/:pk/reset",
+    "tasks-center-delete": "DELETE:/tasks-center/:pk/delete",
     "tasks-center-submit": "POST:/tasks-center/:pk/submit",
 
     // Roles and Permissions

@@ -535,6 +535,9 @@ class AnnotationAPI(generics.RetrieveUpdateDestroyAPIView):
         
         task.update_is_labeled()
         task.save(update_fields=['updated_at'])  # refresh task metrics
+        # 标注保存时按质检标签列表更新 task.label_bitmap
+        from projects.tasks_center_api import update_task_label_bitmap
+        update_task_label_bitmap(task)
         return result
 
     def get(self, request, *args, **kwargs):
@@ -753,6 +756,11 @@ class AnnotationsListAPI(GetParentObjectMixin, generics.ListCreateAPIView):
                     f"AnnotationsListAPI.perform_create: Task {task.id} status is '{current_task_status}', "
                     f"not '{annotating_status_value}', skipping status update"
                 )
+
+        # 标注保存时按质检标签列表更新 task.label_bitmap
+        from projects.tasks_center_api import update_task_label_bitmap
+        task.refresh_from_db()
+        update_task_label_bitmap(task)
 
         return annotation
 

@@ -8,7 +8,7 @@ import { Dropdown } from "@humansignal/ui";
 import { Menu } from "../Menu/Menu";
 import "./Breadcrumbs.scss";
 
-// 菜单配置 - 用于查找菜单项的路径
+// 菜单配置 - 与 Menubar 一致；高质量数据集暂时隐藏
 const getMenuConfig = () => [
   {
     title: "任务管理",
@@ -18,17 +18,17 @@ const getMenuConfig = () => [
     title: "数据资产",
     children: [
       { title: "数据源管理", path: "/data-sources" },
-      // { title: "数据标准管理", path: "/data-standards" }, // 暂时隐藏，功能未启用
       { title: "数据集管理", path: "/datasets" },
     ],
   },
-  {
-    title: "高质量数据集",
-    children: [
-      { title: "数据集库", path: "/hq-dataset" },
-      { title: "数据使用申请管理", path: "/data-usage-requests" },
-    ],
-  },
+  // 高质量数据集暂时隐藏
+  // {
+  //   title: "高质量数据集",
+  //   children: [
+  //     { title: "数据集库", path: "/hq-dataset" },
+  //     { title: "数据使用申请管理", path: "/data-usage-requests" },
+  //   ],
+  // },
   {
     title: "系统设置",
     children: [

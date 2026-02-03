@@ -62,8 +62,9 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     task_sort_method: "id_asc", // 'id_asc' | 'random' | 'prediction_score'
     // 步骤4: 质检配置
     // 1. 基础质量规则
-    min_quality_score: 80,
-    sampling_check_percentage: 20,
+    min_quality_score: 95,
+    manual_check_percentage: 25,
+    expert_quality_config: [], // [{ expert_id, expert_name?, tag_list: [label value] }]
     // 3. 标注员基准评估
     enable_benchmark_assessment: false,
     benchmark_threshold: null,
@@ -234,9 +235,10 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         confidence_threshold: data.confidence_threshold || null,
         label_system_id: data.label_system_id || null,
         labels: data.labels || [],
-        // 步骤4: 质检配置
-        min_quality_score: data.min_quality_score ?? 80,
-        sampling_check_percentage: data.sampling_check_percentage ?? 20,
+        // 步骤4: 质检配置（抽样检查比例存于 manual_check_percentage）
+        min_quality_score: data.min_quality_score ?? 95,
+        manual_check_percentage: data.manual_check_percentage ?? data.sampling_check_percentage ?? 25,
+        expert_quality_config: data.expert_quality_config || [],
         annotator_count_per_task: data.annotator_count_per_task ?? 1,
         calculate_consistency: data.calculate_consistency ?? false,
         consistency_threshold: data.consistency_threshold ?? 70,
@@ -1107,6 +1109,7 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
           标注员: "annotator",
           审核员: "reviewer",
           质检员: "quality_inspector",
+          专家: "expert",
         };
         const roleCode = roleCodeMap[memberRoleFilter];
         if (roleCode) {
@@ -1443,12 +1446,6 @@ const Step2Dataset = ({ formData, updateFormData, datasets, api, annotators, rea
                 </div>
               </div>
               <div className={cn("task-config-wizard").elem("dataset-info-row").toClassName()}>
-                <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
-                  <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>关联分组：</span>
-                  <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
-                    {selectedDataset.group_display || getGroupDisplay(selectedDataset.group) || "-"}
-                  </span>
-                </div>
                 <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
                   <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>业务场景：</span>
                   <div className={cn("task-config-wizard").elem("dataset-info-tags-wrap").toClassName()}>
@@ -2307,7 +2304,132 @@ const Step3Annotation = ({
 };
 
 // 步骤4: 质检配置
+// 需求变更：专家质检相关操作和展示先隐藏，后续可恢复
+const EXPERT_QUALITY_VISIBLE = false;
+// 临时设计：为 false 时隐藏「3. 质量权重配置」「4. 低质量任务处理」，并将「5. 标注员任务量限制」改为第 3 项。恢复展示时改为 true 即可。
+const QUALITY_WEIGHT_AND_LOW_QUALITY_VISIBLE = false;
 const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly = false }) => {
+  const [addExpertModalOpen, setAddExpertModalOpen] = useState(false);
+  const [expertList, setExpertList] = useState([]);
+  const [expertSearchInput, setExpertSearchInput] = useState("");
+  const [expertSearchName, setExpertSearchName] = useState("");
+  const [expertSelectedIds, setExpertSelectedIds] = useState([]);
+  const [expertSelectedTagValues, setExpertSelectedTagValues] = useState([]);
+  const [expertCurrentPage, setExpertCurrentPage] = useState(1);
+  const [expertTotalPages, setExpertTotalPages] = useState(1);
+  const [expertListLoading, setExpertListLoading] = useState(false);
+  const expertPageSize = 10;
+
+  // 打开“添加专家”弹窗时拉取专家列表（仅 专家 角色，与步骤2添加成员一致）
+  const loadExperts = React.useCallback(
+    async (search = "") => {
+      if (!api) return;
+      setExpertListLoading(true);
+      try {
+        const params = { for_task_members: "true", role_code: "expert" };
+        if (search) params.search = search;
+        const res = await api.callApi("users", { params });
+        const data = res?.response || res || {};
+        const list = Array.isArray(data) ? data : data.results || [];
+        setExpertList(list);
+      } catch (err) {
+        console.error("Failed to load experts:", err);
+        setExpertList([]);
+      } finally {
+        setExpertListLoading(false);
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    if (addExpertModalOpen) {
+      setExpertSearchInput("");
+      setExpertSearchName("");
+      setExpertSelectedIds([]);
+      setExpertSelectedTagValues([]);
+      setExpertCurrentPage(1);
+      loadExperts("");
+    }
+  }, [addExpertModalOpen, loadExperts]);
+
+  useEffect(() => {
+    if (addExpertModalOpen) {
+      const total = expertList.length;
+      setExpertTotalPages(Math.max(1, Math.ceil(total / expertPageSize)));
+    }
+  }, [addExpertModalOpen, expertList.length, expertPageSize]);
+
+  const handleOpenAddExpert = () => {
+    setAddExpertModalOpen(true);
+  };
+
+  const handleExpertSearch = () => {
+    setExpertSearchName(expertSearchInput);
+    setExpertCurrentPage(1);
+    loadExperts(expertSearchInput);
+  };
+
+  const handleExpertSearchKeyPress = (e) => {
+    if (e.key === "Enter") handleExpertSearch();
+  };
+
+  const paginatedExperts = useMemo(() => {
+    const start = (expertCurrentPage - 1) * expertPageSize;
+    return expertList.slice(start, start + expertPageSize);
+  }, [expertList, expertCurrentPage, expertPageSize]);
+
+  const handleToggleExpert = (userId) => {
+    setExpertSelectedIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId],
+    );
+  };
+
+  const handleRemoveSelectedExpert = (userId) => {
+    setExpertSelectedIds((prev) => prev.filter((id) => id !== userId));
+  };
+
+  const expertSelectedUsersDisplay = useMemo(() => {
+    return expertList
+      .filter((u) => expertSelectedIds.includes(u.id))
+      .map((u) => {
+        const name = `${u.first_name || ""} ${u.last_name || ""}`.trim();
+        const role = u.role_name || u.role?.name || "专家";
+        return { ...u, displayName: name || u.username, role };
+      });
+  }, [expertList, expertSelectedIds]);
+
+  const handleConfirmAddExpert = () => {
+    const existing = formData.expert_quality_config || [];
+    const toAdd = expertSelectedUsersDisplay.filter((u) => !existing.some((e) => e.expert_id === u.id));
+    if (toAdd.length === 0 && expertSelectedUsersDisplay.length > 0) {
+      alert("所选专家均已添加，请勿重复添加");
+      return;
+    }
+    const newEntries = toAdd.map((u) => ({
+      expert_id: u.id,
+      expert_name: u.displayName || u.username || `用户${u.id}`,
+      tag_list: [...expertSelectedTagValues],
+    }));
+    updateFormData("expert_quality_config", [...existing, ...newEntries]);
+    setAddExpertModalOpen(false);
+  };
+
+  const handleRemoveExpert = (index) => {
+    const list = [...(formData.expert_quality_config || [])];
+    list.splice(index, 1);
+    updateFormData("expert_quality_config", list);
+  };
+
+  const handleRemoveExpertTag = (expertIndex, tagValue) => {
+    const list = (formData.expert_quality_config || []).map((item, i) => {
+      if (i !== expertIndex) return item;
+      const tag_list = (item.tag_list || []).filter((t) => t !== tagValue);
+      return { ...item, tag_list };
+    });
+    updateFormData("expert_quality_config", list);
+  };
+
   // 初始化质量权重（如果标签列表有变化，自动初始化新标签的权重）
   useEffect(() => {
     const labels = formData.labels || [];
@@ -2351,9 +2473,9 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
                 type="number"
                 min={0}
                 max={100}
-                value={formData.min_quality_score ?? 80}
+                value={formData.min_quality_score ?? 95}
                 onChange={(e) =>
-                  updateFormData("min_quality_score", e.target.value ? Number.parseInt(e.target.value) : 80)
+                  updateFormData("min_quality_score", e.target.value ? Number.parseInt(e.target.value) : 95)
                 }
                 placeholder="0-100"
                 className={cn("task-config-wizard").elem("input-percent").toClassName()}
@@ -2372,9 +2494,9 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
                 type="number"
                 min={0}
                 max={100}
-                value={formData.sampling_check_percentage ?? 20}
+                value={formData.manual_check_percentage ?? 25}
                 onChange={(e) =>
-                  updateFormData("sampling_check_percentage", e.target.value ? Number.parseInt(e.target.value) : 20)
+                  updateFormData("manual_check_percentage", e.target.value ? Number.parseInt(e.target.value) : 25)
                 }
                 placeholder="0-100"
                 className={cn("task-config-wizard").elem("input-percent").toClassName()}
@@ -2387,6 +2509,69 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
             </div>
           </div>
         </div>
+
+        {/* 专家质检（可选）- 当前隐藏，EXPERT_QUALITY_VISIBLE 为 true 时展示 */}
+        {EXPERT_QUALITY_VISIBLE && (
+          <div className={cn("task-config-wizard").elem("expert-quality-block").toClassName()}>
+            <div className={cn("task-config-wizard").elem("section-subtitle").toClassName()}>专家质检</div>
+            <div className={cn("task-config-wizard").elem("expert-quality-list").toClassName()}>
+              {(formData.expert_quality_config || []).map((item, index) => (
+                <div key={`${item.expert_id}-${index}`} className={cn("task-config-wizard").elem("expert-row").toClassName()}>
+                  <span className={cn("task-config-wizard").elem("expert-name").toClassName()}>
+                    {item.expert_name || `用户${item.expert_id}`}
+                  </span>
+                  <span className={cn("task-config-wizard").elem("expert-tags").toClassName()}>
+                    {(item.tag_list || []).map((tagValue) => (
+                      <span
+                        key={tagValue}
+                        className={cn("task-config-wizard").elem("expert-tag").toClassName()}
+                        onMouseEnter={(e) => {
+                          const el = e.currentTarget.querySelector(".task-config-wizard__expert-tag-remove");
+                          if (el) el.style.visibility = "visible";
+                        }}
+                        onMouseLeave={(e) => {
+                          const el = e.currentTarget.querySelector(".task-config-wizard__expert-tag-remove");
+                          if (el) el.style.visibility = "hidden";
+                        }}
+                      >
+                        {tagValue}
+                        {!readOnly && (
+                          <span
+                            className={cn("task-config-wizard").elem("expert-tag-remove").toClassName()}
+                            onClick={() => handleRemoveExpertTag(index, tagValue)}
+                            title="删除该标签"
+                          >
+                            ×
+                          </span>
+                        )}
+                      </span>
+                    ))}
+                  </span>
+                  {!readOnly && (
+                    <Button
+                      size="small"
+                      variant="ghost"
+                      className={cn("task-config-wizard").elem("expert-row-remove").toClassName()}
+                      onClick={() => handleRemoveExpert(index)}
+                    >
+                      删除专家
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+            {!readOnly && (
+              <Button
+                size="small"
+                variant="secondary"
+                className={cn("task-config-wizard").elem("add-expert-btn").toClassName()}
+                onClick={handleOpenAddExpert}
+              >
+                添加专家
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 2. 标注员基准评估 */}
@@ -2443,113 +2628,119 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
         )}
       </div>
 
-      {/* 3. 质量权重配置 */}
-      <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>3. 质量权重配置</div>
-        <div className={cn("task-config-wizard").elem("field-note").toClassName()}>设置各标注维度的质量评分权重</div>
-        {formData.labels && formData.labels.length > 0 ? (
-          <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-            <div className={cn("task-config-wizard").elem("weights-grid").toClassName()}>
-              {formData.labels.map((label) => (
-                <div key={label.value} className={cn("task-config-wizard").elem("form-col").toClassName()}>
-                  <label>{label.value}</label>
-                  <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step={1}
-                      value={formData.quality_weights?.[label.value] ?? 0}
-                      onChange={(e) => {
-                        const weights = { ...(formData.quality_weights || {}) };
-                        const value = e.target.value ? Number.parseInt(e.target.value) : 0;
-                        // 确保值在0-100范围内
-                        const clampedValue = Math.max(0, Math.min(100, value));
-                        weights[label.value] = clampedValue;
-                        updateFormData("quality_weights", weights);
-                      }}
-                      placeholder="0-100"
-                      className={cn("task-config-wizard").elem("input-percent").toClassName()}
-                      disabled={readOnly}
-                    />
-                    <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
+      {/* 3. 质量权重配置 - 临时隐藏，QUALITY_WEIGHT_AND_LOW_QUALITY_VISIBLE 为 true 时展示 */}
+      {QUALITY_WEIGHT_AND_LOW_QUALITY_VISIBLE && (
+        <div className={cn("task-config-wizard").elem("section").toClassName()}>
+          <div className={cn("task-config-wizard").elem("section-title").toClassName()}>3. 质量权重配置</div>
+          <div className={cn("task-config-wizard").elem("field-note").toClassName()}>设置各标注维度的质量评分权重</div>
+          {formData.labels && formData.labels.length > 0 ? (
+            <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+              <div className={cn("task-config-wizard").elem("weights-grid").toClassName()}>
+                {formData.labels.map((label) => (
+                  <div key={label.value} className={cn("task-config-wizard").elem("form-col").toClassName()}>
+                    <label>{label.value}</label>
+                    <div className={cn("task-config-wizard").elem("input-with-suffix").toClassName()}>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={formData.quality_weights?.[label.value] ?? 0}
+                        onChange={(e) => {
+                          const weights = { ...(formData.quality_weights || {}) };
+                          const value = e.target.value ? Number.parseInt(e.target.value) : 0;
+                          // 确保值在0-100范围内
+                          const clampedValue = Math.max(0, Math.min(100, value));
+                          weights[label.value] = clampedValue;
+                          updateFormData("quality_weights", weights);
+                        }}
+                        placeholder="0-100"
+                        className={cn("task-config-wizard").elem("input-percent").toClassName()}
+                        disabled={readOnly}
+                      />
+                      <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
-        ) : (
-          <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
-            请先在"标注配置"步骤中配置标签列表
-          </div>
-        )}
-      </div>
-
-      {/* 4. 低质量任务处理 */}
-      <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>4. 低质量任务处理</div>
-        <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
-          针对"低一致性/低于最低分数"的任务：
-        </div>
-        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-          <label>
-            <input
-              type="radio"
-              name="low_quality_action"
-              value="reassign"
-              checked={formData.low_quality_action === "reassign"}
-              onChange={(e) => updateFormData("low_quality_action", "reassign")}
-              disabled={readOnly}
-            />{" "}
-            自动分配额外标注员重新标注
-          </label>
-        </div>
-        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-          <label>
-            <input
-              type="radio"
-              name="low_quality_action"
-              value="return"
-              checked={formData.low_quality_action === "return"}
-              onChange={(e) => updateFormData("low_quality_action", "return")}
-              disabled={readOnly}
-            />{" "}
-            打回原标注员整改
-          </label>
-          {formData.low_quality_action === "return" && (
-            <div style={{ marginTop: "8px", marginLeft: "24px" }}>
-              <Select
-                value={formData.return_correction_count || 1}
-                onChange={(value) => updateFormData("return_correction_count", Number.parseInt(value))}
-                options={[
-                  { value: 1, label: "1次" },
-                  { value: 2, label: "2次" },
-                ]}
-                placeholder="请选择整改次数"
-                className={cn("task-config-wizard").elem("select-standard").toClassName()}
-                disabled={readOnly}
-              />
+          ) : (
+            <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+              请先在"标注配置"步骤中配置标签列表
             </div>
           )}
         </div>
-        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-          <label>
-            <input
-              type="radio"
-              name="low_quality_action"
-              value="manual_review"
-              checked={formData.low_quality_action === "manual_review"}
-              onChange={(e) => updateFormData("low_quality_action", "manual_review")}
-              disabled={readOnly}
-            />{" "}
-            标记为"待人工复核"
-          </label>
-        </div>
-      </div>
+      )}
 
-      {/* 5. 标注员任务量限制 */}
+      {/* 4. 低质量任务处理 - 临时隐藏，QUALITY_WEIGHT_AND_LOW_QUALITY_VISIBLE 为 true 时展示 */}
+      {QUALITY_WEIGHT_AND_LOW_QUALITY_VISIBLE && (
+        <div className={cn("task-config-wizard").elem("section").toClassName()}>
+          <div className={cn("task-config-wizard").elem("section-title").toClassName()}>4. 低质量任务处理</div>
+          <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+            针对"低一致性/低于最低分数"的任务：
+          </div>
+          <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+            <label>
+              <input
+                type="radio"
+                name="low_quality_action"
+                value="reassign"
+                checked={formData.low_quality_action === "reassign"}
+                onChange={(e) => updateFormData("low_quality_action", "reassign")}
+                disabled={readOnly}
+              />{" "}
+              自动分配额外标注员重新标注
+            </label>
+          </div>
+          <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+            <label>
+              <input
+                type="radio"
+                name="low_quality_action"
+                value="return"
+                checked={formData.low_quality_action === "return"}
+                onChange={(e) => updateFormData("low_quality_action", "return")}
+                disabled={readOnly}
+              />{" "}
+              打回原标注员整改
+            </label>
+            {formData.low_quality_action === "return" && (
+              <div style={{ marginTop: "8px", marginLeft: "24px" }}>
+                <Select
+                  value={formData.return_correction_count || 1}
+                  onChange={(value) => updateFormData("return_correction_count", Number.parseInt(value))}
+                  options={[
+                    { value: 1, label: "1次" },
+                    { value: 2, label: "2次" },
+                  ]}
+                  placeholder="请选择整改次数"
+                  className={cn("task-config-wizard").elem("select-standard").toClassName()}
+                  disabled={readOnly}
+                />
+              </div>
+            )}
+          </div>
+          <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+            <label>
+              <input
+                type="radio"
+                name="low_quality_action"
+                value="manual_review"
+                checked={formData.low_quality_action === "manual_review"}
+                onChange={(e) => updateFormData("low_quality_action", "manual_review")}
+                disabled={readOnly}
+              />{" "}
+              标记为"待人工复核"
+            </label>
+          </div>
+        </div>
+      )}
+
+      {/* 标注员任务量限制：临时设计下为第 3 项，恢复 3/4 后为第 5 项 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>5. 标注员任务量限制</div>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>
+          {QUALITY_WEIGHT_AND_LOW_QUALITY_VISIBLE ? "5. 标注员任务量限制" : "3. 标注员任务量限制"}
+        </div>
         <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
           <label>
             <input
@@ -2593,6 +2784,33 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
           </>
         )}
       </div>
+
+      {/* 添加专家弹窗（专家质检隐藏时不展示） */}
+      {EXPERT_QUALITY_VISIBLE && addExpertModalOpen && (
+        <AddExpertModal
+          open={addExpertModalOpen}
+          onClose={() => setAddExpertModalOpen(false)}
+          allUsers={expertList}
+          selectedUserIds={expertSelectedIds}
+          onToggleUser={handleToggleExpert}
+          onRemoveSelectedUser={handleRemoveSelectedExpert}
+          searchName={expertSearchInput}
+          onSearchNameChange={setExpertSearchInput}
+          onSearch={handleExpertSearch}
+          onSearchKeyPress={handleExpertSearchKeyPress}
+          paginatedUsers={paginatedExperts}
+          currentPage={expertCurrentPage}
+          totalPages={expertTotalPages}
+          onPageChange={setExpertCurrentPage}
+          selectedUsersDisplay={expertSelectedUsersDisplay}
+          labels={formData.labels || []}
+          selectedTagValues={expertSelectedTagValues}
+          onTagValuesChange={setExpertSelectedTagValues}
+          onConfirm={handleConfirmAddExpert}
+          loading={expertListLoading}
+          existingExpertConfig={formData.expert_quality_config || []}
+        />
+      )}
     </div>
   );
 };
@@ -3222,6 +3440,7 @@ const AddMemberModal = ({
                 { value: "标注员", label: "标注员" },
                 { value: "审核员", label: "审核员" },
                 { value: "质检员", label: "质检员" },
+                { value: "专家", label: "专家" },
               ]}
               placeholder="角色过滤"
               style={{ width: 120, marginLeft: 8 }}
@@ -3350,6 +3569,251 @@ const AddMemberModal = ({
             取消
           </Button>
           <Button onClick={onConfirm}>确定</Button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 添加专家弹窗（与步骤2添加成员界面一致，角色固定为专家；已有配置携带到弹窗中展示）
+const AddExpertModal = ({
+  open,
+  onClose,
+  allUsers,
+  selectedUserIds,
+  onToggleUser,
+  onRemoveSelectedUser,
+  searchName,
+  onSearchNameChange,
+  onSearch,
+  onSearchKeyPress,
+  paginatedUsers,
+  currentPage,
+  totalPages,
+  onPageChange,
+  selectedUsersDisplay,
+  labels,
+  selectedTagValues,
+  onTagValuesChange,
+  onConfirm,
+  loading,
+  existingExpertConfig = [],
+}) => {
+  if (!open) return null;
+
+  const handleKeyPress = (e) => {
+    if (e.key === "Enter" && onSearch) onSearch();
+  };
+
+  const existingExpertIds = useMemo(
+    () => (existingExpertConfig || []).map((e) => e.expert_id),
+    [existingExpertConfig],
+  );
+
+  return (
+    <div className={cn("task-config-wizard").elem("modal-overlay").toClassName()} onClick={onClose}>
+      <div
+        className={cn("task-config-wizard").elem("add-member-modal").toClassName()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className={cn("task-config-wizard").elem("modal-header").toClassName()}>
+          <div className={cn("task-config-wizard").elem("modal-title").toClassName()}>
+            选择专家并配置关注标签
+          </div>
+          <Button onClick={onClose} look="ghost" size="small">
+            ×
+          </Button>
+        </div>
+
+        <div className={cn("task-config-wizard").elem("modal-content").toClassName()}>
+          {/* 当前已配置专家：已有配置携带到弹窗中 */}
+          {existingExpertConfig.length > 0 && (
+            <div className={cn("task-config-wizard").elem("expert-existing-section").toClassName()}>
+              <span className={cn("task-config-wizard").elem("expert-existing-label").toClassName()}>
+                当前已配置专家：
+              </span>
+              <span className={cn("task-config-wizard").elem("expert-existing-list").toClassName()}>
+                {existingExpertConfig.map((item, idx) => (
+                  <span key={`${item.expert_id}-${idx}`} className={cn("task-config-wizard").elem("expert-existing-tag").toClassName()}>
+                    {item.expert_name || `用户${item.expert_id}`}
+                    {(item.tag_list || []).length > 0 && (
+                      <span className={cn("task-config-wizard").elem("expert-existing-tag-sublabel").toClassName()}>
+                        （{(item.tag_list || []).join("、")}）
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
+
+          {/* 搜索栏：与步骤2一致，角色固定为专家 */}
+          <div className={cn("task-config-wizard").elem("member-search-row").toClassName()}>
+            <Input
+              placeholder="搜索用户名、姓名"
+              value={searchName}
+              onChange={(e) => onSearchNameChange(e.target.value)}
+              onKeyPress={onSearchKeyPress || handleKeyPress}
+              style={{ width: 200 }}
+            />
+            <span className={cn("task-config-wizard").elem("expert-role-fixed").toClassName()}>
+              角色：专家
+            </span>
+            <Button
+              onClick={onSearch}
+              variant="primary"
+              look="outlined"
+              size="small"
+              style={{ marginLeft: 8 }}
+              disabled={loading}
+            >
+              {loading ? "加载中…" : "搜索"}
+            </Button>
+          </div>
+
+          {/* 已选用户标签 */}
+          {selectedUsersDisplay.length > 0 && (
+            <div className={cn("task-config-wizard").elem("selected-users").toClassName()}>
+              {selectedUsersDisplay.map((user) => {
+                const displayName = user.displayName || user.username;
+                return (
+                  <span
+                    key={user.id}
+                    className={cn("task-config-wizard").elem("selected-user-tag").toClassName()}
+                    onClick={() => onRemoveSelectedUser(user.id)}
+                    title="点击删除"
+                  >
+                    {displayName}（{user.role || "专家"}） ×
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 用户列表：与步骤2添加成员一致 */}
+          <div className={cn("task-config-wizard").elem("member-list").toClassName()}>
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: "40px" }}></th>
+                  <th>用户名</th>
+                  <th>姓名</th>
+                  <th>角色</th>
+                  <th>用户标签</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" style={{ textAlign: "center", padding: "20px", color: "#999" }}>
+                      {loading ? "加载中…" : "暂无专家用户，请确保已分配专家角色"}
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedUsers.map((user) => {
+                    const isAlreadyAdded = existingExpertIds.includes(user.id);
+                    const isSelected = selectedUserIds.includes(user.id);
+                    const name = `${user.first_name || ""} ${user.last_name || ""}`.trim();
+                    const role = user.role_name || user.role?.name || "专家";
+                    const userTags = Array.isArray(user.tags) ? user.tags : [];
+                    const tagsDisplay = userTags.length > 0 ? userTags.join("、") : "-";
+                    return (
+                      <tr key={user.id} className={isAlreadyAdded ? cn("task-config-wizard").elem("expert-row-already-added").toClassName() : ""}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            disabled={isAlreadyAdded}
+                            onChange={() => !isAlreadyAdded && onToggleUser(user.id)}
+                            title={isAlreadyAdded ? "该专家已配置，请在主列表删除后再添加" : ""}
+                          />
+                        </td>
+                        <td>{user.username}</td>
+                        <td>{name || "-"}</td>
+                        <td>
+                          {isAlreadyAdded ? (
+                            <span className={cn("task-config-wizard").elem("expert-badge-added").toClassName()}>已添加</span>
+                          ) : (
+                            role
+                          )}
+                        </td>
+                        <td>{tagsDisplay}</td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* 分页 */}
+          {totalPages > 1 && (
+            <div className={cn("task-config-wizard").elem("pagination").toClassName()}>
+              <Button
+                onClick={() => onPageChange(currentPage - 1)}
+                disabled={currentPage === 1}
+                look="outlined"
+                size="small"
+              >
+                上一页
+              </Button>
+              <span style={{ margin: "0 16px" }}>
+                第 {currentPage} / {totalPages} 页
+              </span>
+              <Button
+                onClick={() => onPageChange(currentPage + 1)}
+                disabled={currentPage >= totalPages}
+                look="outlined"
+                size="small"
+              >
+                下一页
+              </Button>
+            </div>
+          )}
+
+          {/* 关注标签（可多选）- 与标注配置的标签一致 */}
+          {labels.length > 0 && (
+            <div className={cn("task-config-wizard").elem("expert-labels-section").toClassName()}>
+              <label className={cn("task-config-wizard").elem("expert-labels-title").toClassName()}>
+                关注标签（可多选）
+              </label>
+              <div className={cn("task-config-wizard").elem("expert-label-checkboxes").toClassName()}>
+                {labels.map((label) => (
+                  <label
+                    key={label.value}
+                    className={cn("task-config-wizard").elem("expert-label-option").toClassName()}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={(selectedTagValues || []).includes(label.value)}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          onTagValuesChange([...(selectedTagValues || []), label.value]);
+                        } else {
+                          onTagValuesChange((selectedTagValues || []).filter((t) => t !== label.value));
+                        }
+                      }}
+                    />
+                    {label.value}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          {labels.length === 0 && (
+            <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+              请先在「标注配置」中配置标签列表
+            </div>
+          )}
+        </div>
+
+        <div className={cn("task-config-wizard").elem("modal-footer").toClassName()}>
+          <Button onClick={onClose} look="outlined">
+            取消
+          </Button>
+          <Button onClick={onConfirm} disabled={selectedUserIds.length === 0}>
+            确定
+          </Button>
         </div>
       </div>
     </div>
@@ -3577,6 +4041,7 @@ const TemplateConfigModal = ({
             show={true}
             hasChanges={hasChanges}
             api={api}
+            hideDataSeriesButton={true}
           />
         </div>
 

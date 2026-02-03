@@ -302,18 +302,6 @@
     }
   }
 
-  // 关联分组标签
-  &__group-badge {
-    padding: 4px 8px;
-    border-radius: 4px;
-    font-size: 13px;
-    display: inline-block;
-    background: #e3f2fd !important; // 淡蓝底
-    color: #1976d2 !important; // 蓝色文字
-    text-align: center;
-    margin: 0 auto;
-  }
-
   // 状态单元格
   &__status-cell {
     display: flex;
@@ -393,16 +381,6 @@
     // 连接状态列表头
     [data-testid="data-table-header-connection_status"],
     [data-testid^="data-table-header-connection_status"] {
-      justify-content: center !important;
-
-      > div:first-child {
-        justify-content: center !important;
-      }
-    }
-
-    // 关联分组列表头
-    [data-testid="data-table-header-group"],
-    [data-testid^="data-table-header-group"] {
       justify-content: center !important;
 
       > div:first-child {

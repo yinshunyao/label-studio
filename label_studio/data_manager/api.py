@@ -337,6 +337,8 @@ class TaskListAPI(generics.ListCreateAPIView):
                     user_role = 'annotator'
                 elif 'quality' in role_name or '质检' in role_name:
                     user_role = 'quality_inspector'
+                elif 'expert' in role_name or '专家' in role_name:
+                    user_role = 'expert'
                 elif 'reviewer' in role_name or '审核' in role_name:
                     user_role = 'reviewer'
             else:
@@ -352,11 +354,11 @@ class TaskListAPI(generics.ListCreateAPIView):
         # 检查URL参数（包括quality_check）
         quality_check_mode = request.GET.get('quality_check') == '1' or request.GET.get('quality_check') == 'true'
         
-        # 如果是标注员、质检员、审核员，或者质检模式，自动包含annotations
-        # 这样可以支持显示标注框功能
+        # 如果是标注员、质检员、专家、审核员，或者质检模式，自动包含annotations
+        # 这样可以支持显示标注框功能（专家复用质检员界面进行质检）
         needs_annotations = (
             all_fields or
-            (user_role and user_role.lower() in ['annotator', 'an', 'quality_inspector', 'quality_checker', 'qc', 'reviewer']) or
+            (user_role and user_role.lower() in ['annotator', 'an', 'quality_inspector', 'quality_checker', 'qc', 'expert', 'reviewer']) or
             quality_check_mode
         )
 
@@ -370,7 +372,15 @@ class TaskListAPI(generics.ListCreateAPIView):
         }
 
     def get_task_queryset(self, request, prepare_params):
-        return Task.prepared.only_filtered(prepare_params=prepare_params)
+        queryset = Task.prepared.only_filtered(prepare_params=prepare_params)
+        # 专家进入数据管理时，仅展示其需要质检的标签对应的任务（按 label_bitmap 过滤）
+        from projects.tasks_center_api import get_user_role, get_expert_tag_bitmask
+        project = getattr(prepare_params, 'project', None)
+        if project and get_user_role(request.user) == 'expert':
+            bitmask = get_expert_tag_bitmask(project, request.user)
+            if bitmask is not None:
+                queryset = queryset.extra(where=['(label_bitmap & %s) != 0'], params=[bitmask])
+        return queryset
 
     @staticmethod
     def prefetch(queryset):
@@ -545,18 +555,52 @@ class ProjectStateAPI(APIView):
         self.check_object_permissions(request, project)
         data = ProjectSerializer(project).data
 
-        data.update(
-            {
-                'can_delete_tasks': True,
-                'can_manage_annotations': True,
-                'can_manage_tasks': True,
-                'source_syncing': False,
-                'target_syncing': False,
-                'task_count': project.tasks.count(),
-                'annotation_count': Annotation.objects.filter(project=project).count(),
-                'config_has_control_tags': len(project.get_parsed_config()) > 0,
-            }
-        )
+        extra = {
+            'can_delete_tasks': True,
+            'can_manage_annotations': True,
+            'can_manage_tasks': True,
+            'source_syncing': False,
+            'target_syncing': False,
+            'task_count': project.tasks.count(),
+            'annotation_count': Annotation.objects.filter(project=project).count(),
+            'config_has_control_tags': len(project.get_parsed_config()) > 0,
+        }
+        # 标注任务（有 task_number）：返回标注进度、质检进度、质量分数供数据管理页展示
+        total_tasks = getattr(project, 'task_number', None)
+        if total_tasks is not None and total_tasks > 0:
+            from tasks.choices import TaskStatusChoices
+            total_tasks = int(total_tasks)
+            annotated_count = Task.objects.filter(
+                project=project,
+                task_status__in=[
+                    TaskStatusChoices.QUALITY_CHECKING,
+                    TaskStatusChoices.RECHECK,
+                    TaskStatusChoices.REVIEWING,
+                    TaskStatusChoices.RECHECKING,
+                ],
+            ).count()
+            quality_checked_count = Task.objects.filter(project=project).exclude(quality_result=0).count()
+            first_pass_count = Task.objects.filter(
+                project=project,
+                quality_result__in=(8, 9),
+            ).count()
+            if quality_checked_count > 0:
+                quality_score = round(float(first_pass_count) / quality_checked_count * 100, 2)
+            else:
+                quality_score = None
+            config = project.task_config or project.task_config_draft or {}
+            min_quality_score = config.get('min_quality_score')
+            if min_quality_score is not None:
+                try:
+                    min_quality_score = int(min_quality_score)
+                except (TypeError, ValueError):
+                    min_quality_score = None
+            extra['total_tasks'] = total_tasks
+            extra['annotation_progress'] = annotated_count
+            extra['quality_progress'] = quality_checked_count
+            extra['quality_score'] = quality_score  # 未启动质检为 None
+            extra['min_quality_score'] = min_quality_score  # 最低质量分数，用于绿/红展示
+        data.update(extra)
         return Response(data)
 
 

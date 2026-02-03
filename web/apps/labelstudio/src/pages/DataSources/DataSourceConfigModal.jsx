@@ -1184,28 +1184,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             )}
           </div>
         </div>
-
-        <div className={rootClass.elem("step-section")}>
-          <Typography variant="h5" className={rootClass.elem("section-title")}>
-            4. 数据源分组
-          </Typography>
-
-          <div className={rootClass.elem("form-group")}>
-            <label className={rootClass.elem("form-label")}>请选择分组</label>
-            <div className={rootClass.elem("select-wrapper")}>
-              <Select
-                value={formData.group}
-                onChange={(value) => handleFieldChange("group", value)}
-                options={[
-                  { value: "bim", label: "BIM类数据集" },
-                  { value: "construction_safety", label: "施工安全类" },
-                  { value: "general", label: "通用类" },
-                ]}
-                placeholder="请选择数据源分组"
-              />
-            </div>
-          </div>
-        </div>
       </div>
     );
   };

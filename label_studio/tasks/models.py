@@ -205,6 +205,35 @@ class Task(TaskMixin, FsmHistoryStateModel):
         help_text='任务状态',
     )
 
+    # 质检结果：0 初始值 1 驳回 2 二次质检接受 3 二次修改接受 8 第一次修改接受 9 第一次通过
+    quality_result = models.SmallIntegerField(
+        _('quality result'),
+        default=0,
+        db_index=True,
+        help_text='质检结果：0 初始 1 驳回 2 二次质检接受 3 二次修改接受 8 第一次修改接受 9 第一次通过',
+    )
+    # 驳回结果：0 初始值 1 第一次驳回 2 第二次驳回 3 专家驳回（不可再更新）
+    reject_result = models.SmallIntegerField(
+        _('reject result'),
+        default=0,
+        db_index=True,
+        help_text='驳回结果：0 初始 1 第一次驳回 2 第二次驳回 3 专家驳回（不可再更新）',
+    )
+    # 按质检标签列表顺序的位图，每位表示该任务标注结果是否包含该标签
+    label_bitmap = models.IntegerField(
+        _('label bitmap'),
+        default=0,
+        db_index=True,
+        help_text='按质检标签列表顺序的位图，每位表示是否包含该标签',
+    )
+    # 专家质检结果：0 初始值 1 驳回 2 二次质检接受 3 二次修改接受 8 第一次修改接受 9 第一次通过
+    expert_result = models.SmallIntegerField(
+        _('expert result'),
+        default=0,
+        db_index=True,
+        help_text='专家质检结果：0 初始 1 驳回 2 二次质检接受 3 二次修改接受 8 第一次修改接受 9 第一次通过',
+    )
+
     objects = TaskManager()  # task manager by default
     prepared = PreparedTaskManager()  # task manager with filters, ordering, etc for data_manager app
 

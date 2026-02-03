@@ -3,23 +3,23 @@ const OBJECTS = {
     type: "Image",
     settings: {
       strokeWidth: {
-        title: "Width of region borders",
+        title: "区域边框宽度",
         type: Number,
         param: ($obj, value) => $obj.$controls.forEach(($control) => $control.setAttribute("strokeWidth", value)),
         value: ($obj) => $obj.$controls[0]?.getAttribute("strokeWidth") ?? 1,
       },
       zoom: {
-        title: "Allow image zoom (ctrl+wheel)",
+        title: "允许图片缩放（Ctrl+滚轮）",
         type: Boolean,
         param: "zoom",
       },
       zoomControl: {
-        title: "Show controls to zoom in and out",
+        title: "显示放大/缩小控件",
         type: Boolean,
         param: "zoomControl",
       },
       rotateControl: {
-        title: "Show controls to rotate image",
+        title: "显示图片旋转控件",
         type: Boolean,
         param: "rotateControl",
       },
@@ -29,7 +29,7 @@ const OBJECTS = {
     type: "Text",
     settings: {
       granularity: {
-        title: "Select text by words",
+        title: "按词选择文本",
         type: Boolean,
         param: ($obj, value) =>
           value ? $obj.setAttribute("granularity", "word") : $obj.removeAttribute("granularity"),
@@ -68,8 +68,13 @@ const Labels = {
   type: "Labels",
   settings: {
     placeLabelsLeft: {
-      title: "Display labels:",
-      type: ["bottom", "left", "right", "top"],
+      title: "显示标签：",
+      type: [
+        { value: "bottom", label: "底部" },
+        { value: "left", label: "左侧" },
+        { value: "right", label: "右侧" },
+        { value: "top", label: "顶部" },
+      ],
       control: true,
       when: ($tag) => $tag.$object.tagName !== "Video",
       param: ($control, value) => {
@@ -114,7 +119,7 @@ const Labels = {
       },
     },
     filter: {
-      title: "Add filter for long list of labels",
+      title: "为长标签列表添加筛选",
       type: Boolean,
       control: true,
       param: ($obj, value) => {

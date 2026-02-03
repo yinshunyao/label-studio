@@ -9,9 +9,8 @@ interface ThemeToggleProps {
   className?: string;
 }
 
-const THEME_OPTIONS = ["Auto", "Light", "Dark"];
-const THEME_LABELS = {
-  Auto: "自动",
+const THEME_OPTIONS = ["Light", "Dark"];
+const THEME_LABELS: Record<string, string> = {
   Light: "浅色",
   Dark: "深色",
 };
@@ -19,21 +18,13 @@ const PREFERRED_COLOR_SCHEME_KEY = "preferred-color-scheme";
 
 export const getCurrentTheme = () => {
   const themeSelection = window.localStorage.getItem(PREFERRED_COLOR_SCHEME_KEY) ?? THEME_OPTIONS[0];
-  return themeSelection === THEME_OPTIONS[0]
-    ? window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "Dark"
-      : "Light"
-    : themeSelection;
+  return THEME_OPTIONS.includes(themeSelection) ? themeSelection : THEME_OPTIONS[0];
 };
 export const themeAtom = atom<string>(getCurrentTheme());
 export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className }) => {
-  const presetTheme = window.localStorage.getItem(PREFERRED_COLOR_SCHEME_KEY) ?? THEME_OPTIONS[1];
-  const [theme, setTheme] = useState(presetTheme);
-  const systemMode = useMemo(
-    () => (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "Dark" : "Light"),
-    [],
-  );
-  const [appliedTheme, setAppliedTheme] = useState(presetTheme === "Auto" ? systemMode : presetTheme);
+  const presetTheme = window.localStorage.getItem(PREFERRED_COLOR_SCHEME_KEY) ?? THEME_OPTIONS[0];
+  const [theme, setTheme] = useState(THEME_OPTIONS.includes(presetTheme) ? presetTheme : THEME_OPTIONS[0]);
+  const [appliedTheme, setAppliedTheme] = useState(theme);
   const setThemeAtom = useSetAtom(themeAtom);
 
   useEffect(() => {
@@ -42,19 +33,17 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className }) => {
   }, [appliedTheme]);
 
   const themeChanged = useCallback(() => {
-    const length = THEME_OPTIONS.length;
-    const index = (THEME_OPTIONS.indexOf(theme) + 1) % length;
+    const index = (THEME_OPTIONS.indexOf(theme) + 1) % THEME_OPTIONS.length;
     const nextTheme = THEME_OPTIONS[index];
 
     window.localStorage.setItem(PREFERRED_COLOR_SCHEME_KEY, nextTheme);
     setTheme(nextTheme);
-    const newTheme = nextTheme === "Auto" ? systemMode : nextTheme;
-    setAppliedTheme(newTheme);
-    setThemeAtom(newTheme);
-  }, [theme]);
+    setAppliedTheme(nextTheme);
+    setThemeAtom(nextTheme);
+  }, [theme, setThemeAtom]);
 
   const themeLabel = useMemo(
-    () => THEME_LABELS[THEME_OPTIONS.find((option) => option.toLowerCase() === theme.toLowerCase())] || theme,
+    () => THEME_LABELS[theme] ?? theme,
     [theme],
   );
 

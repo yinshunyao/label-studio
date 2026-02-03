@@ -775,6 +775,22 @@ class ProjectTaskListAPI(GetParentObjectMixin, generics.ListCreateAPIView, gener
         return instance
 
 
+# 模板分组英文到中文的汉化映射（用于 /api/templates 接口返回）
+GROUP_LABELS_ZH = {
+    'Computer Vision': '计算机视觉',
+    'Natural Language Processing': '自然语言处理',
+    'Audio/Speech Processing': '音频/语音处理',
+    'Conversational AI': '对话式人工智能',
+    'Chat': '对话/聊天',
+    'Ranking & Scoring': '排名与评分',
+    'Structured Data Parsing': '结构化数据解析',
+    'Time Series Analysis': '时间序列分析',
+    'Videos': '视频',
+    'Generative AI': '生成式人工智能',
+    'Community Contributions': '社区贡献',
+}
+
+
 def read_templates_and_groups():
     annotation_templates_dir = find_dir('annotation_templates')
     configs = []
@@ -788,6 +804,9 @@ def read_templates_and_groups():
         if config.get('image', '').startswith('/static') and settings.HOSTNAME:
             # if hostname set manually, create full image urls
             config['image'] = settings.HOSTNAME + config['image']
+        # 为每个模板添加汉化后的分组显示名（保留 group 英文键供前端筛选使用）
+        group_key = config.get('group', '')
+        config['group_label'] = GROUP_LABELS_ZH.get(group_key, group_key)
         configs.append(config)
     template_groups_file = find_file(os.path.join('annotation_templates', 'groups.txt'))
     with open(template_groups_file, encoding='utf-8') as f:
@@ -796,8 +815,11 @@ def read_templates_and_groups():
     if settings.VERSION_EDITION != 'Community':
         groups = [group for group in groups if group.lower() != 'community contributions']
 
+    # 汉化后的分组列表（与 groups 顺序一致，供展示使用）
+    groups_labels = [GROUP_LABELS_ZH.get(g, g) for g in groups]
+
     logger.debug(f'{len(configs)} templates found.')
-    return {'templates': configs, 'groups': groups}
+    return {'templates': configs, 'groups': groups, 'groups_labels': groups_labels}
 
 
 @extend_schema(exclude=True)
@@ -965,23 +987,100 @@ class ProjectQualityReportAPI(generics.RetrieveAPIView):
         ).count()
         total_samples = accepted_count + rejected_count
 
-        # 从task_config中获取质检报告数据
+        # 从task_config中获取质检报告数据（非草稿用 task_config，否则合并 task_config_draft 以读取抽样检查比例）
         task_config = project.task_config or {}
+        task_config_draft = getattr(project, 'task_config_draft', None) or {}
         quality_report = task_config.get('quality_report', {})
 
-        # 合规性检查结果
-        compliance = quality_report.get('compliance', {
-            'sampling_rate': {'checked': False, 'actual': None, 'requirement': '≥10%'},
+        # 子任务总数（用于抽检比例计算）
+        total_tasks = getattr(project, 'task_number', None)
+        if total_tasks is None:
+            total_tasks = Task.objects.filter(project=project).count()
+        total_tasks = total_tasks or 0
+        # 已经质检的子任务数：quality_result 非 0 的子任务数
+        quality_checked_count = Task.objects.filter(
+            project=project
+        ).exclude(quality_result=0).count()
+        # 抽检比例实际值 = 已经质检的子任务数 / 子任务总数 * 100；要求仅依据任务配置「抽样检查比例」（存于 manual_check_percentage）
+        # manual_check_percentage 不可为 null，默认 25 表示 25%；0 为有效值（不用 or 判断）
+        _raw_pct = task_config.get('manual_check_percentage')
+        if _raw_pct is None:
+            _raw_pct = task_config_draft.get('manual_check_percentage')
+        if _raw_pct is None:
+            _raw_pct = 25
+        if _raw_pct is not None and isinstance(_raw_pct, (int, float)) and 0 < _raw_pct <= 1:
+            sampling_requirement_pct = int(round(_raw_pct * 100))
+        elif _raw_pct is not None:
+            try:
+                sampling_requirement_pct = int(float(_raw_pct))
+            except (TypeError, ValueError):
+                sampling_requirement_pct = None
+        else:
+            sampling_requirement_pct = None  # 未配置，不随意展示
+        sampling_actual_pct = round(quality_checked_count / total_tasks * 100, 2) if total_tasks else 0
+        sampling_checked = (
+            sampling_actual_pct >= sampling_requirement_pct
+            if sampling_requirement_pct is not None
+            else False
+        )
+        sampling_requirement_text = f'≥{sampling_requirement_pct}%' if sampling_requirement_pct is not None else '未配置'
+        sampling_rate_computed = {
+            'actual': f'{sampling_actual_pct}%',
+            'requirement': sampling_requirement_text,
+            'checked': sampling_checked,
+        }
+
+        # 是否配置专家质检（用于合规性第4项与规范性权重）
+        expert_quality_config = task_config.get('expert_quality_config') or task_config_draft.get('expert_quality_config') or []
+        has_expert_quality = bool(expert_quality_config and isinstance(expert_quality_config, list) and len(expert_quality_config) > 0)
+
+        # 合规性检查结果：抽检比例由后端计算且不可编辑；其余从 quality_report 读取；专家质检结果按是否配置
+        compliance_stored = quality_report.get('compliance', {
             'scoring_basis': {'checked': False, 'actual': '符合', 'requirement': '符合GB/T 42755-2023'},
             'participant_role': {'checked': False, 'actual': '符合', 'requirement': '普通质检员'},
+            'expert_result': {'checked': False, 'actual': '符合', 'requirement': '专家质检通过率 ≥ 95%'},
         })
+        expert_result_stored = compliance_stored.get('expert_result', {'checked': False, 'actual': '符合', 'requirement': '专家质检通过率 ≥ 95%'})
+        if has_expert_quality:
+            expert_result_computed = {
+                'requirement': '专家质检通过率 ≥ 95%',
+                'actual': expert_result_stored.get('actual', '符合'),
+                'checked': expert_result_stored.get('checked', False),
+            }
+        else:
+            expert_result_computed = {
+                'requirement': '专家质检通过率 ≥ 95%',
+                'actual': '不涉及',
+                'checked': True,  # 不涉及时结论视为通过，不拉低合规性结论
+            }
+        compliance = {
+            'sampling_rate': sampling_rate_computed,
+            'scoring_basis': compliance_stored.get('scoring_basis', {'checked': False, 'actual': '符合', 'requirement': '符合GB/T 42755-2023'}),
+            'participant_role': compliance_stored.get('participant_role', {'checked': False, 'actual': '符合', 'requirement': '普通质检员'}),
+            'expert_result': expert_result_computed,
+        }
 
-        # 质检报告详情
-        report_details = quality_report.get('report_details', {
+        # 规范性分数：由合规性核查结果计算。需求变更：专家质检暂时隐藏，规范评分固定为 抽检40+评分依据40+参与角色20
+        normative_score = (
+            (40 if sampling_rate_computed['checked'] else 0)
+            + (40 if compliance_stored.get('scoring_basis', {}).get('checked') else 0)
+            + (20 if compliance_stored.get('participant_role', {}).get('checked') else 0)
+        )
+
+        # 质检报告详情（规范性由合规性计算；准确性由最终通过/抽检样本数计算）
+        report_details_stored = quality_report.get('report_details', {
             'normative_score': None,
             'accuracy_score': None,
             'conclusion': '',
         })
+        # 准确性 = 最终通过个数 / 抽检样本数 * 100，保留2位四舍五入，不支持填写、直接展示
+        total_samples_for_report = accepted_count + rejected_count
+        accuracy_score = round(accepted_count / total_samples_for_report * 100, 2) if total_samples_for_report else None
+        report_details = {
+            'normative_score': normative_score,
+            'accuracy_score': accuracy_score,
+            'conclusion': report_details_stored.get('conclusion', ''),
+        }
 
         # 项目基本信息
         project_data = {
@@ -1006,6 +1105,7 @@ class ProjectQualityReportAPI(generics.RetrieveAPIView):
 
         data = {
             'project': project_data,
+            'has_expert_quality': has_expert_quality,
             'compliance': compliance,
             'report_details': report_details,
             'task_statistics': {
@@ -1049,7 +1149,13 @@ class ProjectQualityReportComplianceAPI(generics.UpdateAPIView):
             task_config['quality_report'] = {}
 
         compliance = task_config['quality_report'].get('compliance', {})
-        compliance.update(request.data)
+        # 抽检比例合规性由后端计算，不允许前端修改；仅更新 scoring_basis、participant_role、expert_result（仅当配置了专家质检时）
+        data = {k: v for k, v in (request.data or {}).items() if k != 'sampling_rate'}
+        expert_config = task_config.get('expert_quality_config') or []
+        has_expert_quality = bool(expert_config and isinstance(expert_config, list) and len(expert_config) > 0)
+        if not has_expert_quality and 'expert_result' in data:
+            data.pop('expert_result', None)
+        compliance.update(data)
         task_config['quality_report']['compliance'] = compliance
 
         project.task_config = task_config
@@ -1061,20 +1167,18 @@ class ProjectQualityReportComplianceAPI(generics.UpdateAPIView):
 @extend_schema(
     tags=['Projects'],
     summary='更新质检报告详情',
-    description='质检员更新质检报告详情（规范性和准确性评分、质检结论）',
+    description='质检员更新质检报告详情（规范性、准确性由合规性计算不可编辑，仅可更新质检结论）',
     request={
         'application/json': {
             'type': 'object',
             'properties': {
-                'normative_score': {'type': 'number'},
-                'accuracy_score': {'type': 'number'},
                 'conclusion': {'type': 'string'},
             },
         },
     },
 )
 class ProjectQualityReportDetailsAPI(generics.UpdateAPIView):
-    """更新质检报告详情API"""
+    """更新质检报告详情API（仅可更新质检结论）"""
     permission_required = all_permissions.projects_change
     queryset = Project.objects.all()
     http_method_names = ['patch']
@@ -1087,7 +1191,9 @@ class ProjectQualityReportDetailsAPI(generics.UpdateAPIView):
             task_config['quality_report'] = {}
 
         report_details = task_config['quality_report'].get('report_details', {})
-        report_details.update(request.data)
+        # 规范性、准确性由合规性计算，不支持填写；仅更新质检结论
+        if 'conclusion' in (request.data or {}):
+            report_details['conclusion'] = request.data.get('conclusion', '')
         task_config['quality_report']['report_details'] = report_details
 
         project.task_config = task_config

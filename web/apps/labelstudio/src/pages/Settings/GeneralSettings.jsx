@@ -1,4 +1,4 @@
-import { EnterpriseBadge, Select, Typography } from "@humansignal/ui";
+import { Select, Typography } from "@humansignal/ui";
 import { useCallback, useContext } from "react";
 import { Button } from "@humansignal/ui";
 import { Form, Input, TextArea } from "../../components/Form";
@@ -35,7 +35,6 @@ export const GeneralSettings = () => {
                 <div className={cn("workspace-placeholder").toClassName()}>
                   <div className={cn("workspace-placeholder").elem("badge-wrapper").toClassName()}>
                     <div className={cn("workspace-placeholder").elem("title").toClassName()}>工作区</div>
-                    <EnterpriseBadge className="ml-2" />
                   </div>
                   <Select placeholder="选择一个选项" disabled options={[]} />
                   <Typography size="small" className="my-tight">
@@ -64,11 +63,7 @@ export const GeneralSettings = () => {
                   <RadioGroup.Button
                     key="uncertainty-sampling"
                     value=""
-                    label={
-                      <>
-                        不确定性采样 <EnterpriseBadge className="ml-2" />
-                      </>
-                    }
+                    label="不确定性采样"
                     disabled
                     description="根据模型不确定性分数选择任务（主动学习模式）。"
                   />

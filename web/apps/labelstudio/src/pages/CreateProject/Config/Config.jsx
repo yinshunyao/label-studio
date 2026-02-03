@@ -236,7 +236,7 @@ const Label = ({ label, template, color, onLabelsUpdate }) => {
         size="smaller"
         variant="negative"
         onClick={handleRemove}
-        aria-label="delete label"
+        aria-label="删除标签"
         className="hidden !p-0 z-10 absolute right-0 [&_span]:!p-0 group-hover:inline-flex"
         leading={<IconTrash className="w-4 h-4 fill-[currentColor]" />}
       />
@@ -244,7 +244,7 @@ const Label = ({ label, template, color, onLabelsUpdate }) => {
   );
 };
 
-const ConfigureControl = ({ control, template, api, onLabelsUpdate }) => {
+const ConfigureControl = ({ control, template, api, onLabelsUpdate, hideDataSeriesButton = false }) => {
   const refLabels = React.useRef();
   const tagname = control.tagName;
   const [dataSeriesModalOpen, setDataSeriesModalOpen] = React.useState(false);
@@ -325,7 +325,11 @@ const ConfigureControl = ({ control, template, api, onLabelsUpdate }) => {
     <div className={configClass.elem("labels")}>
       <form className={configClass.elem("add-labels")} action="">
         <h4>{tagname === "Choices" ? "添加选项" : "添加标签名称"}</h4>
-        <span>使用新行作为分隔符添加多个标签，或选择数据系列自动添加</span>
+        <span>
+          {hideDataSeriesButton
+            ? "使用新行作为分隔符添加多个标签"
+            : "使用新行作为分隔符添加多个标签，或选择数据系列自动添加"}
+        </span>
         <textarea
           name="labels"
           id=""
@@ -336,16 +340,16 @@ const ConfigureControl = ({ control, template, api, onLabelsUpdate }) => {
           className="lsf-textarea-ls p-2 px-3"
         />
         <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
-          <Button type="button" size="small" look="outlined" onClick={onAddLabels} aria-label="Add labels">
+          <Button type="button" size="small" look="outlined" onClick={onAddLabels} aria-label="添加标签">
             添加
           </Button>
-          {api && (
+          {api && !hideDataSeriesButton && (
             <Button
               type="button"
               size="small"
               look="outlined"
               onClick={() => setDataSeriesModalOpen(true)}
-              aria-label="Select data series"
+              aria-label="选择数据系列"
             >
               选择数据系列
             </Button>
@@ -368,7 +372,7 @@ const ConfigureControl = ({ control, template, api, onLabelsUpdate }) => {
           ))}
         </ul>
       </div>
-      {dataSeriesModalOpen && api && (
+      {dataSeriesModalOpen && api && !hideDataSeriesButton && (
         <DataSeriesSelectModal
           open={dataSeriesModalOpen}
           onClose={() => setDataSeriesModalOpen(false)}
@@ -548,10 +552,10 @@ const ConfigureColumn = ({ template, obj, columns }) => {
         isInline={true}
         label={
           <>
-            Use {obj.tagName.toLowerCase()}
-            {template.objects > 1 && ` for ${obj.getAttribute("name")}`}
-            {" from "}
-            {columns?.length > 0 && columns[0] !== DEFAULT_COLUMN && "field "}
+            使用 {obj.tagName.toLowerCase()}
+            {template.objects > 1 && ` 用于 ${obj.getAttribute("name")}`}
+            {" 从 "}
+            {columns?.length > 0 && columns[0] !== DEFAULT_COLUMN && "字段 "}
           </>
         }
         labelProps={{ className: "inline-flex" }}
@@ -597,6 +601,7 @@ const Configurator = ({
   hasChanges,
   api: externalApi,
   onLabelsUpdate,
+  hideDataSeriesButton = false,
 }) => {
   const [configure, setConfigure] = React.useState(isEmptyConfig(config) ? "code" : "visual");
   const [visualLoaded, loadVisual] = React.useState(configure === "visual");
@@ -716,7 +721,7 @@ const Configurator = ({
         setTemplate(config);
       } catch (e) {
         setParserError({
-          detail: "Parser error",
+          detail: "解析错误",
           validation_errors: [e.message],
         });
       }
@@ -783,7 +788,7 @@ const Configurator = ({
             onClick={onBrowse}
             size="small"
             look="outlined"
-            aria-label="Browse templates"
+            aria-label="浏览模板"
           >
             浏览模板
           </Button>
@@ -829,7 +834,6 @@ const Configurator = ({
               style={{ display: configure === "visual" ? undefined : "none" }}
             >
               {isEmptyConfig(config) && <EmptyConfigPlaceholder />}
-              <ConfigureColumns columns={columns} project={project} template={template} />
               {template.controls.map((control) => (
                 <ConfigureControl
                   control={control}
@@ -837,6 +841,7 @@ const Configurator = ({
                   key={control.getAttribute("name")}
                   api={api}
                   onLabelsUpdate={onLabelsUpdate}
+                  hideDataSeriesButton={hideDataSeriesButton}
                 />
               ))}
               <ConfigureSettings template={template} />
@@ -857,7 +862,7 @@ const Configurator = ({
               className="w-[120px]"
               onClick={onSave}
               waiting={waiting}
-              aria-label="Save configuration"
+              aria-label="保存配置"
             >
               {waiting ? "保存中..." : "保存"}
             </Button>
@@ -887,6 +892,7 @@ export const ConfigPage = ({
   show = true,
   hasChanges,
   api,
+  hideDataSeriesButton = false,
 }) => {
   const [config, _setConfig] = React.useState("");
   const [mode, setMode] = React.useState("list"); // view | list
@@ -1018,6 +1024,7 @@ export const ConfigPage = ({
           hasChanges={hasChanges}
           api={finalApi}
           onLabelsUpdate={setConfig}
+          hideDataSeriesButton={hideDataSeriesButton}
         />
       )}
     </div>

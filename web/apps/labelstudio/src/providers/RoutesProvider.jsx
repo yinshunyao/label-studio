@@ -6,7 +6,7 @@ import { pageSetToRoutes } from "../utils/routeHelpers";
 import { useAppStore } from "./AppStoreProvider";
 import { useConfig } from "./ConfigProvider";
 
-// 菜单配置 - 与 Menubar 和 Titlebar 保持一致的两级菜单结构
+// 菜单配置 - 与 Menubar 和 Titlebar 保持一致；高质量数据集暂时隐藏
 const getMenuConfig = () => [
   {
     title: "任务管理",
@@ -16,17 +16,17 @@ const getMenuConfig = () => [
     title: "数据资产",
     children: [
       { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage" },
-      // { title: "数据标准管理", path: "/data-standards", page: "DataStandardsPage" }, // 暂时隐藏，功能未启用
       { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },
     ],
   },
-  {
-    title: "高质量数据集",
-    children: [
-      { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
-      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
-    ],
-  },
+  // 高质量数据集暂时隐藏
+  // {
+  //   title: "高质量数据集",
+  //   children: [
+  //     { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
+  //     { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
+  //   ],
+  // },
   {
     title: "系统设置",
     children: [

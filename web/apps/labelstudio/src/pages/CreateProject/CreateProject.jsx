@@ -1,4 +1,4 @@
-import { EnterpriseBadge, Select, Typography } from "@humansignal/ui";
+import { Select, Typography } from "@humansignal/ui";
 import React from "react";
 import { useHistory } from "react-router";
 import { ToggleItems } from "../../components";
@@ -56,10 +56,7 @@ const ProjectName = ({ name, setName, onSaveName, onSubmit, error, description, 
       </div>
       {isFF(FF_LSDV_E_297) && (
         <div className="w-full flex flex-col gap-2">
-          <label>
-            工作空间
-            <EnterpriseBadge className="ml-2" />
-          </label>
+          <label>工作空间</label>
           <Select placeholder="选择一个选项" disabled options={[]} triggerClassName="!flex-1" />
           <Typography size="small" className="mt-tight mb-wider">
             通过将项目组织到工作空间中来简化项目管理。

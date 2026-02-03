@@ -212,15 +212,15 @@ class UserAPI(viewsets.ModelViewSet):
         
         # 获取查询参数
         search = request.query_params.get('search', '')
-        role_code = request.query_params.get('role_code', '')
+        role_code = request.query_params.get('role_code', '').strip()
         organization_id = request.query_params.get('organization_id', None)
         
         # 获取基础查询集
         if is_for_task_members:
-            # 任务中心场景：使用当前用户的组织
+            # 任务中心场景：与 get_queryset() 一致，按组织成员（organizations）过滤，确保与用户管理列表范围一致
             organization = request.user.active_organization
             if organization:
-                queryset = User.objects.filter(active_organization=organization).select_related('role')
+                queryset = User.objects.filter(organizations=organization).select_related('role')
             else:
                 queryset = User.objects.none()
         else:
@@ -252,7 +252,14 @@ class UserAPI(viewsets.ModelViewSet):
         # 如果是任务中心场景，不进行分页，返回所有用户
         if is_for_task_members:
             serializer = self.get_serializer(queryset, many=True)
-            return Response(serializer.data)
+            data = serializer.data
+            if role_code and len(data) == 0:
+                logger.debug(
+                    'users list for_task_members with role_code=%r returned 0 results. '
+                    'Ensure migration 0018_add_expert_role is applied and at least one org user has that role.',
+                    role_code,
+                )
+            return Response(data)
         else:
             # 管理员场景：使用分页
             page = self.paginate_queryset(queryset)
@@ -364,15 +371,6 @@ class UserAPI(viewsets.ModelViewSet):
         context = super(UserAPI, self).get_serializer_context()
         context['user'] = self.request.user
         return context
-
-    def update(self, request, *args, **kwargs):
-        return super(UserAPI, self).update(request, *args, **kwargs)
-
-    def list(self, request, *args, **kwargs):
-        return super(UserAPI, self).list(request, *args, **kwargs)
-
-    def create(self, request, *args, **kwargs):
-        return super(UserAPI, self).create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         # 获取验证后的数据
