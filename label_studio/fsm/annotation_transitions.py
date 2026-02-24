@@ -64,24 +64,68 @@ class AnnotationSubmittedTransition(ModelChangeTransition):
         project = annotation.project
 
         # Update task_status based on current status
-        # "标注中" 状态的任务可以 "提交"标注结果，任务状态变更为 "质检中"
         current_task_status = str(task.task_status).strip()
-        # Django TextChoices store values as strings in the database
         annotating_status_value = '标注中'
         quality_checking_status_value = '质检中'
+        consistency_calculating_status_value = '一致性计算'
         logger.info(
             f"AnnotationSubmittedTransition: Checking task_status update for task {task.id}, "
             f"current_status='{current_task_status}'"
         )
         
         if current_task_status == annotating_status_value or current_task_status == '标注中':
-            logger.info(
-                f"AnnotationSubmittedTransition: Updating task {task.id} status from '{current_task_status}' "
-                f"to '{quality_checking_status_value}'"
-            )
-            task.task_status = quality_checking_status_value
-            task.save(update_fields=['task_status'], skip_fsm=True)
-            logger.info(f"AnnotationSubmittedTransition: Task {task.id} status successfully updated to '{task.task_status}'")
+            # 检查是否多人标注（overlap > 1）
+            overlap = task.overlap or 1
+            if overlap > 1:
+                # 多人标注：更新 annotation_status，检查是否所有标注员都已完成
+                annotation_status = task.annotation_status or {}
+                user_id = str(annotation.completed_by_id)
+                annotation_status[user_id] = {
+                    'status': 'completed',
+                    'annotation_id': annotation.id,
+                    'submitted_at': annotation.created_at.isoformat() if annotation.created_at else None,
+                }
+                task.annotation_status = annotation_status
+                
+                completed_count = sum(
+                    1 for v in annotation_status.values()
+                    if isinstance(v, dict) and v.get('status') == 'completed'
+                )
+                
+                if completed_count >= overlap:
+                    # 所有标注员完成：检查是否启用一致性计算
+                    task_config = project.task_config or {}
+                    calculate_consistency = task_config.get('calculate_consistency', False)
+                    
+                    if calculate_consistency:
+                        task.task_status = consistency_calculating_status_value
+                        logger.info(
+                            f"AnnotationSubmittedTransition: Task {task.id} all {completed_count}/{overlap} "
+                            f"annotators completed, consistency enabled -> '{consistency_calculating_status_value}'"
+                        )
+                    else:
+                        task.task_status = quality_checking_status_value
+                        logger.info(
+                            f"AnnotationSubmittedTransition: Task {task.id} all {completed_count}/{overlap} "
+                            f"annotators completed -> '{quality_checking_status_value}'"
+                        )
+                    task.save(update_fields=['task_status', 'annotation_status'], skip_fsm=True)
+                else:
+                    # 未全部完成，保持标注中
+                    task.save(update_fields=['annotation_status'], skip_fsm=True)
+                    logger.info(
+                        f"AnnotationSubmittedTransition: Task {task.id} {completed_count}/{overlap} "
+                        f"annotators completed, staying in '{annotating_status_value}'"
+                    )
+            else:
+                # 单人标注：直接切换到质检中
+                logger.info(
+                    f"AnnotationSubmittedTransition: Updating task {task.id} status from '{current_task_status}' "
+                    f"to '{quality_checking_status_value}'"
+                )
+                task.task_status = quality_checking_status_value
+                task.save(update_fields=['task_status'], skip_fsm=True)
+                logger.info(f"AnnotationSubmittedTransition: Task {task.id} status successfully updated to '{task.task_status}'")
         else:
             logger.info(
                 f"AnnotationSubmittedTransition: Task {task.id} status is '{current_task_status}', "

@@ -3,6 +3,7 @@ import { AnnotationPreview } from "../Common/AnnotationPreview/AnnotationPreview
 import { AnnotationOverlay } from "./AnnotationOverlay";
 import { cn } from "../../utils/bem";
 import { useState, useEffect } from "react";
+import { resolveImagePreviewURL } from "../../utils/helpers";
 
 export const IMAGE_SIZE_COEFFICIENT = 8;
 
@@ -73,7 +74,13 @@ export const ImageDataGroup = (column) => {
     columnCount,
   } = column;
 
-  return <ImageDataGroupComponent value={value} original={original} alias={alias} columnCount={columnCount} />;
+  let imgSrc = value;
+  if (!imgSrc && original?.data) {
+    imgSrc = original.data.data_file || null;
+  }
+  imgSrc = resolveImagePreviewURL(imgSrc) ?? imgSrc;
+
+  return <ImageDataGroupComponent value={imgSrc} original={original} alias={alias} columnCount={columnCount} />;
 };
 
 ImageDataGroup.height = 150;

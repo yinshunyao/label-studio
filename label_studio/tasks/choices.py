@@ -15,10 +15,22 @@ class ActionType(models.TextChoices):
     DELETED_REVIEW = 'deleted_review', _('Deleted review')
 
 
+class PreAnnotateStatusChoices(models.TextChoices):
+    """
+    子任务预标注状态选择
+    用于记录每个子任务的预标注处理状态
+    """
+    PENDING = 'pending', _('待处理')
+    PROCESSING = 'processing', _('处理中')
+    SUCCESS = 'success', _('成功')
+    FAILED = 'failed', _('失败')
+    SKIPPED = 'skipped', _('跳过')
+
+
 class TaskStatusChoices(models.TextChoices):
     """
     子任务状态选择
-    子任务状态包括：标注中、整改中、质检中、复检中、审核中、复核中、已完成
+    子任务状态包括：标注中、一致性计算、整改中、质检中、复检中、审核中、复核中、已完成
     注意：子任务没有"草稿"状态，因为子任务是在标注任务启动时创建的
     状态值直接使用中文，避免中英文转换映射的问题
     
@@ -27,6 +39,9 @@ class TaskStatusChoices(models.TextChoices):
     """
     # 初始状态：标注中（子任务创建时的默认状态）
     ANNOTATING = '标注中', _('标注中')
+    
+    # 一致性计算状态：多人标注且启用一致性计算时，所有标注员完成后进入此状态
+    CONSISTENCY_CALCULATING = '一致性计算', _('一致性计算')
     
     # 工作状态
     CORRECTION = '整改中', _('整改中')

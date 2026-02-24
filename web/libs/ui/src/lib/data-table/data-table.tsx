@@ -75,6 +75,8 @@ export type DataTableProps<T extends DataShape> = {
   loadingRows?: number;
   /** Optional className to apply to the table container */
   className?: string;
+  /** When true, row height adapts to content (e.g. multi-line cells) instead of fixed height */
+  variableRowHeight?: boolean;
   /** Test ID for the table container */
   dataTestId?: string;
   /** Controlled active row ID - when provided, controls which row is active */
@@ -104,6 +106,7 @@ export const DataTable = <T extends DataShape>(props: DataTableProps<T>) => {
     invertedSelectionEnabled,
     loadingRows = 5,
     className,
+    variableRowHeight = false,
     dataTestId,
     activeRowId: controlledActiveRowId,
   } = props;
@@ -341,7 +344,10 @@ export const DataTable = <T extends DataShape>(props: DataTableProps<T>) => {
   const showEmptyState = rows.length === 0 && !props.isLoading && props.emptyState;
 
   return (
-    <div className={cn(styles.container, className)} data-testid={dataTestId}>
+    <div
+      className={cn(styles.container, variableRowHeight && styles.containerVariableRowHeight, className)}
+      data-testid={dataTestId}
+    >
       <DataTableHead table={table} />
       {props.isLoading ? (
         <DataTableSkeletonBody

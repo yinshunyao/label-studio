@@ -47,6 +47,7 @@ export const createApp = async (rootNode, datamanager) => {
   }
 
   const columns = response.columns ?? (Array.isArray(response) ? response : []);
+  const dataSourceCategory = response.data_source_category ?? null;
 
   createDynamicModels(columns);
 
@@ -61,6 +62,7 @@ export const createApp = async (rootNode, datamanager) => {
     interfaces: Object.fromEntries(datamanager.interfaces),
     toolbar: datamanager.toolbar,
     availableActions: Array.from(datamanager.actions.values()).map(({ action }) => action),
+    dataSourceCategory,
   });
 
   appStore._sdk = datamanager;

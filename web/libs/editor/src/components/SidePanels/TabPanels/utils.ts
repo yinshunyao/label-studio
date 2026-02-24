@@ -8,7 +8,7 @@ import {
   DEFAULT_PANEL_WIDTH,
   PANEL_HEADER_HEIGHT,
 } from "../constants";
-import { Comments, History, Info, Relations } from "../DetailsPanel/DetailsPanel";
+import { Comments, Info, OperationLog, Relations } from "../DetailsPanel/DetailsPanel";
 import { OutlinerComponent } from "../OutlinerPanel/OutlinerPanel";
 import type { PanelProps } from "../PanelBase";
 import {
@@ -97,6 +97,8 @@ export const stateAddedTab = (
   const newState = { ...state };
   const panel = newState[receivingPanel];
 
+  if (!panel || !panel.panelViews) return newState;
+
   panel.panelViews = newState[receivingPanel].panelViews.map((view) => {
     view.active = false;
     return view;
@@ -120,10 +122,10 @@ export const stateRemovePanelEmptyViews = (state: Record<string, PanelBBox> | nu
 
 export const panelComponents: { [key: string]: FC<PanelProps> } = {
   regions: OutlinerComponent as FC<PanelProps>,
-  history: History as FC<PanelProps>,
   relations: Relations as FC<PanelProps>,
   comments: Comments as FC<PanelProps>,
   info: Info as FC<PanelProps>,
+  operation_logs: OperationLog as FC<PanelProps>,
 };
 
 const panelViews = [
@@ -133,13 +135,6 @@ const panelViews = [
     component: panelComponents.regions as FC<PanelProps>,
     active: true,
   },
-  {
-    name: "history",
-    title: "历史记录",
-    component: panelComponents.history as FC<PanelProps>,
-    active: false,
-  },
-
   {
     name: "relations",
     title: "关联",
@@ -158,10 +153,16 @@ const panelViews = [
     component: panelComponents.comments as FC<PanelProps>,
     active: false,
   },
+  {
+    name: "operation_logs",
+    title: "操作记录",
+    component: panelComponents.operation_logs as FC<PanelProps>,
+    active: false,
+  },
 ];
 
 export const enterprisePanelDefault: Record<string, PanelBBox> = {
-  "info-comments-history": {
+  "info-comments-operation_logs": {
     order: 1,
     top: 0,
     left: 0,
@@ -174,7 +175,7 @@ export const enterprisePanelDefault: Record<string, PanelBBox> = {
     detached: false,
     alignment: Side.right,
     maxHeight: DEFAULT_PANEL_MAX_HEIGHT,
-    panelViews: [panelViews[3], panelViews[4], panelViews[1]],
+    panelViews: [panelViews[2], panelViews[3], panelViews[4]],
   },
   "regions-relations": {
     order: 2,
@@ -194,7 +195,7 @@ export const enterprisePanelDefault: Record<string, PanelBBox> = {
 };
 
 export const openSourcePanelDefault: Record<string, PanelBBox> = {
-  "info-history": {
+  "info-operation_logs": {
     order: 1,
     top: 0,
     left: 0,
@@ -207,7 +208,7 @@ export const openSourcePanelDefault: Record<string, PanelBBox> = {
     detached: false,
     alignment: Side.right,
     maxHeight: DEFAULT_PANEL_MAX_HEIGHT,
-    panelViews: [panelViews[3], panelViews[1]],
+    panelViews: [panelViews[2], panelViews[4]],
   },
   "regions-relations": {
     order: 2,
@@ -271,12 +272,13 @@ export const restorePanel = (showComments: boolean): StoredPanelState => {
   const defaultCollapsedSide = { [Side.left]: false, [Side.right]: false };
   const collapsedSide = parsed?.collapsedSide ?? defaultCollapsedSide;
   const allTabs = panelData && Object.values(panelData).flatMap((panel) => panel.panelViews);
-  // don't use comments tab anywhere if it's disabled
-  const countOfAllAvailableTabs = panelViews.length - (showComments ? 0 : 1);
 
-  // stored state can have less tabs than available, for example if it was stored on old version
-  // or if comments were enabled; then return default state
-  if (!allTabs || allTabs.length !== countOfAllAvailableTabs) {
+  const expectedTabNames = new Set(panelViews.filter((v) => showComments || v.name !== "comments").map((v) => v.name));
+  const storedTabNames = allTabs ? new Set(allTabs.map((t: any) => t.name)) : new Set();
+  const tabNamesMatch =
+    storedTabNames.size === expectedTabNames.size && [...expectedTabNames].every((name) => storedTabNames.has(name));
+
+  if (!allTabs || !tabNamesMatch) {
     const defaultPanel = showComments ? enterprisePanelDefault : openSourcePanelDefault;
 
     return { panelData: defaultPanel, collapsedSide: defaultCollapsedSide };
@@ -292,13 +294,12 @@ export const restorePanel = (showComments: boolean): StoredPanelState => {
 export const restoreComponentsToState = (panelData: Record<string, PanelBBox>) => {
   const updatedPanels: Record<string, PanelBBox> = { ...panelData };
 
-  // Create a title mapping from name to Chinese title
   const titleMap: Record<string, string> = {
     regions: "区域",
-    history: "历史记录",
     relations: "关联",
     info: "信息",
     comments: "评论",
+    operation_logs: "操作记录",
   };
 
   Object.keys(updatedPanels).forEach((panelName) => {

@@ -184,13 +184,15 @@ def test_sftp_storage(config: Dict) -> Dict[str, Any]:
         return {'success': False, 'error': f'连接失败: {str(e)}'}
 
 
-def list_storage_files(data_source, limit: int = 100) -> Dict[str, Any]:
-    """List files from a data source"""
+def list_storage_files(data_source, limit: int = 100, recursive: bool = False) -> Dict[str, Any]:
+    """List files from a data source. When recursive=True (local only), list files in all subdirectories."""
     storage_type = data_source.storage_type
     config = data_source.get_decrypted_config()
-    
+
     try:
         if storage_type == 'local':
+            if recursive:
+                return list_local_files_recursive(config, limit, data_source)
             return list_local_files(config, limit, data_source)
         elif storage_type == 'minio':
             return list_minio_files(config, limit)
@@ -330,6 +332,75 @@ def list_local_files(config: Dict, limit: int = 100, data_source=None) -> Dict[s
         return {'success': False, 'error': str(e), 'files': []}
     except Exception as e:
         return {'success': False, 'error': str(e), 'files': []}
+
+
+def list_local_files_recursive(config: Dict, limit: int = 5000, data_source=None) -> Dict[str, Any]:
+    """List all files from local storage recursively (including subdirectories)."""
+    relative_path = ''
+    if data_source and hasattr(data_source, 'server_path') and data_source.server_path:
+        relative_path = _extract_relative_path_from_server_path(data_source.server_path)
+
+    if not relative_path:
+        relative_path = config.get('server_path', '') or config.get('path', '')
+        if relative_path.startswith('local-storage://'):
+            relative_path = _extract_relative_path_from_server_path(relative_path)
+
+    file_filter = config.get('file_filter', '')
+
+    if not relative_path:
+        return {'success': False, 'error': '服务器路径不能为空', 'files': [], 'total': 0}
+
+    try:
+        abs_path = get_absolute_path(relative_path)
+        if not abs_path.exists() or not abs_path.is_dir():
+            return {'success': False, 'error': '路径不存在或不是目录', 'files': [], 'total': 0}
+
+        files = []
+        pattern = parse_file_filter_to_regex(file_filter)
+
+        def scan_directory(dir_path: Path, base_abs_path: Path):
+            if len(files) >= limit:
+                return
+            try:
+                for item in sorted(dir_path.iterdir()):
+                    if len(files) >= limit:
+                        return
+                    try:
+                        if item.is_file():
+                            if pattern and not pattern.match(item.name):
+                                continue
+                            stat = item.stat()
+                            try:
+                                rel_to_base = str(item.relative_to(base_abs_path))
+                                file_relative_path = str(Path(relative_path) / rel_to_base) if relative_path else rel_to_base
+                            except ValueError:
+                                file_relative_path = str(Path(relative_path) / item.name) if relative_path else item.name
+                            files.append({
+                                'name': item.name,
+                                'type': 'file',
+                                'file_type': item.suffix.lstrip('.') if item.suffix else 'unknown',
+                                'size': stat.st_size,
+                                'last_modified': stat.st_mtime,
+                                'relative_path': file_relative_path,
+                            })
+                        elif item.is_dir():
+                            scan_directory(item, base_abs_path)
+                    except (OSError, PermissionError):
+                        continue
+            except (OSError, PermissionError):
+                pass
+
+        scan_directory(abs_path, abs_path)
+
+        return {
+            'success': True,
+            'files': files,
+            'total': len(files),
+        }
+    except ValueError as e:
+        return {'success': False, 'error': str(e), 'files': [], 'total': 0}
+    except Exception as e:
+        return {'success': False, 'error': str(e), 'files': [], 'total': 0}
 
 
 def list_minio_files(config: Dict, limit: int = 100) -> Dict[str, Any]:
@@ -950,6 +1021,99 @@ def scan_data_source_files_async(data_source_id: int):
                 data_source.enable_status = DataSource.EnableStatus.DISABLED
                 data_source.is_enabled = False
                 data_source.save(update_fields=['enable_status', 'is_enabled'])
+        except Exception:
+            pass
+
+
+def apply_selected_files_async(data_source_id: int):
+    """Apply selected_data_items from connection_config to DataSourceFile table (async).
+
+    Called after "确认创建" (confirm create) when the user has chosen files in step 5.
+    - On entry, data source is already in SCANNING (启用中).
+    - On success: sets enable_status=ENABLED (已启用), is_enabled=True.
+    - On exception: sets enable_status=ERROR (异常), is_enabled=False.
+    """
+    from django.db import transaction
+    from .models import DataSource, DataSourceFile
+
+    try:
+        data_source = DataSource.objects.get(id=data_source_id)
+    except DataSource.DoesNotExist:
+        logger.error(f'Data source {data_source_id} not found for apply_selected_files')
+        return
+
+    try:
+        config = data_source.get_decrypted_config()
+        selected_data_items = config.get('selected_data_items') or []
+        if not isinstance(selected_data_items, list):
+            logger.warning(f'Data source {data_source_id}: selected_data_items is not a list, skipping apply')
+            data_source.enable_status = DataSource.EnableStatus.ERROR
+            data_source.is_enabled = False
+            data_source.save(update_fields=['enable_status', 'is_enabled'])
+            return
+
+        storage_type = data_source.storage_type
+        logger.info(f'Applying {len(selected_data_items)} selected files for data source {data_source.name} (ID: {data_source_id})')
+
+        with transaction.atomic():
+            DataSourceFile.objects.filter(data_source=data_source).delete()
+
+            file_objects = []
+            if selected_data_items:
+                for item in selected_data_items:
+                    if not isinstance(item, dict):
+                        continue
+                    original_path = item.get('relative_path') or item.get('path') or ''
+                    if not original_path:
+                        continue
+                    file_ext = Path(original_path).suffix.lstrip('.') or 'unknown'
+                    if storage_type == 'local':
+                        base_path = _extract_relative_path_from_server_path(data_source.server_path or '')
+                        if base_path:
+                            if original_path.startswith('local-storage://'):
+                                formatted_path = original_path
+                            elif original_path.startswith(base_path + '/'):
+                                formatted_path = f"local-storage://{original_path}"
+                            else:
+                                formatted_path = f"local-storage://{base_path}/{original_path}"
+                        else:
+                            formatted_path = f"local-storage://{original_path}" if not original_path.startswith('local-storage://') else original_path
+                    elif storage_type == 'client':
+                        if data_source.server_path:
+                            if original_path.startswith('local-storage://') or original_path.startswith('data-sources/'):
+                                formatted_path = f"local-storage://{original_path}" if not original_path.startswith('local-storage://') else original_path
+                            else:
+                                formatted_path = f"{data_source.server_path}/{original_path}"
+                        else:
+                            formatted_path = f"local-storage://data-sources/{data_source_id}/{original_path}"
+                    else:
+                        formatted_path = original_path
+
+                    file_objects.append(
+                        DataSourceFile(
+                            data_source=data_source,
+                            file_type=file_ext[:50],
+                            relative_path=formatted_path[:1000],
+                        )
+                    )
+
+                if file_objects:
+                    DataSourceFile.objects.bulk_create(file_objects, batch_size=1000)
+                    logger.info(f'Applied {len(file_objects)} file records for data source {data_source_id}')
+
+            data_source.data_count = len(file_objects)
+            data_source.enable_status = DataSource.EnableStatus.ENABLED
+            data_source.is_enabled = True
+            data_source.save(update_fields=['data_count', 'enable_status', 'is_enabled'])
+
+        logger.info(f'Apply selected files completed for data source {data_source_id}: data_count={data_source.data_count}, status=已启用')
+    except Exception as e:
+        logger.error(f'Apply selected files failed for data source {data_source_id}: {e}', exc_info=True)
+        try:
+            data_source.refresh_from_db()
+            data_source.enable_status = DataSource.EnableStatus.ERROR
+            data_source.is_enabled = False
+            data_source.save(update_fields=['enable_status', 'is_enabled'])
         except Exception:
             pass
 

@@ -41,7 +41,7 @@ from fsm.models import FsmHistoryStateModel
 from fsm.queryset_mixins import FSMStateQuerySetMixin
 from label_studio_sdk.label_interface.objects import PredictionValue
 from rest_framework.exceptions import ValidationError
-from tasks.choices import ActionType, TaskStatusChoices
+from tasks.choices import ActionType, PreAnnotateStatusChoices, TaskStatusChoices
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +196,15 @@ class Task(TaskMixin, FsmHistoryStateModel):
         help_text='质检状态，记录质检结果',
     )
 
+    # 顺序质检记录：存储每个质检员的质检结果，用于顺序质检模式
+    # 格式: [{"user_id": 1, "action": "approve", "has_modification": false, "checked_at": "...", "updated": false}, ...]
+    quality_check_records = models.JSONField(
+        _('quality check records'),
+        default=list,
+        blank=True,
+        help_text='顺序质检记录，记录每个质检员的质检结果',
+    )
+
     # 任务状态，支持标注中、整改中、质检中、复检中、审核中、复核中、已完成
     task_status = models.CharField(
         _('task status'),
@@ -232,6 +241,35 @@ class Task(TaskMixin, FsmHistoryStateModel):
         default=0,
         db_index=True,
         help_text='专家质检结果：0 初始 1 驳回 2 二次质检接受 3 二次修改接受 8 第一次修改接受 9 第一次通过',
+    )
+
+    # ============ 预标注相关字段 ============
+    # 预标注状态：pending/processing/success/failed/skipped
+    pre_annotate_status = models.CharField(
+        _('pre annotate status'),
+        max_length=20,
+        choices=PreAnnotateStatusChoices.choices,
+        null=True,
+        blank=True,
+        default=None,
+        db_index=True,
+        help_text='预标注状态：pending-待处理, processing-处理中, success-成功, failed-失败, skipped-跳过',
+    )
+    # 预标注结果：存储大模型返回的标注结果JSON
+    pre_annotate_result = models.JSONField(
+        _('pre annotate result'),
+        null=True,
+        blank=True,
+        default=None,
+        help_text='预标注结果，保存大模型返回的标注结果JSON',
+    )
+    # 预标注失败原因
+    pre_annotate_error = models.TextField(
+        _('pre annotate error'),
+        null=True,
+        blank=True,
+        default=None,
+        help_text='预标注失败原因',
     )
 
     objects = TaskManager()  # task manager by default
@@ -1673,6 +1711,76 @@ def bulk_update_stats_project_tasks(tasks, project=None):
         bulk_update_is_labeled(task_ids, project)
     else:
         return deprecated_bulk_update_stats_project_tasks(tasks, project)
+
+
+class TaskOperationLog(models.Model):
+    """操作记录：统一记录子任务的标注和质检操作"""
+
+    ACTION_CHOICES = [
+        ('annotation_pre_annotated', '预标注完成'),
+        ('annotation_submitted', '标注提交'),
+        ('annotation_updated', '标注更新'),
+        ('annotation_correction', '标注整改'),
+        ('qc_approved', '质检接受'),
+        ('qc_approved_with_modification', '质检修改接受'),
+        ('qc_rejected', '质检驳回'),
+    ]
+
+    ACTION_DISPLAY_MAP = dict(ACTION_CHOICES)
+
+    task = models.ForeignKey(
+        'tasks.Task',
+        on_delete=models.CASCADE,
+        related_name='operation_logs',
+        db_index=True,
+        help_text='关联的子任务',
+    )
+    project = models.ForeignKey(
+        'projects.Project',
+        on_delete=models.CASCADE,
+        related_name='operation_logs',
+        db_index=True,
+        help_text='关联的标注任务',
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='operation_logs',
+        help_text='操作人',
+    )
+    action = models.CharField(
+        max_length=50,
+        choices=ACTION_CHOICES,
+        db_index=True,
+        help_text='操作类型',
+    )
+    reject_reason = models.TextField(
+        blank=True,
+        default='',
+        help_text='整改原因（仅驳回时有值）',
+    )
+    extra_data = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='额外信息',
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        db_index=True,
+        help_text='操作时间',
+    )
+
+    class Meta:
+        db_table = 'task_operation_log'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['task', '-created_at']),
+            models.Index(fields=['project', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f'Task {self.task_id} - {self.get_action_display()} by user {self.user_id} at {self.created_at}'
 
 
 Q_finished_annotations = Q(was_cancelled=False) & Q(result__isnull=False)

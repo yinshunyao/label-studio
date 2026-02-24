@@ -85,16 +85,48 @@ class App extends Component {
     const hasNavigateToDataList = typeof getEnv(store).events?.invoke === "function" && getEnv(store).events?.hasEvent?.("navigateToDataList");
     const isQualityCheckMode =
       typeof window !== "undefined" && new URLSearchParams(window.location.search).get("quality_check") === "1";
-    // 完成页入口日志：确认是否进入完成页、是否识别为质检模式（便于排查「QC 完成页」未打印）
     console.log("[完成页] renderNothingToLabel", {
       noTask: store.noTask,
       isQualityCheckMode,
+      dailyLimitReached: store.dailyLimitReached,
       search: typeof window !== "undefined" ? window.location.search : "",
       queuePosition: store.queuePosition,
       queueTotal: store.queueTotal,
       qcManualCheckPercentage: store.qcManualCheckPercentage,
     });
-    // 质检模式：依据 quality_progress（已质检数）/ total_tasks（总任务数）计算比例，与任务配置「抽样检查比例」比较
+
+    if (store.dailyLimitReached) {
+      return (
+        <div
+          className={cn("editor").toClassName()}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexDirection: "column",
+            paddingBottom: "30vh",
+          }}
+        >
+          <Result status="warning" title="今日标注任务已达上限" />
+          <div className={cn("sub__result").toClassName()}>
+            您今日已经标注 {store.dailyLimitCompletedToday} 个，明日才能领取新的标注子任务
+          </div>
+          <div style={{ display: "flex", gap: 12, marginTop: 16, flexWrap: "wrap", justifyContent: "center" }}>
+            {hasNavigateToDataList && (
+              <Button
+                onClick={() => getEnv(store).events.invoke("navigateToDataList")}
+                variant="neutral"
+                className="mx-0 my-4"
+                aria-label="返回任务数据列表"
+              >
+                返回任务数据列表
+              </Button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     let subTitle = "队列中的所有任务已完成";
     if (isQualityCheckMode) {
       const totalTasks = Number(store.queueTotal) || 0;

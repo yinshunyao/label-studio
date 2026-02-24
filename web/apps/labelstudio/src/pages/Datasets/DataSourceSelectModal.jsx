@@ -190,10 +190,15 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
     },
   ];
 
-  // 处理行点击选择 - 切换到预览模式
+  // 处理行点击选择 - 切换到预览模式（数据为空的数据源不允许选择）
   const handleRowClick = (row) => {
     const dataSource = row.original;
-    if (dataSource && (dataSource.storage_type === "local" || dataSource.storage_type === "client")) {
+    if (!dataSource) return;
+    if (!dataSource.data_count || dataSource.data_count <= 0) {
+      window.alert("\u8be5\u6570\u636e\u6e90\u6682\u65e0\u6570\u636e\uff0c\u8bf7\u5148\u5728\u6570\u636e\u8d44\u4ea7\u4e2d\u914d\u7f6e\u6570\u636e\u540e\u518d\u9009\u62e9\u3002");
+      return;
+    }
+    if (dataSource.storage_type === "local" || dataSource.storage_type === "client") {
       // 如果是本地存储或客户端上传，进入预览选择模式
       setPreviewDataSource(dataSource);
       setShowPreview(true);
@@ -220,9 +225,13 @@ export const DataSourceSelectModal = ({ onClose, onSelect }) => {
     setPreviewDataSource(null);
   };
 
-  // 处理确定（非预览模式）
+  // 处理确定（非预览模式，数据为空的数据源不允许选择）
   const handleConfirm = () => {
     if (selectedDataSource) {
+      if (!selectedDataSource.data_count || selectedDataSource.data_count <= 0) {
+        window.alert("\u8be5\u6570\u636e\u6e90\u6682\u65e0\u6570\u636e\uff0c\u8bf7\u5148\u5728\u6570\u636e\u8d44\u4ea7\u4e2d\u914d\u7f6e\u6570\u636e\u540e\u518d\u9009\u62e9\u3002");
+        return;
+      }
       onSelect({
         dataSource: selectedDataSource,
         selectedItems: [],

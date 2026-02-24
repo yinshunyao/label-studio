@@ -117,6 +117,45 @@ export const extractFilenameFromDataFile = (value: string): string | null => {
   return filename || null;
 };
 
+/**
+ * Resolve image-like values to a browser-loadable preview URL.
+ * Supports local-storage://, local preview API paths, data-sources paths, and plain relative paths.
+ */
+export const resolveImagePreviewURL = (value: string): string | null => {
+  if (!value || typeof value !== "string") return null;
+
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  // Already fully qualified URLs
+  if (/^https?:\/\//i.test(trimmed) || /^\/\//.test(trimmed)) {
+    return trimmed;
+  }
+
+  // local-storage://time/a.jpg -> /api/data-sources/local-storage/preview/?path=time%2Fa.jpg
+  if (trimmed.startsWith("local-storage://")) {
+    const path = trimmed.replace("local-storage://", "");
+    return absoluteURL(`/api/data-sources/local-storage/preview/?path=${encodeURIComponent(path)}`);
+  }
+
+  // Existing local-storage preview endpoint (relative path)
+  if (trimmed.includes("/api/data-sources/local-storage/preview")) {
+    return absoluteURL(trimmed);
+  }
+
+  // data-sources paths and generic relative paths are treated as local preview paths
+  if (trimmed.startsWith("data-sources/") || (!trimmed.startsWith("/") && trimmed.includes("/"))) {
+    return absoluteURL(`/api/data-sources/local-storage/preview/?path=${encodeURIComponent(trimmed)}`);
+  }
+
+  // Other absolute paths
+  if (trimmed.startsWith("/")) {
+    return absoluteURL(trimmed);
+  }
+
+  return absoluteURL(trimmed);
+};
+
 export const isEmptyString = (value: any) => {
   return typeof value === "string" && value.trim().length === 0;
 };

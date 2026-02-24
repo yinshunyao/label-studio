@@ -169,6 +169,11 @@ export default types
     /** 质检模式：任务配置中的抽样检查比例（0-100），用于完成页判断是否「达到抽样检查比例」 */
     qcManualCheckPercentage: types.optional(types.maybeNull(types.number), null),
 
+    /** 标注员每日任务量限制 */
+    dailyLimitReached: types.optional(types.boolean, false),
+    dailyLimitCompletedToday: types.optional(types.number, 0),
+    dailyLimitMax: types.optional(types.number, 0),
+
     customButtons: types.map(
       types.union(types.string, CustomButton, types.array(types.union(types.string, CustomButton))),
     ),
@@ -623,6 +628,12 @@ export default types
       self.qcManualCheckPercentage = percentage ?? null;
     }
 
+    function setDailyLimit(completedToday, maxDaily) {
+      self.dailyLimitReached = true;
+      self.dailyLimitCompletedToday = completedToday ?? 0;
+      self.dailyLimitMax = maxDaily ?? 0;
+    }
+
     function submitAnnotation() {
       if (self.isSubmitting) return;
 
@@ -1072,6 +1083,7 @@ export default types
       incrementQueuePosition,
       setQueueProgress,
       setQcManualCheckPercentage,
+      setDailyLimit,
       beforeDestroy() {
         ToolsManager.removeAllTools();
         appControls = null;

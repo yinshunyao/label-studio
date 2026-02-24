@@ -3,20 +3,21 @@
  * 根据用户角色控制菜单和页面访问权限
  */
 
-// 角色代码定义
+// 角色代码定义（必须与后端角色表 code 字段一致）
 export const ROLE_CODES = {
   ADMIN: "admin",
   SUPER_ADMIN: "super_admin",
   ANNOTATOR: "annotator",
-  QC: "qc",
+  QUALITY_INSPECTOR: "quality_inspector",
   REVIEWER: "reviewer",
-  EXTERNAL: "external",
+  EXTERNAL: "other",
+  EXPERT: "expert",
 };
 
 // 菜单权限配置
 export const MENU_PERMISSIONS = {
   // 任务中心
-  TASKS_CENTER: [ROLE_CODES.ADMIN, ROLE_CODES.SUPER_ADMIN, ROLE_CODES.ANNOTATOR, ROLE_CODES.QC, ROLE_CODES.REVIEWER],
+  TASKS_CENTER: [ROLE_CODES.ADMIN, ROLE_CODES.SUPER_ADMIN, ROLE_CODES.ANNOTATOR, ROLE_CODES.QUALITY_INSPECTOR, ROLE_CODES.REVIEWER, ROLE_CODES.EXPERT],
   // 数据资产
   DATA_ASSETS: [ROLE_CODES.ADMIN, ROLE_CODES.SUPER_ADMIN],
   // 高质量数据集

@@ -602,6 +602,7 @@ const Configurator = ({
   api: externalApi,
   onLabelsUpdate,
   hideDataSeriesButton = false,
+  readOnly = false,
 }) => {
   const [configure, setConfigure] = React.useState(isEmptyConfig(config) ? "code" : "visual");
   const [visualLoaded, loadVisual] = React.useState(configure === "visual");
@@ -780,18 +781,20 @@ const Configurator = ({
   return (
     <div className={configClass}>
       <div className={configClass.elem("container")}>
-        <h1>标注界面{hasChanges ? " *" : ""}</h1>
+        <h1>标注界面{readOnly ? "（只读）" : hasChanges ? " *" : ""}</h1>
         <header>
-          <Button
-            type="button"
-            data-leave={true}
-            onClick={onBrowse}
-            size="small"
-            look="outlined"
-            aria-label="浏览模板"
-          >
-            浏览模板
-          </Button>
+          {!readOnly && (
+            <Button
+              type="button"
+              data-leave={true}
+              onClick={onBrowse}
+              size="small"
+              look="outlined"
+              aria-label="浏览模板"
+            >
+              浏览模板
+            </Button>
+          )}
           <ToggleItems items={{ code: "代码", visual: "可视化" }} active={configure} onSelect={onSelect} />
         </header>
         <div className={configClass.elem("editor")}>
@@ -802,36 +805,42 @@ const Configurator = ({
                 name="code"
                 id="edit_code"
                 value={config}
-                autoCloseTags={true}
-                smartIndent={true}
+                autoCloseTags={!readOnly}
+                smartIndent={!readOnly}
                 detach
                 border
-                extensions={["hint", "xml-hint"]}
+                extensions={readOnly ? [] : ["hint", "xml-hint"]}
                 options={{
                   mode: "xml",
                   theme: "default",
                   lineNumbers: true,
-                  extraKeys: {
-                    "'<'": completeAfter,
-                    // "'/'": completeIfAfterLt,
-                    "' '": completeIfInTag,
-                    "'='": completeIfInTag,
-                    "Ctrl-Space": "autocomplete",
-                  },
-                  hintOptions: { schemaInfo: tags },
+                  readOnly: readOnly ? true : false,
+                  ...(readOnly ? {} : {
+                    extraKeys: {
+                      "'<'": completeAfter,
+                      // "'/'": completeIfAfterLt,
+                      "' '": completeIfInTag,
+                      "'='": completeIfInTag,
+                      "Ctrl-Space": "autocomplete",
+                    },
+                    hintOptions: { schemaInfo: tags },
+                  }),
                 }}
                 // don't close modal with Escape while editing config
                 onKeyDown={(editor, e) => {
                   if (e.code === "Escape") e.stopPropagation();
                 }}
-                onChange={(editor, data, value) => onChange(value)}
+                onChange={readOnly ? undefined : (editor, data, value) => onChange(value)}
               />
             </div>
           )}
           {visualLoaded && (
             <div
               className={configClass.elem("visual")}
-              style={{ display: configure === "visual" ? undefined : "none" }}
+              style={{
+                display: configure === "visual" ? undefined : "none",
+                ...(readOnly ? { pointerEvents: "none", opacity: 0.85 } : {}),
+              }}
             >
               {isEmptyConfig(config) && <EmptyConfigPlaceholder />}
               {template.controls.map((control) => (
@@ -893,6 +902,7 @@ export const ConfigPage = ({
   hasChanges,
   api,
   hideDataSeriesButton = false,
+  readOnly = false,
 }) => {
   const [config, _setConfig] = React.useState("");
   const [mode, setMode] = React.useState("list"); // view | list
@@ -1025,6 +1035,7 @@ export const ConfigPage = ({
           api={finalApi}
           onLabelsUpdate={setConfig}
           hideDataSeriesButton={hideDataSeriesButton}
+          readOnly={readOnly}
         />
       )}
     </div>

@@ -61,6 +61,77 @@ def _get_random_qc_available(task_query: QuerySet[Task], user: User) -> Union[Ta
     return None
 
 
+def _get_sorted_qc_available(task_query: QuerySet[Task], user: User, sort_mode: str = 'random') -> Union[Task, None]:
+    """质检模式：根据排序模式取一条未被其他用户锁定的任务。
+    sort_mode: 'id_asc' 按ID升序, 'random' 随机
+    """
+    if sort_mode == 'id_asc':
+        ordering = 'id'
+    else:
+        ordering = '?'
+    
+    for task in task_query.order_by(ordering).only('id')[: settings.RANDOM_NEXT_TASK_SAMPLE_SIZE]:
+        if TaskLock.objects.filter(task_id=task.id, expire_at__gt=now()).exclude(user=user).exists():
+            continue
+        try:
+            task = Task.objects.select_for_update(skip_locked=True).get(pk=task.id)
+            if TaskLock.objects.filter(task=task, expire_at__gt=now()).exclude(user=user).exists():
+                continue
+            return task
+        except Task.DoesNotExist:
+            logger.debug('Task with id {} row locked'.format(task.id))
+    return None
+
+
+def _get_sequential_qc_available_with_stale_lock_cleanup(
+    task_query: QuerySet[Task], user: User, sort_mode: str = 'random'
+) -> Union[Task, None]:
+    """顺序质检兜底：若任务仅被“已质检用户”锁定，则释放该锁并重新分发。"""
+    ordering = 'id' if sort_mode == 'id_asc' else '?'
+    sample_tasks = task_query.order_by(ordering).only('id', 'quality_check_records')[: settings.RANDOM_NEXT_TASK_SAMPLE_SIZE]
+
+    for task in sample_tasks:
+        active_other_locks = TaskLock.objects.filter(task_id=task.id, expire_at__gt=now()).exclude(user=user)
+        if not active_other_locks.exists():
+            continue
+
+        lock_user_ids = set(active_other_locks.values_list('user_id', flat=True))
+        reviewed_user_ids = {
+            rec.get('user_id') for rec in (task.quality_check_records or []) if rec.get('user_id') is not None
+        }
+        task_status_str = str(task.task_status or '')
+        is_recheck_round_with_cleared_records = (
+            '复检' in task_status_str or task_status_str.upper() in {'RECHECK'}
+        ) and not reviewed_user_ids
+
+        # 可释放场景：
+        # 1) 锁持有人均已完成过该任务质检（不应继续占用分发）
+        # 2) 复检新轮次 records 已清空，历史残留锁不应阻塞下一位质检员
+        if not lock_user_ids.issubset(reviewed_user_ids) and not is_recheck_round_with_cleared_records:
+            logger.info(
+                f'Sequential QC fallback skip task={task.id}: lock_users={list(lock_user_ids)}, '
+                f'reviewed_users={list(reviewed_user_ids)}, status={task_status_str}'
+            )
+            continue
+
+        deleted_count, _ = active_other_locks.delete()
+        logger.info(
+            f'Sequential QC fallback: released stale locks for task={task.id}, '
+            f'released_count={deleted_count}, lock_users={list(lock_user_ids)}, '
+            f'status={task_status_str}, records_count={len(reviewed_user_ids)}'
+        )
+
+        try:
+            locked_task = Task.objects.select_for_update(skip_locked=True).get(pk=task.id)
+            if TaskLock.objects.filter(task=locked_task, expire_at__gt=now()).exclude(user=user).exists():
+                continue
+            return locked_task
+        except Task.DoesNotExist:
+            logger.debug('Task with id {} row locked in sequential fallback'.format(task.id))
+
+    return None
+
+
 def _get_first_unlocked(tasks_query: QuerySet[Task], user) -> Union[Task, None]:
     # Skip tasks that are locked due to being taken by collaborators
     for task_id in tasks_query.values_list('id', flat=True):
@@ -385,37 +456,150 @@ def get_next_task_quality_check(
     prepared_tasks: QuerySet[Task],
     project: Project,
 ) -> Tuple[Union[Task, None], str]:
-    """质检模式：仅分发 质检中/复检中 且当前用户未质检过的子任务，单用户锁，随机一条。"""
+    """质检模式：仅分发 质检中/复检中 且当前用户未质检过的子任务。
+    支持排序模式（按ID升序/随机）和顺序质检约束（排除已质检过的质检员）。
+    """
     queue_info = 'Quality check queue'
     prepared_count = prepared_tasks.count()
-    logger.debug(
+    logger.info(
         f'get_next_task_quality_check: user={user.id}, project={project.id}, '
-        f'prepared_tasks(count)={prepared_count}'
+        f'prepared_tasks(质检中/复检中 count)={prepared_count}'
     )
     if prepared_count == 0:
+        from tasks.choices import TaskStatusChoices
+        all_task_count = Task.objects.filter(project=project).count()
+        status_distribution = {}
+        for t in Task.objects.filter(project=project).values_list('task_status', flat=True):
+            status_distribution[t] = status_distribution.get(t, 0) + 1
         logger.info(
             f'get_next_task_quality_check: no tasks in 质检中/复检中 for project={project.id}, '
-            f'user={user.id}'
+            f'user={user.id}, all_tasks={all_task_count}, status_distribution={status_distribution}'
         )
         add_stream_history(None, user, project)
         return None, queue_info
 
-    with conditional_atomic(predicate=db_is_not_sqlite):
-        # 仅按 质检中/复检中 过滤，不按 quality_status.checked_by 排除：复检或状态未更新时仍可领任务，单用户锁由 TaskLock 保证
-        not_solved_tasks = prepared_tasks
+    # 获取质检配置
+    task_config = project.task_config or {}
+    review_sort_mode = task_config.get('review_sort_mode', 'random')
+    review_mode = task_config.get('review_mode', 'parallel')
 
-        # 优先返回当前用户已锁定的任务
-        next_task = Task.get_locked_by(user, tasks=not_solved_tasks)
+    with conditional_atomic(predicate=db_is_not_sqlite):
+        # 优先返回当前用户已锁定的任务，避免中断后无法继续当前质检任务
+        next_task = Task.get_locked_by(user, tasks=prepared_tasks)
         if next_task:
-            logger.debug(f'User={user} got already locked QC task {next_task}')
+            logger.info(f'User={user} got already locked QC task {next_task.id} (before sequential exclusion)')
             add_stream_history(next_task, user, project)
             return next_task, queue_info
 
-        # 随机取一条未被他人锁定的任务（仅按 TaskLock 判断，不按 has_lock/overlap）
-        next_task = _get_random_qc_available(not_solved_tasks, user)
+        not_solved_tasks = prepared_tasks
+
+        # 顺序质检模式：排除当前用户已质检过的子任务
+        if review_mode == 'sequential':
+            excluded_task_ids = []
+            for task in not_solved_tasks.only('id', 'quality_check_records'):
+                records = task.quality_check_records or []
+                for rec in records:
+                    if rec.get('user_id') == user.id:
+                        excluded_task_ids.append(task.id)
+                        break
+            if excluded_task_ids:
+                not_solved_tasks = not_solved_tasks.exclude(id__in=excluded_task_ids)
+            remaining_count = not_solved_tasks.count()
+            logger.info(
+                f'Sequential QC: user={user.id}, review_mode={review_mode}, '
+                f'excluded_by_records={len(excluded_task_ids)}, '
+                f'remaining_tasks={remaining_count}, '
+                f'excluded_ids={excluded_task_ids[:20]}'
+            )
+            if remaining_count == 0:
+                logger.info(
+                    f'Sequential QC: no remaining tasks for user {user.id} after exclusion, '
+                    f'all {prepared_count} tasks in 质检中/复检中 have been checked by this user'
+                )
+
+        # 再次尝试回捞（兼容 not_solved_tasks 与 prepared_tasks 不一致场景）
+        next_task = Task.get_locked_by(user, tasks=not_solved_tasks)
+        if next_task:
+            logger.info(f'User={user} got already locked QC task {next_task.id}')
+            add_stream_history(next_task, user, project)
+            return next_task, queue_info
+
+        # 根据排序模式取一条未被他人锁定的任务
+        next_task = _get_sorted_qc_available(not_solved_tasks, user, sort_mode=review_sort_mode)
         if next_task:
             next_task.set_lock(user)
-            logger.debug(f'User={user} acquired QC lock for task={next_task}')
+            logger.info(f'User={user} acquired QC lock for task={next_task.id} (sort={review_sort_mode})')
+        else:
+            remaining = not_solved_tasks.count()
+            if review_mode == 'sequential' and remaining > 0:
+                fallback_task = _get_sequential_qc_available_with_stale_lock_cleanup(
+                    not_solved_tasks, user, sort_mode=review_sort_mode
+                )
+                if fallback_task:
+                    fallback_task.set_lock(user)
+                    logger.info(
+                        f'get_next_task_quality_check: sequential fallback assigned task={fallback_task.id}, '
+                        f'user={user.id}, sort={review_sort_mode}'
+                    )
+                    add_stream_history(fallback_task, user, project)
+                    return fallback_task, queue_info
+            logger.info(
+                f'get_next_task_quality_check: _get_sorted_qc_available returned None, '
+                f'user={user.id}, remaining_tasks={remaining}, sort={review_sort_mode} '
+                f'(all remaining tasks may be locked by other users)'
+            )
+
+        add_stream_history(next_task, user, project)
+        return next_task, queue_info
+
+
+def _get_first_correction_available(task_query: QuerySet[Task], user: User) -> Union[Task, None]:
+    """整改模式：按ID升序取一条未被其他用户锁定的任务。
+    与 _get_first_unlocked 不同，仅检查 TaskLock，不检查 annotation 数量（因为整改任务已有标注）。
+    """
+    for task_id in task_query.order_by('id').values_list('id', flat=True)[: settings.RANDOM_NEXT_TASK_SAMPLE_SIZE]:
+        if TaskLock.objects.filter(task_id=task_id, expire_at__gt=now()).exclude(user=user).exists():
+            continue
+        try:
+            task = Task.objects.select_for_update(skip_locked=True).get(pk=task_id)
+            if TaskLock.objects.filter(task=task, expire_at__gt=now()).exclude(user=user).exists():
+                continue
+            return task
+        except Task.DoesNotExist:
+            logger.debug('Task with id {} row locked'.format(task_id))
+    return None
+
+
+def get_next_task_correction(
+    user: User,
+    prepared_tasks: QuerySet[Task],
+    project: Project,
+) -> Tuple[Union[Task, None], str]:
+    """整改模式：分发整改中的子任务给标注员。
+    prepared_tasks 已在 api.py 中过滤为 task_status='整改中'。
+    跳过已标注排除逻辑（因为整改任务本就有标注），仅基于 TaskLock 判断可用性。
+    """
+    queue_info = 'Correction queue'
+    prepared_count = prepared_tasks.count()
+    logger.info(
+        f'get_next_task_correction: user={user.id}, project={project.id}, '
+        f'prepared_tasks(整改中 count)={prepared_count}'
+    )
+    if prepared_count == 0:
+        add_stream_history(None, user, project)
+        return None, queue_info
+
+    with conditional_atomic(predicate=db_is_not_sqlite):
+        next_task = Task.get_locked_by(user, tasks=prepared_tasks)
+        if next_task:
+            logger.info(f'User={user} got already locked correction task {next_task.id}')
+            add_stream_history(next_task, user, project)
+            return next_task, queue_info
+
+        next_task = _get_first_correction_available(prepared_tasks, user)
+        if next_task:
+            next_task.set_lock(user)
+            logger.info(f'User={user} acquired correction lock for task={next_task.id}')
 
         add_stream_history(next_task, user, project)
         return next_task, queue_info
@@ -428,11 +612,15 @@ def get_next_task(
     dm_queue: Union[bool, None],
     assigned_flag: Union[bool, None] = None,
     quality_check: bool = False,
+    correction_mode: bool = False,
 ) -> Tuple[Union[Task, None], str]:
-    logger.debug(f'get_next_task called. user: {user}, project: {project}, dm_queue: {dm_queue}, quality_check: {quality_check}')
+    logger.debug(f'get_next_task called. user: {user}, project: {project}, dm_queue: {dm_queue}, quality_check: {quality_check}, correction_mode: {correction_mode}')
 
     if quality_check:
         return get_next_task_quality_check(user, prepared_tasks, project)
+
+    if correction_mode:
+        return get_next_task_correction(user, prepared_tasks, project)
 
     with conditional_atomic(predicate=db_is_not_sqlite):
         next_task = None

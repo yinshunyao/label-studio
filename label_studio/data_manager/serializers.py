@@ -531,32 +531,29 @@ class DataManagerTaskSerializer(TaskSerializer):
             logger.warning(f"Failed to get task_status for task {obj.id}: {e}")
             ret['task_status'] = None
         
-        # 添加质检人字段：从quality_status中获取
+        # 添加质检人字段：返回所有质检员的用户ID列表（与 annotators 格式一致）
+        # 顺序质检模式从 quality_check_records 收集，并行质检从 quality_status.checked_by 获取
         try:
-            quality_status = obj.quality_status or {}
-            checked_by_id = quality_status.get('checked_by')
-            
-            if checked_by_id:
-                from django.contrib.auth import get_user_model
-                User = get_user_model()
-                try:
-                    quality_inspector_user = User.objects.get(id=checked_by_id)
-                    # 返回用户显示名称（优先使用first_name + last_name，否则使用username或email）
-                    if quality_inspector_user.first_name or quality_inspector_user.last_name:
-                        inspector_name = f"{quality_inspector_user.first_name or ''}{quality_inspector_user.last_name or ''}".strip()
-                    else:
-                        inspector_name = quality_inspector_user.username or quality_inspector_user.email or str(quality_inspector_user.id)
-                    ret['quality_inspector'] = inspector_name
-                except User.DoesNotExist:
-                    ret['quality_inspector'] = None
-            else:
-                ret['quality_inspector'] = None
+            inspector_ids = []
+            records = getattr(obj, 'quality_check_records', None) or []
+            if records:
+                seen = set()
+                for rec in records:
+                    uid = rec.get('user_id')
+                    if uid and uid not in seen:
+                        inspector_ids.append(uid)
+                        seen.add(uid)
+            if not inspector_ids:
+                quality_status = obj.quality_status or {}
+                checked_by_id = quality_status.get('checked_by')
+                if checked_by_id:
+                    inspector_ids = [checked_by_id]
+            ret['quality_inspector'] = inspector_ids
         except Exception as e:
-            # 如果获取质检人失败，不添加字段
             import logging
             logger = logging.getLogger(__name__)
             logger.warning(f"Failed to get quality inspector for task {obj.id}: {e}")
-            ret['quality_inspector'] = None
+            ret['quality_inspector'] = []
         
         return ret
 
@@ -606,8 +603,7 @@ class DataManagerTaskSerializer(TaskSerializer):
     def get_updated_by(obj):
         return [{'user_id': obj.updated_by_id}] if obj.updated_by_id else []
 
-    @staticmethod
-    def get_annotators(obj):
+    def get_annotators(self, obj):
         if not hasattr(obj, 'annotators'):
             return []
 
@@ -619,7 +615,19 @@ class DataManagerTaskSerializer(TaskSerializer):
 
         annotators = list(set(annotators))
         annotators = [a for a in annotators if a is not None]
-        return annotators if hasattr(obj, 'annotators') and annotators else []
+        if not annotators:
+            return []
+
+        # 仅返回有效用户，避免前端 Assignee->User 引用解析失败（例如系统用户或无效 ID）
+        users_qs = User.objects.filter(id__in=annotators, is_active=True)
+        request = self.context.get('request') if hasattr(self, 'context') else None
+        active_org_id = getattr(getattr(request, 'user', None), 'active_organization_id', None)
+        if active_org_id:
+            users_qs = users_qs.filter(active_organization_id=active_org_id)
+        valid_user_ids = set(users_qs.values_list('id', flat=True))
+
+        filtered = [uid for uid in annotators if uid in valid_user_ids]
+        return filtered
 
     def get_annotations_ids(self, task):
         return self._pretty_results(task, 'annotations_ids', unique=True)

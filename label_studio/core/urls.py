@@ -107,6 +107,13 @@ def datasets_view(request):
     return render(request, 'base.html', response)
 
 
+def quality_benchmark_view(request):
+    """质量基准库页面视图"""
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
 urlpatterns = [
     re_path(r'^$', views.main, name='main'),
     re_path(r'^tasks-center/$', login_required(tasks_center_view), name='tasks-center'),
@@ -116,6 +123,7 @@ urlpatterns = [
     re_path(r'^data-sources/preview/$', login_required(data_sources_view), name='data-sources-preview'),
     re_path(r'^data-standards/?$', login_required(data_standards_view), name='data-standards'),
     re_path(r'^datasets/?$', login_required(datasets_view), name='datasets'),
+    re_path(r'^quality-benchmark/?$', login_required(quality_benchmark_view), name='quality-benchmark'),
     re_path(r'^sw\.js$', views.static_file_with_host_resolver('js/sw.js', content_type='text/javascript')),
     re_path(
         r'^sw-fallback\.js$',

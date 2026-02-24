@@ -254,6 +254,7 @@ export const RoleManagementPage = () => {
           data={roles}
           columns={columns}
           isLoading={networkState === "loading"}
+          variableRowHeight
           emptyState={{
             title: "暂无角色",
             description: "系统中还没有角色数据",

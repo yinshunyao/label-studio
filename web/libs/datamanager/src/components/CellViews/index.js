@@ -7,6 +7,7 @@ export {
   Annotators as Reviewers,
   Annotators as UpdatedBy,
   Annotators as CommentAuthors,
+  Annotators as QualityInspector,
 } from "./Annotators/Annotators";
 export { AudioCell as Audio, AudioPlusCell as AudioPlus } from "./AudioCell";
 export { BooleanCell as Boolean } from "./BooleanCell";

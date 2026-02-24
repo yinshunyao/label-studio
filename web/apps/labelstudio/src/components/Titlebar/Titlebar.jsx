@@ -19,7 +19,7 @@ import { absoluteURL } from "../../utils/helpers";
 import { getUserMenuPermissions } from "../../utils/rolePermissions";
 import "./Titlebar.scss";
 
-// 菜单配置 - 与 Menubar 保持一致；高质量数据集暂时隐藏
+// 菜单配置 - 与 Menubar 保持一致；高质量数据集仅对管理员和超级管理员可见
 const getMenuConfig = () => [
   {
     title: "任务管理",
@@ -31,18 +31,18 @@ const getMenuConfig = () => [
     icon: IconFolder,
     children: [
       { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage" },
-      { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },
+      // 数据集管理菜单隐藏
+      // { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },
     ],
   },
-  // 高质量数据集暂时隐藏
-  // {
-  //   title: "高质量数据集",
-  //   icon: IconFolder,
-  //   children: [
-  //     { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
-  //     { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
-  //   ],
-  // },
+  {
+    title: "高质量数据集",
+    icon: IconFolder,
+    children: [
+      { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
+      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
+    ],
+  },
   {
     title: "系统设置",
     icon: IconPeople,

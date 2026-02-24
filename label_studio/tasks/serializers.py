@@ -835,8 +835,15 @@ class TaskWithAnnotationsAndPredictionsAndDraftsSerializer(TaskSerializer):
         annotations = task.annotations
 
         user = self._get_user()
-        if user and user.is_annotator:
-            annotations = annotations.filter(completed_by=user)
+        if user:
+            overlap = getattr(task, 'overlap', 1) or 1
+            if overlap > 1:
+                from projects.tasks_center_api import get_user_role
+                user_role = get_user_role(user)
+                if user_role == 'annotator':
+                    annotations = annotations.filter(completed_by=user)
+            elif user.is_annotator:
+                annotations = annotations.filter(completed_by=user)
 
         return AnnotationSerializer(annotations, many=True, read_only=True, default=[], context=self.context).data
 

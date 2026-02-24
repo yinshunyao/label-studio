@@ -378,7 +378,17 @@ export class DataManager {
     this.mode = mode;
     this.store.setMode(mode);
 
-    if (modeChanged) this.invoke("modeChanged", this.mode);
+    if (modeChanged) {
+      this.invoke("modeChanged", this.mode);
+
+      if (this.lsf) {
+        this.lsf.labelStream = mode === "labelstream";
+
+        if (mode === "labelstream") {
+          this.lsf.loadTask();
+        }
+      }
+    }
   }
 
   /**

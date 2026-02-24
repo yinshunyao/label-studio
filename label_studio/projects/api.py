@@ -469,7 +469,7 @@ class ProjectNextTaskAPI(generics.RetrieveAPIView):
 
         response['queue'] = queue_info
         if quality_check:
-            quality_checked, total_tasks, manual_check_percentage = _qc_progress_for_project(project)
+            quality_checked, total_tasks, manual_check_percentage, _quality_score = _qc_progress_for_project(project)
             response['quality_progress'] = quality_checked
             response['total_tasks'] = total_tasks
             response['manual_check_percentage'] = manual_check_percentage
@@ -997,10 +997,19 @@ class ProjectQualityReportAPI(generics.RetrieveAPIView):
         if total_tasks is None:
             total_tasks = Task.objects.filter(project=project).count()
         total_tasks = total_tasks or 0
-        # 已经质检的子任务数：quality_result 非 0 的子任务数
-        quality_checked_count = Task.objects.filter(
-            project=project
-        ).exclude(quality_result=0).count()
+        # 已经质检的子任务数：quality_result 非 0 且已离开质检流程的子任务数
+        # 排除仍处于 质检中/复检中/整改中 的子任务（它们可能因驳回后整改重新进入质检流程）
+        from tasks.choices import TaskStatusChoices as _TaskStatusChoices
+        quality_checked_count = (
+            Task.objects.filter(project=project)
+            .exclude(quality_result=0)
+            .exclude(task_status__in=[
+                _TaskStatusChoices.QUALITY_CHECKING,
+                _TaskStatusChoices.RECHECK,
+                _TaskStatusChoices.CORRECTION,
+            ])
+            .count()
+        )
         # 抽检比例实际值 = 已经质检的子任务数 / 子任务总数 * 100；要求仅依据任务配置「抽样检查比例」（存于 manual_check_percentage）
         # manual_check_percentage 不可为 null，默认 25 表示 25%；0 为有效值（不用 or 判断）
         _raw_pct = task_config.get('manual_check_percentage')

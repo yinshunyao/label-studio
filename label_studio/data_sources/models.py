@@ -106,8 +106,9 @@ class DataSource(models.Model):
     
     class EnableStatus(models.TextChoices):
         DISABLED = 'disabled', _('已停用')
-        SCANNING = 'scanning', _('扫描中')
+        SCANNING = 'scanning', _('启用中')  # 数据源创建/应用文件选择时的异步扫描状态
         ENABLED = 'enabled', _('已启用')
+        ERROR = 'error', _('异常')  # 异步扫描异常时的状态
     
     # Basic Information
     name = models.CharField(_('数据源名称'), max_length=255, help_text='数据源名称')
@@ -151,7 +152,7 @@ class DataSource(models.Model):
         max_length=20,
         choices=EnableStatus.choices,
         default=EnableStatus.DISABLED,
-        help_text='数据源启用状态：已停用、扫描中、已启用'
+        help_text='数据源启用状态：已停用、启用中、已启用、异常'
     )
     last_connection_test = models.DateTimeField(_('最后连接测试时间'), null=True, blank=True, help_text='最后连接测试时间')
     connection_error = models.TextField(_('连接错误信息'), blank=True, null=True, help_text='连接失败时的错误信息')
@@ -286,9 +287,8 @@ class DataSource(models.Model):
         # Sync is_enabled with enable_status
         if self.enable_status == self.EnableStatus.ENABLED:
             self.is_enabled = True
-        elif self.enable_status == self.EnableStatus.DISABLED:
+        elif self.enable_status in (self.EnableStatus.DISABLED, self.EnableStatus.SCANNING, self.EnableStatus.ERROR):
             self.is_enabled = False
-        # Note: SCANNING status doesn't change is_enabled (it remains False)
         
         super().save(*args, **kwargs)
     

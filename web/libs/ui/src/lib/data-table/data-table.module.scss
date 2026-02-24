@@ -159,3 +159,22 @@
 .bodyCellPinned {
   @apply sticky right-0 border-l border-neutral-border bg-neutral-background;
 }
+
+// 行高随内容自适应（如权限标签多行展示）
+.containerVariableRowHeight {
+  .bodyRow {
+    align-items: stretch;
+  }
+
+  .bodyCell {
+    height: auto;
+    min-height: 28px;
+    align-items: flex-start;
+
+    > * {
+      overflow: visible;
+      text-overflow: unset;
+      white-space: normal;
+    }
+  }
+}

@@ -45,6 +45,21 @@
     {% endif %}
   {% endblock %}
 
+  <!-- 在所有JS之前抑制无害的 ResizeObserver 循环错误 -->
+  <script nonce="{{request.csp_nonce}}">
+    window.addEventListener("error", function(e) {
+      if (e.message && (
+        e.message.indexOf("ResizeObserver loop") !== -1 ||
+        e.message === "ResizeObserver loop completed with undelivered notifications." ||
+        e.message === "ResizeObserver loop limit exceeded"
+      )) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        return true;
+      }
+    }, true);
+  </script>
+
   {% block app-scripts %}
   {% endblock %}
 

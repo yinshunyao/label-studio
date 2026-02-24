@@ -425,6 +425,7 @@ def get_status_filters_for_role(role):
         status_filters.update({
             'draft': '草稿',
             'starting': '启动中',
+            'pre_annotating': '预标注',
             'annotating': '标注中',
             'correction': '整改中',
             'quality_checking': '质检中',
@@ -611,6 +612,7 @@ def filter_projects_by_status(queryset, status, role):
         state_mapping = {
             'draft': ProjectStateChoices.CREATED,
             'starting': ProjectStateChoices.STARTING,
+            'pre_annotating': ProjectStateChoices.PRE_ANNOTATING,
             'annotating': [ProjectStateChoices.IN_PROGRESS, ProjectStateChoices.ANNOTATING],
             'correction': ProjectStateChoices.CORRECTION,
             'quality_checking': ProjectStateChoices.QUALITY_CHECKING,
@@ -1108,10 +1110,17 @@ class TasksCenterListAPI(generics.ListAPIView):
                     ]
                 ).count()
                 
-                # 质检进度：已质检的子任务数 = quality_result 非 0 的子任务数
-                quality_checked_count = Task.objects.filter(
-                    project=instance
-                ).exclude(quality_result=0).count()
+                # 质检进度：已质检的子任务数 = quality_result 非 0 且已离开质检流程的子任务数
+                quality_checked_count = (
+                    Task.objects.filter(project=instance)
+                    .exclude(quality_result=0)
+                    .exclude(task_status__in=[
+                        TaskStatusChoices.QUALITY_CHECKING,
+                        TaskStatusChoices.RECHECK,
+                        TaskStatusChoices.CORRECTION,
+                    ])
+                    .count()
+                )
                 # 质检第一次通过数：quality_result 为 8、9 的子任务数
                 first_pass_count = Task.objects.filter(
                     project=instance,
@@ -1129,6 +1138,14 @@ class TasksCenterListAPI(generics.ListAPIView):
                     except (TypeError, ValueError):
                         min_quality_score = None
                 
+                # 整改中子任务数：用于质检中/复检中状态下标注员判断是否展示"标注"按钮
+                has_correction_tasks = 0
+                if project_status in ('质检中', '复检中', 'QUALITY_CHECKING', 'RECHECK'):
+                    has_correction_tasks = Task.objects.filter(
+                        project=instance,
+                        task_status=TaskStatusChoices.CORRECTION,
+                    ).count()
+                
                 # 添加额外字段；manual_check_percentage 不可为 null，默认 25 表示 25%
                 item['task_config'] = {
                     **config,
@@ -1144,6 +1161,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                 item['total_tasks'] = total_tasks  # 总子任务数
                 item['quality_score'] = quality_score  # 质量分数（未启动质检为 None）
                 item['min_quality_score'] = min_quality_score  # 最低质量分数
+                item['has_correction_tasks'] = has_correction_tasks  # 整改中子任务数
                 results.append(item)
             
             response = self.get_paginated_response(results)
@@ -1209,10 +1227,17 @@ class TasksCenterListAPI(generics.ListAPIView):
                 ]
             ).count()
             
-            # 质检进度：已质检的子任务数 = quality_result 非 0 的子任务数
-            quality_checked_count = Task.objects.filter(
-                project=instance
-            ).exclude(quality_result=0).count()
+            # 质检进度：已质检的子任务数 = quality_result 非 0 且已离开质检流程的子任务数
+            quality_checked_count = (
+                Task.objects.filter(project=instance)
+                .exclude(quality_result=0)
+                .exclude(task_status__in=[
+                    TaskStatusChoices.QUALITY_CHECKING,
+                    TaskStatusChoices.RECHECK,
+                    TaskStatusChoices.CORRECTION,
+                ])
+                .count()
+            )
             # 质检第一次通过数：quality_result 为 8、9 的子任务数
             first_pass_count = Task.objects.filter(
                 project=instance,
@@ -1230,6 +1255,14 @@ class TasksCenterListAPI(generics.ListAPIView):
                 except (TypeError, ValueError):
                     min_quality_score = None
             
+            # 整改中子任务数
+            has_correction_tasks = 0
+            if project_status in ('质检中', '复检中', 'QUALITY_CHECKING', 'RECHECK'):
+                has_correction_tasks = Task.objects.filter(
+                    project=instance,
+                    task_status=TaskStatusChoices.CORRECTION,
+                ).count()
+            
             # 添加额外字段
             item['task_config'] = config
             item['task_members'] = task_members
@@ -1242,6 +1275,7 @@ class TasksCenterListAPI(generics.ListAPIView):
             item['total_tasks'] = total_tasks  # 总子任务数
             item['quality_score'] = quality_score  # 质量分数（未启动质检为 None）
             item['min_quality_score'] = min_quality_score  # 最低质量分数
+            item['has_correction_tasks'] = has_correction_tasks  # 整改中子任务数
             results.append(item)
         
         response_data = {
@@ -1310,7 +1344,7 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'template_category': data.get('template_category'),
             'template_id': template_id,
             'preannotation_enabled': data.get('preannotation_enabled', False),
-            'preannotation_model_id': data.get('preannotation_model_id'),
+            'preannotation_model': data.get('preannotation_model'),
             'confidence_threshold': data.get('confidence_threshold'),
             'label_system_id': data.get('label_system_id'),
             'labels': labels,
@@ -1324,20 +1358,36 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'quality_checkers': data.get('quality_checkers', []),
             'expert_quality_config': data.get('expert_quality_config', []),
             'quality_tag_list': _dedupe_quality_tag_list(data.get('expert_quality_config', [])),
-            # 步骤6: 审核配置
-            'review_mode': data.get('review_mode'),
-            'min_reviewers': data.get('min_reviewers'),
+            # 步骤4: 质量配置 - 基础质量规则
+            'min_quality_score': data.get('min_quality_score', 95),
+            # 步骤4: 质量配置 - 标注员基准评估
+            'enable_benchmark_assessment': data.get('enable_benchmark_assessment', False),
+            'benchmark_threshold': data.get('benchmark_threshold'),
+            'benchmark_fail_action': data.get('benchmark_fail_action'),
+            # 步骤4: 质量配置 - 3. 质检拒绝/整改策略（合并原低质量任务处理）
+            'low_quality_action': data.get('low_quality_action', 'return'),
+            'return_correction_count': data.get('return_correction_count', 2),
+            # 步骤4: 质量配置 - 质量权重配置（暂时隐藏）
+            'quality_weights': data.get('quality_weights', {}),
+            # 步骤4: 质量配置 - 标注员任务量限制
+            'limit_annotator_workload': data.get('limit_annotator_workload', False),
+            'max_daily_tasks': data.get('max_daily_tasks'),
+            'auto_suspend_on_limit': data.get('auto_suspend_on_limit', False),
+            # 步骤4: 质量配置 - 质检基础规则（已合并到基础质量规则中展示）
+            'review_mode': data.get('review_mode', 'parallel'),
+            'min_reviewers': data.get('min_reviewers', 1),
             'require_manager_approval': data.get('require_manager_approval', True),
             'auto_assign_reviewers': data.get('auto_assign_reviewers', True),
             'review_completion_condition': data.get('review_completion_condition'),
             'sampling_review_percentage': data.get('sampling_review_percentage'),
-            'reject_action': data.get('reject_action'),
-            'correction_limit': data.get('correction_limit'),
+            # “质检不通过后处理”选项暂时隐藏：固定默认策略，不使用前端传入值
+            'reject_action': 'return_to_annotator',
+            'correction_limit': '2',
             'require_reject_reason': data.get('require_reject_reason', True),
-            'review_manual_only': data.get('review_manual_only', False),
-            'review_completed_only': data.get('review_completed_only', True),
+            # 步骤4: 质量配置 - 质检任务排序
             'review_sort_mode': data.get('review_sort_mode'),
-            'show_consistency_diff': data.get('show_consistency_diff', True),
+            # 步骤4: 质量配置 - 质检辅助参考
+            'show_consistency_diff': data.get('show_consistency_diff', False),
             'show_standard_ref': data.get('show_standard_ref', True),
         }
         
@@ -1580,7 +1630,7 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'template_category': data.get('template_category') if data_has_field('template_category') else existing_config.get('template_category'),
             'template_id': template_id,
             'preannotation_enabled': data.get('preannotation_enabled', False) if data_has_field('preannotation_enabled') else existing_config.get('preannotation_enabled', False),
-            'preannotation_model_id': data.get('preannotation_model_id') if data_has_field('preannotation_model_id') else existing_config.get('preannotation_model_id'),
+            'preannotation_model': data.get('preannotation_model') if data_has_field('preannotation_model') else existing_config.get('preannotation_model') or existing_config.get('preannotation_model_id'),
             'confidence_threshold': data.get('confidence_threshold') if data_has_field('confidence_threshold') else existing_config.get('confidence_threshold'),
             'label_system_id': data.get('label_system_id') if data_has_field('label_system_id') else existing_config.get('label_system_id'),
             'labels': labels,
@@ -1597,20 +1647,36 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'quality_tag_list': _dedupe_quality_tag_list(
                 data.get('expert_quality_config', []) if data_has_field('expert_quality_config') else existing_config.get('expert_quality_config', [])
             ),
-            # 步骤6: 审核配置
-            'review_mode': data.get('review_mode') if data_has_field('review_mode') else existing_config.get('review_mode'),
-            'min_reviewers': data.get('min_reviewers') if data_has_field('min_reviewers') else existing_config.get('min_reviewers'),
+            # 步骤4: 质量配置 - 基础质量规则
+            'min_quality_score': data.get('min_quality_score', 95) if data_has_field('min_quality_score') else existing_config.get('min_quality_score', 95),
+            # 步骤4: 质量配置 - 标注员基准评估
+            'enable_benchmark_assessment': data.get('enable_benchmark_assessment', False) if data_has_field('enable_benchmark_assessment') else existing_config.get('enable_benchmark_assessment', False),
+            'benchmark_threshold': data.get('benchmark_threshold') if data_has_field('benchmark_threshold') else existing_config.get('benchmark_threshold'),
+            'benchmark_fail_action': data.get('benchmark_fail_action') if data_has_field('benchmark_fail_action') else existing_config.get('benchmark_fail_action'),
+            # 步骤4: 质量配置 - 3. 质检拒绝/整改策略（合并原低质量任务处理）
+            'low_quality_action': data.get('low_quality_action', 'return') if data_has_field('low_quality_action') else existing_config.get('low_quality_action', 'return'),
+            'return_correction_count': data.get('return_correction_count', 2) if data_has_field('return_correction_count') else existing_config.get('return_correction_count', 2),
+            # 步骤4: 质量配置 - 质量权重配置（暂时隐藏）
+            'quality_weights': data.get('quality_weights', {}) if data_has_field('quality_weights') else existing_config.get('quality_weights', {}),
+            # 步骤4: 质量配置 - 标注员任务量限制
+            'limit_annotator_workload': data.get('limit_annotator_workload', False) if data_has_field('limit_annotator_workload') else existing_config.get('limit_annotator_workload', False),
+            'max_daily_tasks': data.get('max_daily_tasks') if data_has_field('max_daily_tasks') else existing_config.get('max_daily_tasks'),
+            'auto_suspend_on_limit': data.get('auto_suspend_on_limit', False) if data_has_field('auto_suspend_on_limit') else existing_config.get('auto_suspend_on_limit', False),
+            # 步骤4: 质量配置 - 质检基础规则（已合并到基础质量规则中展示）
+            'review_mode': data.get('review_mode', 'parallel') if data_has_field('review_mode') else existing_config.get('review_mode', 'parallel'),
+            'min_reviewers': data.get('min_reviewers', 1) if data_has_field('min_reviewers') else existing_config.get('min_reviewers', 1),
             'require_manager_approval': data.get('require_manager_approval', True) if data_has_field('require_manager_approval') else existing_config.get('require_manager_approval', True),
             'auto_assign_reviewers': data.get('auto_assign_reviewers', True) if data_has_field('auto_assign_reviewers') else existing_config.get('auto_assign_reviewers', True),
             'review_completion_condition': data.get('review_completion_condition') if data_has_field('review_completion_condition') else existing_config.get('review_completion_condition'),
             'sampling_review_percentage': data.get('sampling_review_percentage') if data_has_field('sampling_review_percentage') else existing_config.get('sampling_review_percentage'),
-            'reject_action': data.get('reject_action') if data_has_field('reject_action') else existing_config.get('reject_action'),
-            'correction_limit': data.get('correction_limit') if data_has_field('correction_limit') else existing_config.get('correction_limit'),
+            # “质检不通过后处理”选项暂时隐藏：固定默认策略，不使用前端传入值
+            'reject_action': 'return_to_annotator',
+            'correction_limit': '2',
             'require_reject_reason': data.get('require_reject_reason', True) if data_has_field('require_reject_reason') else existing_config.get('require_reject_reason', True),
-            'review_manual_only': data.get('review_manual_only', False) if data_has_field('review_manual_only') else existing_config.get('review_manual_only', False),
-            'review_completed_only': data.get('review_completed_only', True) if data_has_field('review_completed_only') else existing_config.get('review_completed_only', True),
+            # 步骤4: 质量配置 - 质检任务排序
             'review_sort_mode': data.get('review_sort_mode') if data_has_field('review_sort_mode') else existing_config.get('review_sort_mode'),
-            'show_consistency_diff': data.get('show_consistency_diff', True) if data_has_field('show_consistency_diff') else existing_config.get('show_consistency_diff', True),
+            # 步骤4: 质量配置 - 质检辅助参考
+            'show_consistency_diff': data.get('show_consistency_diff', False) if data_has_field('show_consistency_diff') else existing_config.get('show_consistency_diff', False),
             'show_standard_ref': data.get('show_standard_ref', True) if data_has_field('show_standard_ref') else existing_config.get('show_standard_ref', True),
         }
         
@@ -1999,6 +2065,55 @@ class TaskStartAPI(generics.GenericAPIView):
                 {'error': f'只有草稿状态的任务才能启动，当前状态: {current_state}'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        
+        # 数据源配置验证：启动任务前必须已配置数据源，且数据源中数据量不为空
+        task_config = project.task_config_draft or project.task_config or {}
+        config_data_source_id = task_config.get('dataset_id') or task_config.get('data_source_id')
+        if not config_data_source_id:
+            return Response(
+                {'error': '请先配置数据源后再启动任务'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # 校验数据源是否存在且数据量大于0
+        from data_sources.models import DataSource
+        from datasets.models import Dataset
+        data_source_obj = None
+        try:
+            data_source_obj = DataSource.objects.filter(id=config_data_source_id).first()
+        except Exception:
+            pass
+        if not data_source_obj:
+            # 兼容旧任务：尝试按数据集解析
+            try:
+                dataset_obj = Dataset.objects.get(id=config_data_source_id)
+                data_source_obj = dataset_obj.data_source
+            except Dataset.DoesNotExist:
+                pass
+        if not data_source_obj:
+            return Response(
+                {'error': '配置的数据源不存在，请重新配置数据源后再启动任务'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        # 校验数据源数据量：data_count 为数据源文件数量
+        if not data_source_obj.data_count or data_source_obj.data_count <= 0:
+            return Response(
+                {'error': '当前数据源暂无数据，请先在数据资产中配置数据后再启动任务'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # 预标注配置验证：如果开启了预标注，需要在启动时同步验证配置
+        # 系统提示词的实际生成延迟到子任务创建完成后（在 _transition_to_pre_annotating 中）
+        if task_config.get('preannotation_enabled'):
+            from pre_annotate.prompt_generator import validate_pre_annotate_config
+            # 先用 draft 配置临时更新 project 对象进行验证（不保存）
+            _temp_label_config = project.label_config
+            pre_annotate_error = validate_pre_annotate_config(project)
+            if pre_annotate_error:
+                return Response(
+                    {'error': f'预标注配置验证失败: {pre_annotate_error}'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
         
         # 使用事务确保状态转换和保存的原子性
         with transaction.atomic():
@@ -2963,6 +3078,7 @@ class BatchAnnotateAPI(generics.GenericAPIView):
                     if annotator_ids:
                         all_completed = all(
                             annotation_status.get(uid) == 'completed'
+                            or (isinstance(annotation_status.get(uid), dict) and annotation_status[uid].get('status') == 'completed')
                             for uid in annotator_ids
                         )
                         if all_completed:
@@ -2973,7 +3089,20 @@ class BatchAnnotateAPI(generics.GenericAPIView):
                         annotation_status['file_status'] = 'completed'
                     
                     task.annotation_status = annotation_status
-                    task.save()
+                    update_fields = ['annotation_status']
+
+                    # 所有标注员完成后，切换 task_status
+                    overlap = task.overlap or 1
+                    current_status = str(task.task_status).strip()
+                    if current_status == '标注中' and annotation_status.get('file_status') == 'completed' and overlap > 1:
+                        calculate_consistency = task_config.get('calculate_consistency', False)
+                        if calculate_consistency:
+                            task.task_status = '一致性计算'
+                        else:
+                            task.task_status = '质检中'
+                        update_fields.append('task_status')
+
+                    task.save(update_fields=update_fields, skip_fsm=True)
             
             return Response({'message': '全部标注成功', 'count': len(task_ids)})
         
@@ -2994,7 +3123,15 @@ class BatchAnnotateAPI(generics.GenericAPIView):
                     annotation_status[str(request.user.id)] = 'pending'
                     annotation_status['file_status'] = 'in_progress'
                     task.annotation_status = annotation_status
-                    task.save()
+                    update_fields = ['annotation_status']
+
+                    # 如果任务已推进到质检中/一致性计算，撤销后需要回退到标注中
+                    current_status = str(task.task_status).strip()
+                    if current_status in ('质检中', '一致性计算'):
+                        task.task_status = '标注中'
+                        update_fields.append('task_status')
+
+                    task.save(update_fields=update_fields, skip_fsm=True)
             
             return Response({'message': '全部撤销成功', 'count': len(task_ids)})
         
@@ -3136,6 +3273,10 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
             
+            task_config = project.task_config or {}
+            review_mode = task_config.get('review_mode', 'parallel')
+            min_reviewers = task_config.get('min_reviewers', 1)
+            
             for task in valid_tasks:
                 quality_status = task.quality_status or {}
                 t_status = task.task_status
@@ -3144,14 +3285,46 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
                 )
                 if action == 'approve_all':
                     quality_status['status'] = 'passed'
-                    task.task_status = TaskStatusChoices.REVIEWING
-                    task.quality_result = 9 if is_first_round else 2
                     task.reject_result = task.reject_result or 0
+                    
+                    if review_mode == 'sequential':
+                        records = list(task.quality_check_records or [])
+                        user_id = request.user.id
+                        now_str = timezone.now().isoformat()
+                        existing_idx = None
+                        for idx, rec in enumerate(records):
+                            if rec.get('user_id') == user_id:
+                                existing_idx = idx
+                                break
+                        record_entry = {
+                            'user_id': user_id,
+                            'action': 'approve',
+                            'has_modification': False,
+                            'checked_at': now_str,
+                            'updated': existing_idx is not None,
+                        }
+                        if existing_idx is not None:
+                            records[existing_idx] = record_entry
+                        else:
+                            records.append(record_entry)
+                        task.quality_check_records = records
+                        approved_count = sum(
+                            1 for r in records
+                            if r.get('action') in ('approve', 'approve_with_modification')
+                        )
+                        if approved_count >= min_reviewers:
+                            task.quality_result = 9 if is_first_round else 2
+                            task.task_status = TaskStatusChoices.REVIEWING
+                    else:
+                        task.quality_result = 9 if is_first_round else 2
+                        task.task_status = TaskStatusChoices.REVIEWING
                 elif action == 'reject_all':
                     quality_status['status'] = 'rejected'
-                    task.task_status = TaskStatusChoices.CORRECTION
                     task.quality_result = 1
                     task.reject_result = 2 if (task.reject_result or 0) >= 1 else 1
+                    task.task_status = TaskStatusChoices.CORRECTION
+                    if review_mode == 'sequential':
+                        task.quality_check_records = []
                 else:
                     return Response(
                         {'error': '无效的操作'},
@@ -3161,6 +3334,21 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
                 quality_status['checked_at'] = timezone.now().isoformat()
                 task.quality_status = quality_status
                 task.save()
+                
+                # 写入操作记录
+                from tasks.models import TaskOperationLog
+                batch_log_action = 'qc_approved' if action == 'approve_all' else 'qc_rejected'
+                TaskOperationLog.objects.create(
+                    task=task,
+                    project=project,
+                    user=request.user,
+                    action=batch_log_action,
+                    extra_data={
+                        'batch': True,
+                        'quality_result': task.quality_result,
+                        'task_status': str(task.task_status),
+                    },
+                )
         
         action_name = '通过' if action == 'approve_all' else '驳回'
         processed_count = len(valid_tasks)
@@ -3267,6 +3455,16 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
         
         action = request.data.get('action')
         has_modification = request.data.get('has_modification', False)
+        reject_reason = request.data.get('reject_reason', '')
+        
+        # 如果配置了"拒绝时必须填写整改原因"且为驳回操作，检查是否提供了整改原因
+        task_config = project.task_config or {}
+        require_reject_reason = task_config.get('require_reject_reason', True)
+        if action == 'reject' and require_reject_reason and not reject_reason.strip():
+            return Response(
+                {'error': '请填写整改原因'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
         
         with transaction.atomic():
             # 1. 更新任务的质检状态
@@ -3304,42 +3502,129 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
                     else:
                         task.expert_result = 2 if action == 'approve' and not has_modification else 3
             else:
+                # 非专家角色（质检员）：根据质检模式分别处理 quality_result 和 task_status
                 is_first_round = task_status in (
                     TaskStatusChoices.QUALITY_CHECKING, 'QUALITY_CHECKING', 'quality_checking', '质检中'
                 )
-                if action == 'reject':
-                    task.quality_result = 1  # 驳回
-                    task.reject_result = 2 if (task.reject_result or 0) >= 1 else 1  # 第二次驳回 / 第一次驳回
-                elif action == 'approve' or action == 'approve_with_modification':
-                    task.reject_result = task.reject_result or 0  # 接受不改变 reject_result
-                    if is_first_round:
-                        task.quality_result = 9 if action == 'approve' and not has_modification else 8  # 第一次通过 / 第一次修改接受
+                
+                # 获取质检模式配置
+                task_config = project.task_config or {}
+                review_mode = task_config.get('review_mode', 'parallel')
+                min_reviewers = task_config.get('min_reviewers', 1)
+                
+                if review_mode == 'sequential':
+                    # 顺序质检模式：记录质检结果，判断是否达到最少质检人数
+                    # quality_result 仅在顺序质检最终完成时更新，中间状态不更新
+                    records = list(task.quality_check_records or [])
+                    user_id = request.user.id
+                    now_str = timezone.now().isoformat()
+                    
+                    existing_idx = None
+                    for idx, rec in enumerate(records):
+                        if rec.get('user_id') == user_id:
+                            existing_idx = idx
+                            break
+                    
+                    record_entry = {
+                        'user_id': user_id,
+                        'action': action,
+                        'has_modification': has_modification,
+                        'checked_at': now_str,
+                        'updated': existing_idx is not None,
+                    }
+                    
+                    if existing_idx is not None:
+                        records[existing_idx] = record_entry
                     else:
-                        task.quality_result = 2 if action == 'approve' and not has_modification else 3  # 二次质检接受 / 二次修改接受
-            
-            # 2. 更新子任务状态 (task.task_status)
-            # 根据质检操作的结果，更新子任务状态：
-            # - 驳回 -> 整改中 (CORRECTION)
-            # - 接受/修改接受 -> 审核中 (REVIEWING)
-            from tasks.choices import TaskStatusChoices
-            
-            if action == 'reject':
-                task.task_status = TaskStatusChoices.CORRECTION
-                logger.info(
-                    f"Updated task {task_id} task_status to CORRECTION (整改中) after reject action"
-                )
-            elif action == 'approve' or action == 'approve_with_modification':
-                task.task_status = TaskStatusChoices.REVIEWING
-                logger.info(
-                    f"Updated task {task_id} task_status to REVIEWING (审核中) after approve action"
-                )
+                        records.append(record_entry)
+                    
+                    task.quality_check_records = records
+                    
+                    if action == 'reject':
+                        task.quality_result = 1  # 驳回
+                        task.reject_result = 2 if (task.reject_result or 0) >= 1 else 1
+                        task.task_status = TaskStatusChoices.CORRECTION
+                        task.quality_check_records = []
+                        logger.info(
+                            f"Sequential QC: task {task_id} rejected by user {user_id}, "
+                            f"quality_result=1, status -> CORRECTION"
+                        )
+                    elif action in ('approve', 'approve_with_modification'):
+                        task.reject_result = task.reject_result or 0
+                        approved_count = sum(
+                            1 for r in records
+                            if r.get('action') in ('approve', 'approve_with_modification')
+                        )
+                        if approved_count >= min_reviewers:
+                            # 顺序质检完成：更新 quality_result 并切换到审核中
+                            if is_first_round:
+                                task.quality_result = 9 if action == 'approve' and not has_modification else 8
+                            else:
+                                task.quality_result = 2 if action == 'approve' and not has_modification else 3
+                            task.task_status = TaskStatusChoices.REVIEWING
+                            logger.info(
+                                f"Sequential QC: task {task_id} approved by {approved_count}/{min_reviewers} reviewers, "
+                                f"quality_result={task.quality_result}, status -> REVIEWING"
+                            )
+                        else:
+                            # 未达到最少质检人数：不更新 quality_result，保持质检中状态
+                            # 确保质检进度统计不会误计未完成顺序质检的子任务
+                            logger.info(
+                                f"Sequential QC: task {task_id} approved by {approved_count}/{min_reviewers} reviewers, "
+                                f"quality_result unchanged (={task.quality_result}), status stays QUALITY_CHECKING"
+                            )
+                else:
+                    # 并行质检模式（默认）：每个子任务只需一个质检员，立即更新 quality_result 和 task_status
+                    if action == 'reject':
+                        task.quality_result = 1  # 驳回
+                        task.reject_result = 2 if (task.reject_result or 0) >= 1 else 1
+                        task.task_status = TaskStatusChoices.CORRECTION
+                        logger.info(
+                            f"Updated task {task_id} task_status to CORRECTION (整改中) after reject action"
+                        )
+                    elif action == 'approve' or action == 'approve_with_modification':
+                        task.reject_result = task.reject_result or 0
+                        if is_first_round:
+                            task.quality_result = 9 if action == 'approve' and not has_modification else 8
+                        else:
+                            task.quality_result = 2 if action == 'approve' and not has_modification else 3
+                        task.task_status = TaskStatusChoices.REVIEWING
+                        logger.info(
+                            f"Updated task {task_id} task_status to REVIEWING (审核中) after approve action"
+                        )
             
             task.save()
             
+            # 2.0 写入操作记录
+            from tasks.models import TaskOperationLog
+            log_action_map = {
+                'reject': 'qc_rejected',
+                'approve': 'qc_approved',
+                'approve_with_modification': 'qc_approved_with_modification',
+            }
+            log_action = log_action_map.get(action, action)
+            if action == 'approve' and has_modification:
+                log_action = 'qc_approved_with_modification'
+            TaskOperationLog.objects.create(
+                task=task,
+                project=project,
+                user=request.user,
+                action=log_action,
+                reject_reason=reject_reason if action == 'reject' else '',
+                extra_data={
+                    'has_modification': has_modification,
+                    'quality_result': task.quality_result,
+                    'task_status': str(task.task_status),
+                },
+            )
+            
+            # 2.1 释放当前用户的任务锁，确保其他质检员（尤其是顺序质检模式下）可以立即领取该任务
+            task.release_lock(request.user)
+            
             # 3. 更新项目状态
-            # 根据质检操作的结果，更新项目状态：
-            # - 驳回 -> 整改中 (CORRECTION)
-            # - 接受/修改接受 -> 审核中 (REVIEWING)
+            # task_status_changed 用于判断顺序质检中间状态是否需要更新项目状态
+            task_status_changed = task.task_status != task_status
+            
             from fsm.state_manager import StateManager
             from fsm.state_choices import ProjectStateChoices
             from fsm.state_models import ProjectState
@@ -3357,7 +3642,6 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
             if latest_state_record:
                 current_project_state = latest_state_record.state
             else:
-                # 如果数据库中没有状态记录，尝试使用StateManager获取（可能从缓存获取）
                 current_project_state = StateManager.get_current_state_value(project)
             
             # 检查 FSM 是否启用
@@ -3385,6 +3669,13 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
                     target_state = None
                     transition_name = None
                     reason = None
+                
+                # 顺序质检中间状态（通过但未达到最少质检人数），task_status未变，不更新项目状态
+                if not task_status_changed:
+                    target_state = None
+                    logger.info(
+                        f"Task {task_id} status unchanged (sequential QC intermediate), skipping project state update"
+                    )
                 
                 if target_state:
                     # 如果 FSM 未启用，直接创建状态记录
@@ -3615,5 +3906,53 @@ class UserDisplaySettingsAPI(generics.GenericAPIView):
         return Response({
             'message': '设置更新成功',
             'show_annotations': show_annotations,
+        })
+
+
+class TaskOperationLogAPI(generics.GenericAPIView):
+    """子任务操作记录查询API"""
+    permission_classes = [IsAuthenticated]
+    
+    def get(self, request, project_id, task_id):
+        """查询子任务的所有操作记录"""
+        from tasks.models import Task, TaskOperationLog
+        
+        project = generics.get_object_or_404(
+            Project.objects.filter(organization=request.user.active_organization),
+            pk=project_id
+        )
+        
+        task = generics.get_object_or_404(
+            Task.objects.filter(project=project),
+            pk=task_id
+        )
+        
+        logs = TaskOperationLog.objects.filter(
+            task=task, project=project
+        ).select_related('user').order_by('-created_at')
+        
+        results = []
+        for log in logs:
+            user_data = None
+            if log.user:
+                user_data = {
+                    'id': log.user.id,
+                    'first_name': log.user.first_name,
+                    'last_name': log.user.last_name,
+                    'email': log.user.email,
+                }
+            results.append({
+                'id': log.id,
+                'action': log.action,
+                'action_display': TaskOperationLog.ACTION_DISPLAY_MAP.get(log.action, log.action),
+                'user': user_data,
+                'reject_reason': log.reject_reason or None,
+                'extra_data': log.extra_data,
+                'created_at': log.created_at.isoformat() if log.created_at else None,
+            })
+        
+        return Response({
+            'count': len(results),
+            'results': results,
         })
 

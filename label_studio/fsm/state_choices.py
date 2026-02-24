@@ -65,9 +65,13 @@ class ProjectStateChoices(models.TextChoices):
     CREATED = 'CREATED', _('Created')  # 草稿
     STARTING = 'STARTING', _('Starting')  # 启动中
 
+    # Pre-annotation State
+    PRE_ANNOTATING = 'PRE_ANNOTATING', _('Pre-Annotating')  # 预标注
+
     # Work States
     IN_PROGRESS = 'IN_PROGRESS', _('In Progress')  # 标注中
     ANNOTATING = 'ANNOTATING', _('Annotating')  # 标注中（别名）
+    CONSISTENCY_CALCULATING = 'CONSISTENCY_CALCULATING', _('Consistency Calculating')  # 一致性计算
     CORRECTION = 'CORRECTION', _('Correction')  # 整改中
     QUALITY_CHECKING = 'QUALITY_CHECKING', _('Quality Checking')  # 质检中
     RECHECK = 'RECHECK', _('Recheck')  # 复检中

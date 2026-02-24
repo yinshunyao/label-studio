@@ -3,6 +3,7 @@ import type { FC } from "react";
 import { cn } from "../../../utils/bem";
 import { Comments as CommentsComponent } from "../../Comments/Comments";
 import { AnnotationHistory } from "../../CurrentEntity/AnnotationHistory";
+import { OperationLogs } from "../../OperationLogs/OperationLogs";
 import { PanelBase, type PanelProps } from "../PanelBase";
 import "./DetailsPanel.scss";
 import { RegionDetailsMain, RegionDetailsMeta } from "./RegionDetails";
@@ -156,21 +157,8 @@ const InfoTab: FC<any> = inject("store")(
 const GeneralPanel: FC<any> = inject("store")(
   observer(function GeneralPanel({ store, currentEntity }: any): JSX.Element {
     const { relationStore } = currentEntity;
-    const showAnnotationHistory = store.hasInterface("annotations:history");
     return (
       <>
-        <div className={cn("details").elem("section").toClassName()}>
-          <AnnotationHistory
-            inline
-            enabled={showAnnotationHistory}
-            sectionHeader={
-              <>
-                标注历史
-                <span>#{currentEntity.pk ?? currentEntity.id}</span>
-              </>
-            }
-          />
-        </div>
         <div className={cn("details").elem("section").toClassName()}>
           <div className={cn("details").elem("view-control").toClassName()}>
             <div className={cn("details").elem("section-head").toClassName()}>关系 ({relationStore.size})</div>
@@ -213,9 +201,24 @@ const SelectedRegion: FC<{ region: any }> = observer(function SelectedRegion({ r
   return <RegionItem region={region} mainDetails={RegionDetailsMain} metaDetails={RegionDetailsMeta} />;
 });
 
+const OperationLogTab: FC<any> = inject("store")(
+  observer(function OperationLogTab({ store }: any): JSX.Element {
+    return (
+      <>
+        <div className={cn("operation-log").toClassName()}>
+          <div className={cn("operation-log").elem("section-tab").toClassName()}>
+            <OperationLogs inline />
+          </div>
+        </div>
+      </>
+    );
+  }),
+);
+
 export const Comments = CommentsTab;
 export const History = HistoryTab;
 export const Relations = RelationsTab;
 export const Info = InfoTab;
+export const OperationLog = OperationLogTab;
 export const Details = observer(DetailsComponent);
 export const DetailsPanel = observer(DetailsPanelComponent);

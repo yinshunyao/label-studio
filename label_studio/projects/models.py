@@ -395,6 +395,15 @@ class Project(ProjectMixin, FsmHistoryStateModel):
         help_text='项目状态',
     )
 
+    # 预标注系统提示词：在任务启动时同步生成，保存到数据库方便定位或重启后直接使用
+    pre_annotate_system_prompt = models.TextField(
+        _('pre annotate system prompt'),
+        null=True,
+        blank=True,
+        default=None,
+        help_text='预标注系统提示词，基于标注界面html和标注格式生成',
+    )
+
     def __init__(self, *args, **kwargs):
         super(Project, self).__init__(*args, **kwargs)
         # This check is required because deferred fields cause issues with evaluating lazy (deferred) fields if read directly, which means that any attempt to optimize a queryset involving projects

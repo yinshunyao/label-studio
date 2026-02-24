@@ -579,7 +579,16 @@ class ProjectStateAPI(APIView):
                     TaskStatusChoices.RECHECKING,
                 ],
             ).count()
-            quality_checked_count = Task.objects.filter(project=project).exclude(quality_result=0).count()
+            quality_checked_count = (
+                Task.objects.filter(project=project)
+                .exclude(quality_result=0)
+                .exclude(task_status__in=[
+                    TaskStatusChoices.QUALITY_CHECKING,
+                    TaskStatusChoices.RECHECK,
+                    TaskStatusChoices.CORRECTION,
+                ])
+                .count()
+            )
             first_pass_count = Task.objects.filter(
                 project=project,
                 quality_result__in=(8, 9),
@@ -790,6 +799,21 @@ class ProjectActionsAPI(APIView):
                 f'next_task quality_check: project={project.id}, '
                 f'tasks before 质检中/复检中 filter={before_qc_filter}, after={after_qc_filter}'
             )
+
+        # 标注员整改模式：项目处于质检中/复检中，非质检模式的 next_task 请求，仅分发整改中的子任务
+        if action_id == 'next_task' and not getattr(prepare_params, 'quality_check', False):
+            from projects.choices import ProjectStatusChoices
+            from tasks.choices import TaskStatusChoices
+
+            project_status = project.project_status
+            if project_status in [ProjectStatusChoices.QUALITY_CHECKING, ProjectStatusChoices.RECHECK]:
+                before_correction_filter = queryset.count()
+                queryset = queryset.filter(task_status=TaskStatusChoices.CORRECTION)
+                after_correction_filter = queryset.count()
+                logger.info(
+                    f'next_task correction_mode: project={project.id}, project_status={project_status}, '
+                    f'tasks before 整改中 filter={before_correction_filter}, after={after_correction_filter}'
+                )
 
         # wrong action id
         if action_id is None:

@@ -29,7 +29,13 @@ from .serializers import (
     DataSourcePreviewSerializer,
     DataSourceFileSerializer,
 )
-from .utils import test_storage_connection, list_storage_files, scan_data_source_files, scan_data_source_files_async
+from .utils import (
+    test_storage_connection,
+    list_storage_files,
+    scan_data_source_files,
+    scan_data_source_files_async,
+    apply_selected_files_async,
+)
 from core.redis import start_job_async_or_sync
 
 logger = logging.getLogger(__name__)
@@ -132,7 +138,35 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                         queryset = _filter_queryset_by_scenario_ids(queryset, l2_ids)
         
         return queryset.order_by('-created_at')
-    
+
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        self._maybe_apply_selected_files(instance)
+
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        self._maybe_apply_selected_files(instance)
+
+    def _maybe_apply_selected_files(self, data_source):
+        """If connection_config has selected_data_items, set status to 启用中 and trigger async apply.
+        Async task on success sets 已启用, on exception sets 异常.
+        """
+        config = data_source.connection_config or {}
+        selected = config.get('selected_data_items')
+        if selected is None or not isinstance(selected, list):
+            return
+        data_source.enable_status = DataSource.EnableStatus.SCANNING
+        data_source.is_enabled = False
+        data_source.save(update_fields=['enable_status', 'is_enabled'])
+        start_job_async_or_sync(
+            apply_selected_files_async,
+            data_source.id,
+            queue_name='default',
+            job_timeout=3600,
+            redis=True,
+        )
+        logger.info(f'Queued apply_selected_files for data source {data_source.id} ({len(selected)} items), status=启用中')
+
     @extend_schema(
         summary='List business scenarios',
         description='Return business scenario tree from scenario.json (two-level: level 1 and level 2)',
@@ -338,9 +372,10 @@ class DataSourceViewSet(viewsets.ModelViewSet):
     
     @extend_schema(
         summary='Preview files from data source',
-        description='Preview files available in the data source',
+        description='Preview files available in the data source. Use recursive=1 for local storage to list files in all subdirectories.',
         parameters=[
             OpenApiParameter(name='limit', type=int, description='Maximum number of files to return', required=False),
+            OpenApiParameter(name='recursive', type=int, description='If 1, list files recursively (local storage only)', required=False),
         ],
         responses={200: DataSourceFileSerializer(many=True)},
     )
@@ -349,8 +384,9 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         """Preview files from the data source"""
         data_source = self.get_object()
         limit = int(request.query_params.get('limit', 100))
-        
-        result = list_storage_files(data_source, limit=limit)
+        recursive = request.query_params.get('recursive', '0') in ('1', 'true', 'yes')
+
+        result = list_storage_files(data_source, limit=limit, recursive=recursive)
         
         if result.get('success'):
             files = result.get('files', [])
@@ -517,10 +553,12 @@ class LocalStorageBrowserAPI(APIView):
     
     @extend_schema(
         summary='Browse local storage directory',
-        description='Browse directories and files in local storage',
+        description='Browse directories and files in local storage. Use recursive=1 to list all files under path (flat list).',
         parameters=[
             OpenApiParameter(name='path', type=str, description='Relative path from data root', required=False),
             OpenApiParameter(name='file_filter', type=str, description='File filter pattern (wildcard or regex)', required=False),
+            OpenApiParameter(name='recursive', type=int, description='If 1, return all files recursively (flat list, no directories)', required=False),
+            OpenApiParameter(name='limit', type=int, description='Max files when recursive=1', required=False),
         ],
         responses={200: OpenApiResponse(description='Directory and file list')},
     )
@@ -528,37 +566,78 @@ class LocalStorageBrowserAPI(APIView):
         """Browse directory and file list"""
         relative_path = request.query_params.get('path', '')
         file_filter = request.query_params.get('file_filter', '')
-        
+        recursive = request.query_params.get('recursive', '0') in ('1', 'true', 'yes')
+        limit = int(request.query_params.get('limit', 5000))
+
         try:
             abs_path = self._get_absolute_path(relative_path)
-            
+
             if not abs_path.exists():
                 return Response({
                     'success': False,
                     'error': '路径不存在',
                 }, status=status.HTTP_404_NOT_FOUND)
-            
+
             if not abs_path.is_dir():
                 return Response({
                     'success': False,
                     'error': '路径不是目录',
                 }, status=status.HTTP_400_BAD_REQUEST)
-            
+
             # Setup file filter pattern
             from .utils import parse_file_filter_to_regex
             pattern = parse_file_filter_to_regex(file_filter)
-            
-            # List directories and files
+
+            if recursive:
+                # Recursively list all files (flat), for step 5 file selection without data source ID
+                files = []
+                try:
+                    for item in sorted(abs_path.rglob('*')):
+                        if len(files) >= limit:
+                            break
+                        try:
+                            if not item.is_file():
+                                continue
+                            if pattern and not pattern.match(item.name):
+                                continue
+                            stat = item.stat()
+                            try:
+                                rel_to_base = str(item.relative_to(abs_path))
+                            except ValueError:
+                                rel_to_base = item.name
+                            item_relative_path = str(Path(relative_path) / rel_to_base) if relative_path else rel_to_base
+                            files.append({
+                                'name': item.name,
+                                'type': 'file',
+                                'size': stat.st_size,
+                                'last_modified': stat.st_mtime,
+                                'relative_path': item_relative_path,
+                            })
+                        except (OSError, PermissionError):
+                            continue
+                except PermissionError:
+                    return Response({
+                        'success': False,
+                        'error': '没有权限访问该目录',
+                    }, status=status.HTTP_403_FORBIDDEN)
+                return Response({
+                    'success': True,
+                    'path': relative_path,
+                    'files': files,
+                    'total': len(files),
+                }, status=status.HTTP_200_OK)
+
+            # Non-recursive: list one level (directories + files)
             directories = []
             files = []
-            
+
             try:
                 for item in sorted(abs_path.iterdir()):
                     try:
                         # Apply file filter for files only
                         if item.is_file() and pattern and not pattern.match(item.name):
                             continue
-                        
+
                         stat = item.stat()
                         # Build relative path for file access
                         item_relative_path = str(Path(relative_path) / item.name) if relative_path else item.name
@@ -581,7 +660,7 @@ class LocalStorageBrowserAPI(APIView):
                     'success': False,
                     'error': '没有权限访问该目录',
                 }, status=status.HTTP_403_FORBIDDEN)
-            
+
             return Response({
                 'success': True,
                 'path': relative_path,

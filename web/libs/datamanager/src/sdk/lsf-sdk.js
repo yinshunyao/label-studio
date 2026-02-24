@@ -24,6 +24,7 @@ const DEFAULT_INTERFACES = [
   "predictions:menu", // right menu with prediction items
   "annotations:menu", // right menu with annotation items
   "annotations:current",
+  "annotations:history",
   "side-column", // entity
   "edit-history", // undo/redo
 ];
@@ -327,8 +328,15 @@ export class LSFWrapper {
             taskValue: raw?.task,
             hasQcProgress: !!(raw?.qcProgress),
           });
+          // 每日任务量限制：返回 { task: null, dailyLimitReached, completedToday, maxDailyTasks }
+          if (raw && typeof raw === "object" && raw.dailyLimitReached) {
+            nextTask = null;
+            const lsfStoreForDailyLimit = typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
+            if (lsfStoreForDailyLimit && typeof lsfStoreForDailyLimit.setDailyLimit === "function") {
+              lsfStoreForDailyLimit.setDailyLimit(raw.completedToday ?? 0, raw.maxDailyTasks ?? 0);
+            }
           // 质检模式可能返回 { task, qcProgress }；标注模式可能返回 { task, annotationProgress }
-          if (raw && typeof raw === "object" && "task" in raw && raw.qcProgress) {
+          } else if (raw && typeof raw === "object" && "task" in raw && raw.qcProgress) {
             nextTask = raw.task;
             qcProgress = raw.qcProgress;
           } else if (raw && typeof raw === "object" && "task" in raw && raw.annotationProgress) {
@@ -1100,6 +1108,72 @@ export class LSFWrapper {
       });
     } else {
       this.datamanager.invoke("onSelectAnnotation", prevAnnotation, nextAnnotation, options, this);
+    }
+
+    // 加载标注操作日志（FSM 状态历史）
+    if (nextAnnotation?.pk) {
+      this.loadAnnotationActionHistory(nextAnnotation.pk);
+    }
+  };
+
+  /**
+   * 从 FSM 状态历史 API 加载标注操作日志，并转换为前端 AnnotationHistory 组件期望的格式
+   */
+  loadAnnotationActionHistory = async (annotationPk) => {
+    try {
+      const api = window.APP_SETTINGS?.hostname || "";
+      const response = await fetch(
+        `${api}/api/fsm/entities/annotation/${annotationPk}/history?ordering=-id`,
+        {
+          method: "GET",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+        },
+      );
+      if (!response.ok) return;
+
+      const data = await response.json();
+      const results = data.results || [];
+      if (!results.length) return;
+
+      const transitionToAction = {
+        annotation_pre_annotated: "submitted",
+        annotation_submitted: "submitted",
+        annotation_updated: "updated",
+      };
+
+      const currentUser = window.APP_SETTINGS?.user;
+      const history = results
+        .map((record) => {
+          const actionType = transitionToAction[record.transition_name];
+          if (!actionType) return null;
+          const triggeredBy = record.triggered_by || currentUser || {};
+          return {
+            annotation_id: Number(annotationPk),
+            created_by: {
+              id: triggeredBy.id,
+              email: triggeredBy.email,
+              firstName: triggeredBy.first_name || triggeredBy.firstName,
+              lastName: triggeredBy.last_name || triggeredBy.lastName,
+            },
+            created_at: record.created_at,
+            action: actionType,
+            result: [],
+          };
+        })
+        .filter(Boolean);
+
+      if (history.length > 0) {
+        const lsfStore =
+          typeof window !== "undefined"
+            ? window.Htx ?? this.lsf?.store ?? this.lsf
+            : this.lsf?.store ?? this.lsf;
+        if (lsfStore && typeof lsfStore.setHistory === "function") {
+          lsfStore.setHistory(history);
+        }
+      }
+    } catch (e) {
+      console.warn("[LSF] Failed to load annotation action history:", e);
     }
   };
 

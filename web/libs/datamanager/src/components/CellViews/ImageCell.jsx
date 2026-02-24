@@ -1,5 +1,6 @@
 import { getRoot } from "mobx-state-tree";
 import { AnnotationPreview } from "../Common/AnnotationPreview/AnnotationPreview";
+import { resolveImagePreviewURL } from "../../utils/helpers";
 
 const imgDefaultProps = { crossOrigin: "anonymous" };
 
@@ -11,8 +12,16 @@ export const ImageCell = (column) => {
   } = column;
   const root = getRoot(original);
 
+  const category = root.dataSourceCategory;
+  if (category && category !== "image") return null;
+
   const renderImagePreview = original.total_annotations === 0 || !root.showPreviews;
-  const imgSrc = Array.isArray(value) ? value[0] : value;
+  let imgSrc = Array.isArray(value) ? value[0] : value;
+
+  if (!imgSrc && original.data) {
+    imgSrc = original.data.data_file || null;
+  }
+  imgSrc = resolveImagePreviewURL(imgSrc) ?? imgSrc;
 
   if (!imgSrc) return null;
 
@@ -36,7 +45,7 @@ export const ImageCell = (column) => {
       config={getRoot(original).SDK}
       name={alias}
       variant="120x120"
-      fallbackImage={value}
+      fallbackImage={imgSrc}
       style={{
         maxHeight: "100%",
         maxWidth: "100px",

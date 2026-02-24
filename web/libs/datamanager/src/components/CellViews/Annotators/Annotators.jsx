@@ -34,6 +34,8 @@ export const Annotators = (cell) => {
           return task?.reviewers_count || 0;
         case "comment_authors":
           return task?.comment_authors_count || 0;
+        case "quality_inspector":
+          return task?.quality_inspector_count || 0;
         default:
           return 0;
       }

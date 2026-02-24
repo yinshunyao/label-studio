@@ -330,6 +330,23 @@ class TaskAPI(generics.RetrieveUpdateDestroyAPIView):
             self.task, many=False, context=context, expand=['annotations.completed_by']
         )
         data = serializer.data
+
+        # 多人标注（overlap > 1）时，标注员只应看到自己的标注结果
+        # 避免标注员看到/修改其他标注员的标注结果，确保各标注员独立标注
+        overlap = self.task.overlap or 1
+        if overlap > 1 and request.user:
+            from projects.tasks_center_api import get_user_role
+            user_role = get_user_role(request.user)
+            if user_role == 'annotator':
+                user_id = request.user.id
+                annotations = data.get('annotations', [])
+                def _is_own_annotation(a):
+                    cb = a.get('completed_by')
+                    if isinstance(cb, dict):
+                        return cb.get('id') == user_id
+                    return cb == user_id
+                data['annotations'] = [a for a in annotations if _is_own_annotation(a)]
+
         return Response(data)
 
     def get_excluded_fields_for_evaluation(self):
@@ -467,7 +484,7 @@ class AnnotationAPI(generics.RetrieveUpdateDestroyAPIView):
         if self.request.data.get('ground_truth'):
             task.ensure_unique_groundtruth(annotation_id=annotation.id)
         task.update_is_labeled()
-        task.save()  # refresh task metrics
+        task.save(update_fields=['is_labeled'], skip_fsm=True)
 
         # Store current task_status before update (in case we need to update it)
         current_task_status = task.task_status
@@ -503,13 +520,20 @@ class AnnotationAPI(generics.RetrieveUpdateDestroyAPIView):
         current_status = str(task.task_status).strip()
         new_status = None
         
-        # "标注中" 状态 -> "质检中"
+        # "标注中" 状态 -> "质检中"（仅单人标注时兜底；多人标注由 FSM 在创建时处理）
         if current_status == annotating_status_value or current_status == '标注中':
-            new_status = quality_checking_status_value
-            logger.info(
-                f"AnnotationAPI.update: Updating task {task.id} status from '{current_status}' "
-                f"to '{new_status}' after annotation update (首次提交)"
-            )
+            overlap = task.overlap or 1
+            if overlap <= 1:
+                new_status = quality_checking_status_value
+                logger.info(
+                    f"AnnotationAPI.update: Updating task {task.id} status from '{current_status}' "
+                    f"to '{new_status}' after annotation update (单人标注兜底)"
+                )
+            else:
+                logger.info(
+                    f"AnnotationAPI.update: Task {task.id} is multi-annotator (overlap={overlap}), "
+                    f"skipping status update from '标注中' to '质检中' (FSM handles it on creation)"
+                )
         # "整改中" 状态 -> "复检中"
         elif current_status == correction_status_value or current_status == '整改中':
             new_status = recheck_status_value
@@ -538,6 +562,28 @@ class AnnotationAPI(generics.RetrieveUpdateDestroyAPIView):
         # 标注保存时按质检标签列表更新 task.label_bitmap
         from projects.tasks_center_api import update_task_label_bitmap
         update_task_label_bitmap(task)
+
+        # FSM 禁用时仍创建标注操作日志
+        AnnotationsListAPI._create_annotation_audit_record(
+            annotation, request.user, state='SUBMITTED',
+            transition_name='annotation_updated',
+            reason='Annotation updated',
+        )
+
+        # 写入操作记录
+        from tasks.models import TaskOperationLog
+        if current_status == correction_status_value or current_status == '整改中':
+            op_action = 'annotation_correction'
+        else:
+            op_action = 'annotation_updated'
+        TaskOperationLog.objects.create(
+            task=task,
+            project=task.project,
+            user=request.user,
+            action=op_action,
+            extra_data={'task_status': str(task.task_status)},
+        )
+
         return result
 
     def get(self, request, *args, **kwargs):
@@ -743,14 +789,54 @@ class AnnotationsListAPI(GetParentObjectMixin, generics.ListCreateAPIView):
             )
             
             if current_task_status == annotating_status_value or current_task_status == '标注中':
-                logger.info(
-                    f"AnnotationsListAPI.perform_create: Updating task {task.id} status from '{current_task_status}' "
-                    f"to '{quality_checking_status_value}' after annotation creation"
-                )
-                task.task_status = quality_checking_status_value
-                # Use skip_fsm=True to avoid triggering task FSM transitions
-                task.save(update_fields=['task_status'], skip_fsm=True)
-                logger.info(f"AnnotationsListAPI.perform_create: Task {task.id} status successfully updated to '{task.task_status}'")
+                overlap = task.overlap or 1
+                if overlap <= 1:
+                    logger.info(
+                        f"AnnotationsListAPI.perform_create: Updating task {task.id} status from '{current_task_status}' "
+                        f"to '{quality_checking_status_value}' after annotation creation (单人标注)"
+                    )
+                    task.task_status = quality_checking_status_value
+                    task.save(update_fields=['task_status'], skip_fsm=True)
+                    logger.info(f"AnnotationsListAPI.perform_create: Task {task.id} status successfully updated to '{task.task_status}'")
+                else:
+                    # 多人标注：更新 annotation_status，检查是否所有标注员都已完成
+                    annotation_status = task.annotation_status or {}
+                    user_id_str = str(self.request.user.id)
+                    annotation_status[user_id_str] = {
+                        'status': 'completed',
+                        'annotation_id': annotation.id,
+                        'submitted_at': annotation.created_at.isoformat() if annotation.created_at else None,
+                    }
+                    task.annotation_status = annotation_status
+
+                    completed_count = sum(
+                        1 for v in annotation_status.values()
+                        if (isinstance(v, dict) and v.get('status') == 'completed') or v == 'completed'
+                    )
+                    logger.info(
+                        f"AnnotationsListAPI.perform_create: Task {task.id} multi-annotator "
+                        f"{completed_count}/{overlap} completed"
+                    )
+
+                    if completed_count >= overlap:
+                        consistency_status = '一致性计算'
+                        task_config = task.project.task_config or {}
+                        calculate_consistency = task_config.get('calculate_consistency', False)
+                        if calculate_consistency:
+                            task.task_status = consistency_status
+                            logger.info(
+                                f"AnnotationsListAPI.perform_create: Task {task.id} all annotators done, "
+                                f"consistency enabled -> '{consistency_status}'"
+                            )
+                        else:
+                            task.task_status = quality_checking_status_value
+                            logger.info(
+                                f"AnnotationsListAPI.perform_create: Task {task.id} all annotators done "
+                                f"-> '{quality_checking_status_value}'"
+                            )
+                        task.save(update_fields=['task_status', 'annotation_status'], skip_fsm=True)
+                    else:
+                        task.save(update_fields=['annotation_status'], skip_fsm=True)
             else:
                 logger.info(
                     f"AnnotationsListAPI.perform_create: Task {task.id} status is '{current_task_status}', "
@@ -762,7 +848,58 @@ class AnnotationsListAPI(GetParentObjectMixin, generics.ListCreateAPIView):
         task.refresh_from_db()
         update_task_label_bitmap(task)
 
+        # FSM 禁用时手动创建标注操作日志（AnnotationState），
+        # 确保"查看此标注的用户操作日志"接口有数据返回。
+        # FSM 启用时由模型 save() 自动创建，无需重复。
+        self._create_annotation_audit_record(annotation, user, state='SUBMITTED',
+                                             transition_name='annotation_submitted',
+                                             reason='Annotation submitted for review')
+
+        # 写入操作记录
+        from tasks.models import TaskOperationLog
+        TaskOperationLog.objects.create(
+            task=task,
+            project=task.project,
+            user=user,
+            action='annotation_submitted',
+            extra_data={'task_status': str(task.task_status)},
+        )
+
         return annotation
+
+    @staticmethod
+    def _create_annotation_audit_record(annotation, user, state, transition_name, reason=''):
+        """When FSM is disabled, manually create an AnnotationState audit record."""
+        from core.current_request import CurrentContext
+
+        if CurrentContext.is_fsm_enabled():
+            return
+
+        try:
+            from fsm.state_models import AnnotationState
+
+            previous = AnnotationState.objects.filter(annotation=annotation).order_by('-id').first()
+            previous_state = previous.state if previous else ''
+            org_id = getattr(user, 'active_organization_id', None)
+
+            AnnotationState.objects.create(
+                annotation=annotation,
+                state=state,
+                previous_state=previous_state,
+                transition_name=transition_name,
+                triggered_by=user,
+                context_data={},
+                reason=reason,
+                organization_id=org_id,
+                task_id=annotation.task_id,
+                project_id=annotation.task.project_id,
+                completed_by_id=annotation.completed_by_id,
+            )
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning(
+                f'Failed to create annotation audit record for annotation {annotation.id}: {e}'
+            )
 
 
 @extend_schema(exclude=True)

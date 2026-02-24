@@ -506,13 +506,16 @@ class TaskConfigSerializer(serializers.Serializer):
     
     # 步骤4: 标注配置
     preannotation_enabled = serializers.BooleanField(required=False, default=False, help_text='是否开启预标注')
-    preannotation_model_id = NullableIntegerField(required=False, allow_null=True, help_text='预标注模型ID')
+    preannotation_model = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True,
+        help_text='预标注模型名称（如 qwen-vl-max、qwen-plus 等阿里千问模型）'
+    )
     confidence_threshold = serializers.IntegerField(
         required=False,
         allow_null=True,
         min_value=0,
         max_value=100,
-        help_text='置信度阈值（0-100）'
+        help_text='置信度阈值（0-100），暂时隐藏'
     )
     label_system_id = NullableIntegerField(required=False, allow_null=True, help_text='标签体系ID')
     labels = serializers.ListField(
@@ -528,12 +531,20 @@ class TaskConfigSerializer(serializers.Serializer):
         help_text='标注配置 XML；若未传则从 template_id + labels 生成'
     )
     
-    # 步骤5: 质检配置
+    # 步骤4: 质量配置 - 质检规则
     quality_check_items = serializers.ListField(
         child=serializers.DictField(),
         required=False,
         allow_empty=True,
         help_text='质检项配置列表'
+    )
+    # 1. 基础质量规则
+    min_quality_score = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+        max_value=100,
+        help_text='最低质量分数（0-100），低于此分数的任务将被标记为不合格，默认 95'
     )
     manual_check_percentage = serializers.IntegerField(
         required=False,
@@ -541,7 +552,7 @@ class TaskConfigSerializer(serializers.Serializer):
         default=25,
         min_value=0,
         max_value=100,
-        help_text='人工抽检比例（0-100），不可为 null，默认 25 表示 25%'
+        help_text='抽样检查比例（0-100），不可为 null，默认 25 表示 25%'
     )
     quality_checkers = serializers.ListField(
         child=serializers.IntegerField(),
@@ -563,85 +574,134 @@ class TaskConfigSerializer(serializers.Serializer):
         allow_empty=True,
         help_text='任务级质检标签列表（去重）'
     )
+    # 2. 标注员基准评估
+    enable_benchmark_assessment = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text='是否启用基准评估'
+    )
+    benchmark_threshold = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+        max_value=100,
+        help_text='基准达标阈值（0-100）'
+    )
+    benchmark_fail_action = serializers.ChoiceField(
+        choices=['suspend', 'reduce_task'],
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text='不达标处理：suspend=暂停标注权限，reduce_task=减少任务分配量'
+    )
+    # 3. 质检拒绝/整改策略（合并原低质量任务处理）
+    low_quality_action = serializers.ChoiceField(
+        choices=['reassign', 'return', 'manual_review'],
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        default='return',
+        help_text='低质量任务处理：reassign=自动分配额外标注员重新标注，return=打回原标注员整改（默认），manual_review=标记为整改中（暂时隐藏）'
+    )
+    return_correction_count = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        max_value=10,
+        help_text='打回整改次数（当 low_quality_action=return 时使用）'
+    )
+    # X. 质量权重配置（暂时隐藏）
+    quality_weights = serializers.DictField(
+        required=False,
+        help_text='质量权重配置：{标签值: 权重(0-100)}，暂时隐藏'
+    )
+    # 3. 标注员任务量限制
+    limit_annotator_workload = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text='是否限制单个标注员的任务量'
+    )
+    max_daily_tasks = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        help_text='每日最多任务数'
+    )
+    auto_suspend_on_limit = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text='达限后自动暂停分配新任务'
+    )
     
-    # 步骤6: 审核配置
-    # 1. 审核基础规则
+    # 步骤4: 质量配置 - 1. 基础质量规则（含质检模式/人数）
     review_mode = serializers.ChoiceField(
         choices=['sequential', 'parallel'],
         required=False,
         allow_blank=True,
-        help_text='审核模式：sequential=顺序审核，parallel=并行审核'
+        default='parallel',
+        help_text='质检模式：parallel=并行质检（默认），sequential=顺序质检'
     )
     min_reviewers = serializers.IntegerField(
         required=False,
         allow_null=True,
         min_value=1,
-        help_text='最少审核人数'
+        help_text='最少质检人数'
     )
     require_manager_approval = serializers.BooleanField(
         required=False,
         default=True,
-        help_text='需要项目负责人最终批准'
+        help_text='需要项目负责人最终批准（暂时隐藏）'
     )
     auto_assign_reviewers = serializers.BooleanField(
         required=False,
         default=True,
-        help_text='自动分配审核员'
+        help_text='自动分配质检员（暂时隐藏）'
     )
-    # 2. 审核完成条件
+    # X. 质检完成条件（暂时隐藏）
     review_completion_condition = serializers.ChoiceField(
         choices=['at_least_one', 'all_pass', 'sampling'],
         required=False,
         allow_blank=True,
-        help_text='审核完成条件：at_least_one=满足最少审核人数且至少1个标注通过即完成，all_pass=所有标注均通过审核才完成，sampling=按比例抽检审核'
+        help_text='质检完成条件：at_least_one=满足最少质检人数且至少1个标注通过即完成，all_pass=所有标注均通过质检才完成，sampling=按比例抽检'
     )
     sampling_review_percentage = serializers.IntegerField(
         required=False,
         allow_null=True,
         min_value=1,
         max_value=100,
-        help_text='抽检审核比例（1-100）'
+        help_text='抽检质检比例（1-100）'
     )
-    # 3. 拒绝/整改策略
+    # “质检不通过后处理”选项暂时隐藏（当前固定默认策略）
     reject_action = serializers.ChoiceField(
-        choices=['return_to_annotator', 'remove_from_queue', 'reviewer_choice'],
+        choices=['return_to_annotator', 'remove_from_queue'],
         required=False,
         allow_blank=True,
-        help_text='审核不通过后处理：return_to_annotator=打回原标注人员整改，remove_from_queue=从标注队列删除，reviewer_choice=审核员自主选择'
+        default='return_to_annotator',
+        help_text='质检不通过后处理（暂时隐藏，固定默认 return_to_annotator）'
     )
     correction_limit = serializers.ChoiceField(
         choices=['1', '2', 'unlimited'],
         required=False,
         allow_blank=True,
-        help_text='整改次数限制：1=1次，2=2次，unlimited=不限'
+        help_text='整改次数限制（暂时隐藏，固定默认 2）'
     )
     require_reject_reason = serializers.BooleanField(
         required=False,
         default=True,
         help_text='拒绝时必须填写整改原因'
     )
-    # 4. 审核任务范围与排序
-    review_manual_only = serializers.BooleanField(
-        required=False,
-        default=False,
-        help_text='仅审核手动分配的任务'
-    )
-    review_completed_only = serializers.BooleanField(
-        required=False,
-        default=True,
-        help_text='仅审核已完成标注的任务'
-    )
+    # 5. 质检任务排序
     review_sort_mode = serializers.ChoiceField(
         choices=['id_asc', 'random'],
         required=False,
         allow_blank=True,
-        help_text='审核任务排序：id_asc=按任务ID升序，random=随机排序'
+        help_text='质检任务排序：id_asc=按任务ID升序，random=随机排序'
     )
-    # 5. 审核辅助参考
+    # 6. 质检辅助参考
     show_consistency_diff = serializers.BooleanField(
         required=False,
-        default=True,
-        help_text='显示多标注员的一致性差异'
+        default=False,
+        help_text='显示多标注员的一致性差异（当任务有多标注员时有效）'
     )
     show_standard_ref = serializers.BooleanField(
         required=False,
@@ -677,16 +737,14 @@ class TaskConfigSerializer(serializers.Serializer):
                     if not data.get(field):
                         raise serializers.ValidationError({field: f'请选择{field_name}'})
         
-        # 如果开启预标注，必须提供模型ID和置信度阈值
+        # 如果开启预标注，必须提供模型名称（置信度阈值暂时隐藏，不做必填校验）
         if data.get('preannotation_enabled'):
-            if not data.get('preannotation_model_id'):
-                raise serializers.ValidationError({'preannotation_model_id': '开启预标注时必须选择预标注模型'})
-            if data.get('confidence_threshold') is None:
-                raise serializers.ValidationError({'confidence_threshold': '开启预标注时必须设置置信度阈值'})
+            if not data.get('preannotation_model'):
+                raise serializers.ValidationError({'preannotation_model': '开启预标注时必须选择预标注模型'})
         
-        # 如果选择按比例抽检审核，必须提供抽检比例
+        # 如果选择按比例抽检质检，必须提供抽检比例
         if data.get('review_completion_condition') == 'sampling':
             if data.get('sampling_review_percentage') is None:
-                raise serializers.ValidationError({'sampling_review_percentage': '按比例抽检审核时必须设置抽检比例'})
+                raise serializers.ValidationError({'sampling_review_percentage': '按比例抽检质检时必须设置抽检比例'})
         
         return data

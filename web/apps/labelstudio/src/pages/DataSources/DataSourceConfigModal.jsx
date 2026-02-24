@@ -12,7 +12,8 @@ const STEPS = [
   { id: 1, title: "基本信息", icon: "📝" },
   { id: 2, title: "存储类型选择", icon: "💾" },
   { id: 3, title: "连接配置", icon: "🔗" },
-  { id: 4, title: "数据集预览与确认", icon: "👁️" },
+  { id: 4, title: "数据源预览与确认", icon: "👁️" },
+  { id: 5, title: "数据源文件选择", icon: "📋" },
 ];
 
 // 存储类型配置
@@ -109,6 +110,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     business_scenario_ids: [], // 业务场景二级分类ID列表
     storage_type: "local", // 默认选中本地存储
     connection_config: {},
+    initial_quality_score: 60, // 步骤5：初始质量评分 0~100
+    selected_data_items: [], // 步骤5：选中的文件 [{ relative_path, type: 'file' }, ...]
   });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -146,10 +149,20 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [scenarioL2, setScenarioL2] = useState("");
   const [loadingScenarios, setLoadingScenarios] = useState(false);
 
+  // 步骤5：数据源文件选择
+  const [step5Files, setStep5Files] = useState([]); // 当前步骤文件列表（分页后的当前页）
+  const [step5AllFiles, setStep5AllFiles] = useState([]); // 已加载的全部文件（用于全选）
+  const [step5Total, setStep5Total] = useState(0);
+  const [step5Page, setStep5Page] = useState(1);
+  const step5PageSize = 20;
+  const [loadingStep5, setLoadingStep5] = useState(false);
+
   useEffect(() => {
     if (dataSource) {
       // 编辑模式：填充现有数据
       const config = dataSource.connection_config || {};
+      const quality = config.initial_quality_score;
+      const items = config.selected_data_items;
       setFormData({
         name: dataSource.name || "",
         code: dataSource.code || "",
@@ -159,6 +172,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         business_scenario_ids: Array.isArray(dataSource.business_scenario_ids) ? dataSource.business_scenario_ids : [],
         storage_type: dataSource.storage_type || "local",
         connection_config: config,
+        initial_quality_score: typeof quality === "number" ? Math.min(100, Math.max(0, quality)) : 60,
+        selected_data_items: Array.isArray(items) ? items : [],
       });
       
       // 如果是客户端上传类型，加载已上传的文件信息
@@ -325,6 +340,129 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
   }, [currentStep, formData.storage_type]);
 
+  // 步骤5：加载文件列表（一次拉取较多，前端分页）
+  const STEP5_LOAD_LIMIT = 5000;
+  const loadStep5Files = useCallback(async (page = 1) => {
+    const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+    if (!dataSourceId && formData.storage_type !== "client") {
+      setStep5AllFiles([]);
+      setStep5Files([]);
+      setStep5Total(0);
+      return;
+    }
+    setLoadingStep5(true);
+    try {
+      let allFormatted = [];
+      let total = 0;
+      if (formData.storage_type === "client" || formData.storage_type === "local") {
+        const result = await api.callApi("dataSourcePreviewFiles", {
+          params: {
+            id: dataSourceId,
+            limit: STEP5_LOAD_LIMIT,
+            ...(formData.storage_type === "local" ? { recursive: 1 } : {}),
+          },
+        });
+        if (result.success && Array.isArray(result.files)) {
+          allFormatted = (result.files || []).map((f) => ({
+            name: f.name,
+            size: f.size ?? 0,
+            type: f.file_type || f.type || getFileTypeFromName(f.name),
+            file_type: f.file_type || f.type || getFileTypeFromName(f.name),
+            last_modified: f.last_modified || 0,
+            relative_path: f.relative_path || f.name,
+          }));
+          total = result.total ?? allFormatted.length;
+        }
+      } else {
+        const result = await api.callApi("dataSourceListFiles", {
+          params: { id: dataSourceId, limit: STEP5_LOAD_LIMIT, offset: 0 },
+        });
+        if (result.success && Array.isArray(result.files)) {
+          allFormatted = (result.files || []).map((f) => ({
+            name: f.name,
+            size: 0,
+            type: f.file_type || getFileTypeFromName(f.name),
+            file_type: f.file_type || getFileTypeFromName(f.name),
+            last_modified: 0,
+            relative_path: f.relative_path || f.name,
+          }));
+          total = result.total ?? allFormatted.length;
+        }
+      }
+      const filesOnly = allFormatted.filter((f) => !f.isDirectory);
+      setStep5AllFiles(filesOnly);
+      setStep5Total(filesOnly.length);
+      const start = (page - 1) * step5PageSize;
+      setStep5Files(filesOnly.slice(start, start + step5PageSize));
+      setStep5Page(page);
+    } catch (e) {
+      console.error("Failed to load step5 files:", e);
+      setStep5AllFiles([]);
+      setStep5Files([]);
+      setStep5Total(0);
+    } finally {
+      setLoadingStep5(false);
+    }
+  }, [api, isEditMode, dataSource?.id, tempDataSourceId, formData.storage_type]);
+
+  // 当切换到步骤5时，加载文件列表（有 dataSourceId 则请求接口；无 ID 且本地存储则递归浏览；否则用步骤4的 allPreviewFiles）
+  useEffect(() => {
+    if (currentStep !== 5) return;
+    const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+    if (dataSourceId) {
+      loadStep5Files(1);
+      return;
+    }
+    if (formData.storage_type === "local") {
+      const serverPath = formData.connection_config?.server_path || "";
+      if (!serverPath) {
+        setStep5AllFiles([]);
+        setStep5Total(0);
+        setStep5Files([]);
+        setStep5Page(1);
+        return;
+      }
+      const fileFilter = getCurrentFileFilter();
+      setLoadingStep5(true);
+      api
+        .callApi("localStorageBrowse", {
+          params: { path: serverPath, file_filter: fileFilter, recursive: 1, limit: STEP5_LOAD_LIMIT },
+        })
+        .then((result) => {
+          if (result.success && Array.isArray(result.files)) {
+            const formatted = (result.files || []).map((f) => ({
+              name: f.name,
+              size: f.size ?? 0,
+              type: getFileTypeFromName(f.name),
+              file_type: getFileTypeFromName(f.name),
+              last_modified: f.last_modified || 0,
+              relative_path: f.relative_path || f.name,
+            }));
+            setStep5AllFiles(formatted);
+            setStep5Total(formatted.length);
+            setStep5Files(formatted.slice(0, step5PageSize));
+            setStep5Page(1);
+          } else {
+            setStep5AllFiles([]);
+            setStep5Total(0);
+            setStep5Files([]);
+          }
+        })
+        .catch(() => {
+          setStep5AllFiles([]);
+          setStep5Total(0);
+          setStep5Files([]);
+        })
+        .finally(() => setLoadingStep5(false));
+      return;
+    }
+    const filesOnly = allPreviewFiles.filter((f) => !f.isDirectory);
+    setStep5AllFiles(filesOnly);
+    setStep5Total(filesOnly.length);
+    setStep5Files(filesOnly.slice(0, step5PageSize));
+    setStep5Page(1);
+  }, [currentStep, isEditMode, dataSource?.id, tempDataSourceId, allPreviewFiles, loadStep5Files, formData.storage_type, formData.connection_config?.server_path, api]);
+
   // 当切换到步骤4时，每次发起请求获取数据源文件列表（local 调 localStorageBrowse，client 调 dataSourcePreviewFiles）
   useEffect(() => {
     if (currentStep === 4) {
@@ -391,6 +529,12 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       if (!confirmed) {
         newErrors.confirmed = "请确认信息无误";
       }
+    } else if (step === 5) {
+      const score = formData.initial_quality_score;
+      if (typeof score !== "number" || score < 0 || score > 100) {
+        newErrors.initial_quality_score = "初始质量评分应为 0~100 的整数";
+      }
+      // 文件选择允许为空（可选）
     }
 
     setErrors(newErrors);
@@ -402,9 +546,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     if (!validateStep(currentStep)) {
       return;
     }
-
-    // 步骤 4 的预览由 useEffect 在进入步骤 4 时统一调用 loadPreview 发起请求，避免与 useEffect 重复请求
-    if (currentStep < 4) {
+    if (currentStep < 5) {
       setCurrentStep(currentStep + 1);
     }
   };
@@ -885,42 +1027,38 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
   };
 
-  // 处理保存（完成）
+  // 处理保存（完成）- 在步骤5点击“确认并创建”
   const handleSave = async () => {
-    if (!validateStep(4)) {
+    if (!validateStep(5)) {
       return;
     }
 
     setSaving(true);
     try {
-      // 如果是客户端上传类型且是新建模式，需要更新临时数据源
+      const connectionConfig = {
+        ...formData.connection_config,
+        uploaded_files: formData.storage_type === "client" ? uploadedFiles : formData.connection_config?.uploaded_files,
+        initial_quality_score: formData.initial_quality_score,
+        selected_data_items: formData.selected_data_items || [],
+      };
+      if (formData.storage_type === "client" && !formData.connection_config?.server_path && tempDataSourceId) {
+        connectionConfig.server_path = `data-sources/${tempDataSourceId}`;
+      }
+
       if (formData.storage_type === "client" && !isEditMode && tempDataSourceId) {
-        // 更新临时数据源为正式数据源
         const saveData = {
           ...formData,
-          connection_config: {
-            ...formData.connection_config,
-            uploaded_files: uploadedFiles, // 已上传的文件列表
-            server_path: formData.connection_config?.server_path || `data-sources/${tempDataSourceId}`,
-          },
+          connection_config: connectionConfig,
         };
-        
-        // 更新数据源（从临时转为正式）
         await api.callApi("dataSourceUpdate", {
           params: { id: tempDataSourceId },
           body: saveData,
         });
-        
-        // 调用onSave回调，传递更新后的数据源
         await onSave({ ...saveData, id: tempDataSourceId });
       } else {
-        // 其他情况直接保存
         const saveData = {
           ...formData,
-          connection_config: {
-            ...formData.connection_config,
-            uploaded_files: uploadedFiles, // 已上传的文件列表
-          },
+          connection_config: connectionConfig,
         };
         await onSave(saveData);
       }
@@ -955,6 +1093,41 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       structure: "*.json,*.xml,*.yaml,*.yml",
     };
     return categoryFilters[category] || "";
+  };
+
+  // 步骤5：选中项 Set<relative_path>
+  const step5SelectedSet = React.useMemo(() => {
+    const items = formData.selected_data_items || [];
+    return new Set(
+      items.map((i) => (typeof i === "object" && i !== null && "relative_path" in i ? i.relative_path : String(i)))
+    );
+  }, [formData.selected_data_items]);
+
+  const handleStep5ToggleFile = (file) => {
+    const path = file.relative_path || file.name;
+    const next = formData.selected_data_items || [];
+    const key = (i) => (typeof i === "object" && i !== null && "relative_path" in i ? i.relative_path : String(i));
+    const has = next.some((i) => key(i) === path);
+    if (has) {
+      handleFieldChange("selected_data_items", next.filter((i) => key(i) !== path));
+    } else {
+      handleFieldChange("selected_data_items", [...next, { relative_path: path, type: "file" }]);
+    }
+  };
+
+  const handleStep5SelectAll = () => {
+    const next = step5AllFiles.map((f) => ({ relative_path: f.relative_path || f.name, type: "file" }));
+    handleFieldChange("selected_data_items", next);
+  };
+
+  const handleStep5DeselectAll = () => {
+    handleFieldChange("selected_data_items", []);
+  };
+
+  const handleStep5PageChange = (page) => {
+    const start = (page - 1) * step5PageSize;
+    setStep5Files(step5AllFiles.slice(start, start + step5PageSize));
+    setStep5Page(page);
   };
 
   // 获取当前文件过滤规则（从 connection_config 或根据 category 生成）
@@ -1009,7 +1182,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 <div className={rootClass.elem("step-number")}>{step.id}</div>
                 <div className={rootClass.elem("step-info")}>
                   <div className={rootClass.elem("step-title")}>{step.title}</div>
-                  <div className={rootClass.elem("step-index")}>{step.id}/4</div>
+                  <div className={rootClass.elem("step-index")}>{step.id}/5</div>
                 </div>
               </div>
             </div>
@@ -1682,6 +1855,138 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     );
   };
 
+  // 渲染步骤5：数据源文件选择
+  const renderStep5 = () => {
+    const totalPages = Math.max(1, Math.ceil(step5Total / step5PageSize));
+    const isAllSelected =
+      step5AllFiles.length > 0 && step5AllFiles.every((f) => step5SelectedSet.has(f.relative_path || f.name));
+
+    return (
+      <div className={rootClass.elem("step-form")}>
+        <div className={rootClass.elem("step-section")}>
+          <Typography variant="h5" className={rootClass.elem("section-title")}>
+            1. 初始质量评分
+          </Typography>
+          <div className={rootClass.elem("form-group")}>
+            <label className={rootClass.elem("form-label")}>
+              初始质量评分 <span className={rootClass.elem("required")}>*</span>
+            </label>
+            <Input
+              type="number"
+              min={0}
+              max={100}
+              value={formData.initial_quality_score}
+              onChange={(e) => {
+                const v = parseInt(e.target.value, 10);
+                if (!Number.isNaN(v)) handleFieldChange("initial_quality_score", v);
+              }}
+              placeholder="0~100，默认 60"
+            />
+            <div className={rootClass.elem("form-hint")}>输入整数 0~100，默认值为 60</div>
+            {errors.initial_quality_score && (
+              <div className={rootClass.elem("error-message")}>{errors.initial_quality_score}</div>
+            )}
+          </div>
+        </div>
+
+        <div className={rootClass.elem("step-section")}>
+          <Typography variant="h5" className={rootClass.elem("section-title")}>
+            2. 文件选择
+          </Typography>
+          <div className={rootClass.elem("form-group")}>
+            <div className={rootClass.elem("step5-toolbar")} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <Button variant="ghost" size="small" onClick={handleStep5SelectAll} disabled={step5AllFiles.length === 0}>
+                全选
+              </Button>
+              <Button variant="ghost" size="small" onClick={handleStep5DeselectAll}>
+                取消全选
+              </Button>
+              <Typography variant="body2" className={rootClass.elem("form-hint")} style={{ margin: 0 }}>
+                已选 {step5SelectedSet.size} 项
+              </Typography>
+            </div>
+
+            {loadingStep5 ? (
+              <div className={rootClass.elem("loading-state")}>加载中...</div>
+            ) : step5Files.length > 0 ? (
+              <>
+                <div className={rootClass.elem("preview-table-wrapper")} style={{ maxHeight: 320, overflow: "auto" }}>
+                  <div className={rootClass.elem("preview-table")}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th style={{ width: 40 }}>
+                            <input
+                              type="checkbox"
+                              checked={isAllSelected}
+                              onChange={() => (isAllSelected ? handleStep5DeselectAll() : handleStep5SelectAll())}
+                            />
+                          </th>
+                          <th>文件名</th>
+                          <th>文件类型</th>
+                          <th>大小</th>
+                          <th>最后修改时间</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {step5Files.map((file, index) => {
+                          const path = file.relative_path || file.name;
+                          const selected = step5SelectedSet.has(path);
+                          return (
+                            <tr key={path + index}>
+                              <td>
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  onChange={() => handleStep5ToggleFile(file)}
+                                />
+                              </td>
+                              <td>{file.name}</td>
+                              <td>{file.file_type || file.type || "-"}</td>
+                              <td>{formatFileSize(file.size)}</td>
+                              <td>{formatDate(file.last_modified)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                {totalPages > 1 && (
+                  <div className={rootClass.elem("step5-pagination")} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      onClick={() => handleStep5PageChange(step5Page - 1)}
+                      disabled={step5Page <= 1}
+                    >
+                      上一页
+                    </Button>
+                    <Typography variant="body2">
+                      {step5Page} / {totalPages}（共 {step5Total} 条）
+                    </Typography>
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      onClick={() => handleStep5PageChange(step5Page + 1)}
+                      disabled={step5Page >= totalPages}
+                    >
+                      下一页
+                    </Button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className={rootClass.elem("empty-state")}>
+                <Typography variant="body2">暂无文件，请先在步骤4确认数据源可访问</Typography>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // 格式化文件大小
   const formatFileSize = (bytes) => {
     if (!bytes) return "-";
@@ -1712,6 +2017,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         return renderStep3();
       case 4:
         return renderStep4();
+      case 5:
+        return renderStep5();
       default:
         return null;
     }
@@ -1735,13 +2042,14 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             <div className={rootClass.elem("step-content").toClassName()}>
               <div className={rootClass.elem("step-header").toClassName()}>
                 <Typography variant="h4" className={rootClass.elem("step-header-title")}>
-                  步骤{currentStep}/4：{STEPS[currentStep - 1]?.title || ""}
+                  步骤{currentStep}/5：{STEPS[currentStep - 1]?.title || ""}
                 </Typography>
                 <Typography variant="body2" className={rootClass.elem("step-description")}>
                   {currentStep === 1 && "完成数据源基础信息录入，明确数据源定位（*为必填项）"}
                   {currentStep === 2 && "选择数据源所在的存储位置类型（*为必填项）"}
                   {currentStep === 3 && "配置所选存储类型的连接凭证与路径，确保平台能访问数据（*为必填项）"}
                   {currentStep === 4 && "预览可访问的数据文件列表，并最终确认创建（*为必填项）"}
+                  {currentStep === 5 && "设置初始质量评分并选择要纳入数据源的文件（*为必填项）"}
                 </Typography>
               </div>
 
@@ -1761,13 +2069,13 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
               >
                 保存草稿
               </Button>
-              {currentStep < 4 ? (
+              {currentStep < 5 ? (
                 <Button variant="primary" onClick={handleNext} disabled={saving}>
                   下一步
                 </Button>
               ) : (
-                <Button variant="primary" onClick={handleSave} disabled={saving || !confirmed}>
-                  {saving ? "保存中..." : "完成"}
+                <Button variant="primary" onClick={handleSave} disabled={saving}>
+                  {saving ? "保存中..." : "确认并创建"}
                 </Button>
               )}
             </div>

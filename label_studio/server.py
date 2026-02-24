@@ -440,6 +440,13 @@ def main():
         url = ('http://localhost:' + str(internal_port)) if not host else host
         start_browser(url, input_args.no_browser)
 
+        # 启动预标注服务（独立进程）
+        try:
+            from pre_annotate.startup import start_pre_annotate_service
+            start_pre_annotate_service()
+        except Exception as e:
+            logger.warning(f'Failed to start pre-annotate service: {e}')
+
         _app_run(host=internal_host, port=internal_port)
 
 

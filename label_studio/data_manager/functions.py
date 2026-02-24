@@ -22,9 +22,51 @@ class DataManagerException(Exception):
     pass
 
 
+def _get_data_source_category(project):
+    """Get data source category from project's task config -> dataset -> data source"""
+    try:
+        config = None
+        if project.task_config and isinstance(project.task_config, dict) and len(project.task_config) > 0:
+            config = project.task_config
+        elif project.task_config_draft and isinstance(project.task_config_draft, dict) and len(project.task_config_draft) > 0:
+            config = project.task_config_draft
+
+        if not config:
+            logger.info(f'_get_data_source_category: project {project.id} has no task_config or task_config_draft')
+            return None
+
+        dataset_id = config.get('dataset_id') or config.get('data_source_id')
+        logger.info(f'_get_data_source_category: project {project.id} dataset_id={dataset_id} from config keys={list(config.keys())}')
+        if not dataset_id:
+            return None
+
+        from datasets.models import Dataset
+        dataset = Dataset.objects.select_related('data_source').filter(id=dataset_id).first()
+        if not dataset:
+            logger.warning(f'_get_data_source_category: Dataset {dataset_id} not found for project {project.id}')
+            if any(value == 'Image' for value in (project.data_types or {}).values()):
+                logger.info(f'_get_data_source_category: fallback to image by project.data_types for project {project.id}')
+                return 'image'
+            return None
+        if not dataset.data_source:
+            logger.warning(f'_get_data_source_category: Dataset {dataset_id} has no data_source for project {project.id}')
+            if any(value == 'Image' for value in (project.data_types or {}).values()):
+                logger.info(f'_get_data_source_category: fallback to image by project.data_types for project {project.id}')
+                return 'image'
+            return None
+
+        category = dataset.data_source.category
+        logger.info(f'_get_data_source_category: project {project.id} -> dataset {dataset_id} -> data_source {dataset.data_source.id} -> category={category}')
+        return category
+    except Exception as e:
+        logger.warning(f'Failed to get data_source_category for project {project.id}: {e}', exc_info=True)
+    return None
+
+
 def get_all_columns(project, *_):
     """Make columns info for the frontend data manager"""
     result = {'columns': []}
+    result['data_source_category'] = _get_data_source_category(project)
 
     # frontend uses MST data model, so we need two directional referencing parent <-> child
     task_data_children = []
@@ -290,9 +332,10 @@ def get_all_columns(project, *_):
         {
             'id': 'quality_inspector',
             'title': '质检人',
-            'type': 'String',
+            'type': 'List',
             'help': '质检人员',
             'target': 'tasks',
+            **({'schema': {'items': project_members}} if not remove_members_schema else {}),
             'visibility_defaults': {'explore': True, 'labeling': True},
             'project_defined': False,
         },

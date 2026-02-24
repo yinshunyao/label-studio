@@ -244,6 +244,27 @@ export const DataSourcesPage = () => {
     }
   };
 
+  // 处理删除数据源（删除配置及关联文件，不可恢复）
+  const handleDeleteDataSource = async (dataSourceId) => {
+    try {
+      await api.callApi("dataSourceDelete", {
+        params: { id: dataSourceId },
+      });
+      toast?.show({
+        message: "数据源已删除",
+        type: ToastType.success,
+      });
+      fetchDataSourcesRef.current?.();
+    } catch (error) {
+      console.error("Failed to delete data source:", error);
+      const errorMessage = error?.response?.error || error?.message || "删除失败，请稍后重试";
+      toast?.show({
+        message: errorMessage,
+        type: ToastType.error,
+      });
+    }
+  };
+
   // 处理测试连接
   const handleTestConnection = async (dataSourceId) => {
     try {
@@ -390,6 +411,17 @@ export const DataSourcesPage = () => {
       not_tested: "未测试",
       success: "已连接",
       failed: "未连接",
+    };
+    return statusMap[status] || status;
+  };
+
+  // 获取启用状态显示文本（启用中、已启用、异常、已停用）
+  const getEnableStatusText = (status) => {
+    const statusMap = {
+      scanning: "启用中",
+      enabled: "已启用",
+      error: "异常",
+      disabled: "已停用",
     };
     return statusMap[status] || status;
   };
@@ -542,7 +574,7 @@ export const DataSourcesPage = () => {
       },
     },
     {
-      accessorKey: "is_enabled",
+      accessorKey: "enable_status",
       header: "状态",
       size: 100,
       minSize: 80,
@@ -551,11 +583,22 @@ export const DataSourcesPage = () => {
         const dataSource = row.original;
         if (!dataSource) return null;
 
-        const isEnabled = dataSource.is_enabled;
+        // 后端 enable_status: disabled(已停用) | scanning(启用中) | enabled(已启用) | error(异常)
+        const status = dataSource.enable_status || "disabled";
+        const statusText =
+          dataSource.enable_status_display || getEnableStatusText(status);
+
         return (
-          <div className={rootClass.elem("status-cell")}>
-            <span className={rootClass.elem("status-badge").mod({ enabled: isEnabled, disabled: !isEnabled })}>
-              {isEnabled ? "已启用" : "未启用"}
+          <div className={rootClass.elem("enable-status-cell")}>
+            <span
+              className={rootClass.elem("enable-status-badge").mod({
+                scanning: status === "scanning",
+                enabled: status === "enabled",
+                error: status === "error",
+                disabled: status === "disabled",
+              })}
+            >
+              {statusText}
             </span>
           </div>
         );
@@ -567,13 +610,6 @@ export const DataSourcesPage = () => {
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
-
-        // 判断是否显示启用/停用按钮
-        // 只根据是否已启用的状态来判断，不再检查连接状态
-        const isEnabled = dataSource.is_enabled;
-
-        // 确保 isEnabled 是布尔值
-        const isEnabledBool = Boolean(isEnabled);
 
         return (
           <div className={rootClass.elem("actions-cell")}>
@@ -596,44 +632,23 @@ export const DataSourcesPage = () => {
             >
               测试连接
             </span>
-            {/* 启用/停用按钮：根据是否已启用状态显示 */}
-            {!isEnabledBool && (
-              <>
-                <span className={rootClass.elem("action-separator")}>|</span>
-                <span
-                  className={rootClass.elem("action-link")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleEnableDataSource(dataSource.id);
-                  }}
-                >
-                  启用
-                </span>
-              </>
-            )}
-            {isEnabledBool && (
-              <>
-                <span className={rootClass.elem("action-separator")}>|</span>
-                <span
-                  className={rootClass.elem("action-link")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    // 使用系统统一的确认对话框
-                    confirm({
-                      title: "确认停用",
-                      body: "确定要停用此数据源吗？",
-                      okText: "确认",
-                      cancelText: "取消",
-                      onOk: () => {
-                        handleDisableDataSource(dataSource.id);
-                      },
-                    });
-                  }}
-                >
-                  停用
-                </span>
-              </>
-            )}
+            <span className={rootClass.elem("action-separator")}>|</span>
+            <span
+              className={rootClass.elem("action-link").mod({ destructive: true })}
+              onClick={(e) => {
+                e.stopPropagation();
+                confirm({
+                  title: "删除不可恢复",
+                  body: "确定要删除此数据源吗？删除后配置及关联文件将无法恢复。",
+                  okText: "确认",
+                  cancelText: "取消",
+                  onOk: () => handleDeleteDataSource(dataSource.id),
+                });
+              }}
+            >
+              删除
+            </span>
+            {/* 启用/停用功能已隐藏 */}
             {/* 隐藏"生成数据集"按钮 */}
             {/* <span className={rootClass.elem("action-separator")}>|</span>
             <span

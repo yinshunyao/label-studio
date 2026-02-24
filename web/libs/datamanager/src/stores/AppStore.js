@@ -63,6 +63,8 @@ export const AppStore = types
     interfaces: types.map(types.boolean),
 
     toolbar: types.string,
+
+    dataSourceCategory: types.optional(types.maybeNull(types.string), null),
   })
   .views((self) => ({
     /** @returns {import("../sdk/dm-sdk").DataManager} */
@@ -94,6 +96,10 @@ export const AppStore = types
 
     get isExplorerMode() {
       return self.mode === "explorer" || self.mode === "labeling";
+    },
+
+    get isImageDataSource() {
+      return self.dataSourceCategory === "image";
     },
 
     get currentView() {
@@ -465,6 +471,10 @@ export const AppStore = types
 
       SDK.setMode("explorer");
       SDK.destroyLSF();
+
+      // Reload task list to restore data integrity after label stream
+      // (mergeSnapshot may have overwritten task.data during labeling)
+      try { self.dataStore?.reload?.(); } catch (e) { /* ignore */ }
     },
 
     handlePopState: (({ state }) => {

@@ -371,6 +371,11 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
   // 标注员操作栏
   const renderAnnotatorActions = () => {
     const isAnnotating = taskState === "标注中" || taskState === "ANNOTATING";
+    const isQualityCheckingWithCorrection =
+      (taskState === "质检中" || taskState === "QUALITY_CHECKING" ||
+       taskState === "复检中" || taskState === "RECHECK") &&
+      (task.has_correction_tasks > 0);
+    const canAnnotate = isAnnotating || isQualityCheckingWithCorrection;
     const canSubmit = isAnnotating; // 标注中状态可以提交
 
     // 报告按钮显示条件：审核中、复核中、已完成
@@ -385,7 +390,7 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
     return (
       <div className={cn("task-card").elem("actions").toClassName()}>
         {/* 标注/查看按钮 */}
-        {isAnnotating ? (
+        {canAnnotate ? (
           <Button
             onClick={(e) => {
               e.preventDefault();

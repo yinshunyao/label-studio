@@ -150,9 +150,17 @@ function RLE2Region(item, { color = Constants.FILL_COLOR } = {}) {
   canvas.height = nh;
 
   const newdata = ctx.createImageData(nw, nh);
-  const decoded = decode(rle);
-
-  newdata.data.set(decoded, 0);
+  let decoded;
+  try {
+    decoded = decode(rle);
+    newdata.data.set(decoded, 0);
+  } catch (e) {
+    // Corrupted or incompatible RLE from external sources should not crash the whole task view.
+    console.warn("Failed to decode brush RLE, skip this region", e);
+    const new_image = new Image();
+    new_image.src = canvas.toDataURL();
+    return new_image;
+  }
 
   const rgb = chroma(color).rgb();
 

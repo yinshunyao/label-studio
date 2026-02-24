@@ -234,6 +234,36 @@ def get_files_from_dataset(dataset: Dataset) -> List[Dict[str, Any]]:
     return files
 
 
+def get_files_from_data_source(data_source) -> List[Dict[str, Any]]:
+    """从数据源获取待标注文件列表（任务直接关联数据源时使用）
+
+    Args:
+        data_source: DataSource 模型实例
+
+    Returns:
+        文件信息列表，格式与 get_files_from_dataset 一致
+    """
+    from data_sources.models import DataSourceFile
+
+    files = []
+    file_records = DataSourceFile.objects.filter(data_source=data_source).order_by('relative_path')
+    for file_record in file_records:
+        formatted_path = file_record.relative_path
+        if not formatted_path.startswith('local-storage://'):
+            config = data_source.get_decrypted_config()
+            storage_type = data_source.storage_type
+            if storage_type == 'local':
+                formatted_path = f"local-storage://{formatted_path}"
+            elif storage_type == 'client':
+                formatted_path = f"local-storage://data-sources/{data_source.id}/{formatted_path}"
+        files.append({
+            'relative_path': formatted_path,
+            'file_type': getattr(file_record, 'file_type', ''),
+            'type': 'file'
+        })
+    return files
+
+
 def sync_dataset_files_to_project_background(project_id: int, user_id: int):
     """异步任务：从数据集迁移文件到项目的标注文件列表
     
@@ -278,38 +308,45 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
             f"user_id={user_id}"
         )
         
-        # 获取任务配置
+        # 获取任务配置（支持 dataset_id 或 data_source_id；任务可直接关联数据源）
         config = project.task_config or project.task_config_draft or {}
-        dataset_id = config.get('dataset_id') or config.get('data_source_id')
-        
-        if not dataset_id:
-            logger.warning(f"Project {project_id} has no dataset_id in config")
-            # 如果没有数据集，直接转换状态为ANNOTATING
+        config_id = config.get('dataset_id') or config.get('data_source_id')
+
+        if not config_id:
+            logger.warning(f"Project {project_id} has no dataset_id/data_source_id in config")
             _transition_to_annotating(project, user)
             return
-        
-        # 获取数据集
+
+        data_source = None
+        files = []
+
+        # 优先按数据源解析：若配置的 id 对应数据源，则直接从数据源取文件
+        from data_sources.models import DataSource
         try:
-            dataset = Dataset.objects.get(id=dataset_id)
-        except Dataset.DoesNotExist:
-            logger.error(f"Dataset {dataset_id} not found")
-            # 数据集不存在，转换状态为ANNOTATING（允许继续）
-            _transition_to_annotating(project, user)
-            return
-        
-        # 获取待标注文件列表
-        files = get_files_from_dataset(dataset)
-        
+            data_source = DataSource.objects.filter(id=config_id).first()
+            if data_source:
+                files = get_files_from_data_source(data_source)
+        except Exception as e:
+            logger.warning(f"Resolving config_id {config_id} as DataSource failed: {e}")
+
+        # 若非数据源或未取到文件，则按数据集解析（兼容旧任务）
         if not files:
-            logger.warning(f"No files found in dataset {dataset_id}")
-            # 没有文件，转换状态为ANNOTATING（允许继续）
+            try:
+                dataset = Dataset.objects.get(id=config_id)
+                files = get_files_from_dataset(dataset)
+                data_source = dataset.data_source
+            except Dataset.DoesNotExist:
+                logger.error(f"Dataset/DataSource {config_id} not found")
+                _transition_to_annotating(project, user)
+                return
+
+        if not files:
+            logger.warning(f"No files found for dataset/data_source {config_id}")
             _transition_to_annotating(project, user)
             return
-        
-        # 获取数据源
-        data_source = dataset.data_source
+
         if not data_source:
-            logger.warning(f"Dataset {dataset_id} has no data_source")
+            logger.warning(f"No data_source for config_id {config_id}")
             _transition_to_annotating(project, user)
             return
         
@@ -369,10 +406,14 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
             Task.objects.bulk_create(tasks_to_create, ignore_conflicts=True)
             logger.info(f"Created {len(tasks_to_create)} tasks for project {project_id}")
         
-        logger.info(f"Successfully synced {len(files)} files from dataset {dataset_id} to project {project_id}")
+        logger.info(f"Successfully synced {len(files)} files from dataset/data_source {config_id} to project {project_id}")
         
-        # 转换状态为ANNOTATING
-        _transition_to_annotating(project, user)
+        # 检查是否开启预标注
+        if _should_pre_annotate(project):
+            _transition_to_pre_annotating(project, user)
+        else:
+            # 未开启预标注，直接转换状态为ANNOTATING
+            _transition_to_annotating(project, user)
         
     except Project.DoesNotExist:
         logger.error(f"Project {project_id} not found")
@@ -436,3 +477,107 @@ def _transition_to_annotating(project: Project, user: User):
         
     except Exception as e:
         logger.error(f"Failed to transition project {project.id} to ANNOTATING: {e}", exc_info=True)
+
+
+def _should_pre_annotate(project: Project) -> bool:
+    """判断项目是否需要进行预标注"""
+    task_config = project.task_config or {}
+    return bool(task_config.get('preannotation_enabled'))
+
+
+def _transition_to_pre_annotating(project: Project, user: User):
+    """
+    将项目状态转换为预标注状态。
+    
+    步骤：
+    1. 同步生成系统提示词（如果失败则报错，回退到标注中状态）
+    2. 将所有子任务的 pre_annotate_status 设置为 pending
+    3. 更新项目状态为"预标注"
+    4. 通知预标注服务开始处理
+    """
+    from pre_annotate.prompt_generator import generate_system_prompt, validate_pre_annotate_config
+    from tasks.choices import PreAnnotateStatusChoices
+    
+    try:
+        # 1. 验证预标注配置
+        error = validate_pre_annotate_config(project)
+        if error:
+            logger.error(f"[预标注] 项目 {project.id} 预标注配置验证失败: {error}")
+            # 配置不完整，直接进入标注中状态
+            _transition_to_annotating(project, user)
+            return
+        
+        # 2. 同步生成系统提示词
+        try:
+            system_prompt = generate_system_prompt(project.label_config)
+            project.pre_annotate_system_prompt = system_prompt
+            project.save(update_fields=['pre_annotate_system_prompt'])
+            logger.info(f"[预标注] 项目 {project.id} 系统提示词生成成功")
+        except (ValueError, Exception) as e:
+            logger.error(f"[预标注] 项目 {project.id} 系统提示词生成失败: {e}")
+            # 提示词生成失败，回退到标注中状态
+            _transition_to_annotating(project, user)
+            return
+        
+        # 3. 将所有子任务的 pre_annotate_status 设置为 pending
+        updated_count = Task.objects.filter(
+            project_id=project.id,
+        ).update(
+            pre_annotate_status=PreAnnotateStatusChoices.PENDING,
+        )
+        logger.info(f"[预标注] 项目 {project.id} 已设置 {updated_count} 个子任务为待预标注")
+        
+        # 4. 更新项目状态为预标注
+        from projects.choices import ProjectStatusChoices
+        project.project_status = ProjectStatusChoices.PRE_ANNOTATING
+        project.save(update_fields=['project_status'])
+        
+        # 5. 更新 FSM 状态
+        try:
+            is_fsm_enabled = StateManager._is_fsm_enabled(user=user)
+            
+            if not is_fsm_enabled:
+                ProjectState.objects.create(
+                    project=project,
+                    state=ProjectStateChoices.PRE_ANNOTATING,
+                    previous_state=ProjectStateChoices.STARTING,
+                    transition_name='task_pre_annotating',
+                    triggered_by=user,
+                    context_data={},
+                    reason='异步文件迁移完成，进入预标注状态',
+                    organization_id=user.active_organization_id,
+                    created_by_id=project.created_by_id if project.created_by_id else None,
+                )
+            else:
+                StateManager.transition_state(
+                    entity=project,
+                    new_state=ProjectStateChoices.PRE_ANNOTATING,
+                    transition_name='task_pre_annotating',
+                    user=user,
+                    organization_id=user.active_organization_id,
+                    reason='异步文件迁移完成，进入预标注状态',
+                    force_state_record=True,
+                )
+            
+            # 清除缓存
+            from fsm.state_manager import get_fsm_cache
+            cache_key = StateManager.get_cache_key(project)
+            fsm_cache = get_fsm_cache()
+            fsm_cache.delete(cache_key)
+            
+        except Exception as e:
+            logger.error(f"[预标注] 项目 {project.id} FSM 状态转换失败: {e}", exc_info=True)
+        
+        logger.info(f"[预标注] 项目 {project.id} 状态已切换为预标注")
+        
+        # 6. 通知预标注服务
+        try:
+            from pre_annotate.service import notify_new_project
+            notify_new_project(project.id)
+        except Exception as e:
+            logger.warning(f"[预标注] 通知预标注服务失败（服务可能未启动，将在下次轮询时处理）: {e}")
+        
+    except Exception as e:
+        logger.error(f"[预标注] 项目 {project.id} 进入预标注状态失败: {e}", exc_info=True)
+        # 异常时回退到标注中状态
+        _transition_to_annotating(project, user)

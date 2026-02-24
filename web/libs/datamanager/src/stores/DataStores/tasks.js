@@ -24,6 +24,7 @@ export const create = (columns) => {
     ...(isFF(FF_DEV_2536) ? { comment_authors: types.optional(types.array(Assignee), []) } : {}),
     annotators: types.optional(types.array(Assignee), []),
     reviewers: types.optional(types.array(Assignee), []),
+    quality_inspector: types.optional(types.array(Assignee), []),
     annotations: types.optional(types.array(CustomJSON), []),
     predictions: types.optional(types.array(CustomJSON), []),
     drafts: types.frozen(),
@@ -192,12 +193,13 @@ export const create = (columns) => {
         const apiTotalTasks = raw?.total_tasks ?? raw?.data?.total_tasks;
         const apiManualCheckPct = raw?.manual_check_percentage ?? raw?.data?.manual_check_percentage;
         const apiAnnotationProgress = raw?.annotation_progress ?? raw?.data?.annotation_progress;
-        // 兼容 API 包装：next_task 可能返回 { data, $meta } 或直接返回 body；id/queue 等可能在顶层
-        const body = raw?.data ?? raw;
-        const taskData =
-          raw?.data != null
-            ? { ...body, id: body.id ?? raw.id, queue: body.queue ?? raw.queue, quality_progress: body.quality_progress ?? apiQualityProgress, total_tasks: body.total_tasks ?? apiTotalTasks, manual_check_percentage: body.manual_check_percentage ?? apiManualCheckPct, annotation_progress: body.annotation_progress ?? apiAnnotationProgress }
-            : { ...body, quality_progress: body?.quality_progress ?? apiQualityProgress, total_tasks: body?.total_tasks ?? apiTotalTasks, manual_check_percentage: body?.manual_check_percentage ?? apiManualCheckPct, annotation_progress: body?.annotation_progress ?? apiAnnotationProgress };
+        // 兼容 API 包装：next_task 可能返回 { data, $meta } 或直接返回 body
+        // 当 raw.data 是任务的 data 字段（非完整任务对象）时，需要从 raw 取回顶层字段
+        const isWrapped = raw?.data != null && raw.data.id != null;
+        const body = isWrapped ? raw.data : raw;
+        const taskData = isWrapped
+          ? { ...body, quality_progress: body.quality_progress ?? apiQualityProgress, total_tasks: body.total_tasks ?? apiTotalTasks, manual_check_percentage: body.manual_check_percentage ?? apiManualCheckPct, annotation_progress: body.annotation_progress ?? apiAnnotationProgress }
+          : { ...body, quality_progress: body?.quality_progress ?? apiQualityProgress, total_tasks: body?.total_tasks ?? apiTotalTasks, manual_check_percentage: body?.manual_check_percentage ?? apiManualCheckPct, annotation_progress: body?.annotation_progress ?? apiAnnotationProgress };
 
         if (raw?.$meta?.status === 404 || taskData?.noTask === true) {
           const noTaskQualityProgress = apiQualityProgress ?? taskData?.quality_progress;
@@ -214,6 +216,16 @@ export const create = (columns) => {
             );
           }
           getRoot(self).SDK.invoke("labelStreamFinished");
+
+          if (taskData?.dailyLimitReached) {
+            return {
+              task: null,
+              dailyLimitReached: true,
+              completedToday: Number(taskData.completed_today ?? 0),
+              maxDailyTasks: Number(taskData.max_daily_tasks ?? 0),
+            };
+          }
+
           // 无任务时也返回 qcProgress，供完成页依据 quality_progress/total_tasks 与抽样检查比例比较
           if (noTaskQualityProgress != null && noTaskTotalTasks != null) {
             return {
@@ -312,6 +324,16 @@ export const create = (columns) => {
       mergeSnapshot(taskID, taskData) {
         const task = self.list.find(({ id }) => id === taskID);
         const snapshot = task ? { ...getSnapshot(task) } : {};
+
+        // Deep merge `data` to preserve existing keys (e.g. data_file)
+        // that may not be present in every API response
+        if (
+          snapshot.data && taskData.data &&
+          typeof snapshot.data === "object" && !Array.isArray(snapshot.data) &&
+          typeof taskData.data === "object" && !Array.isArray(taskData.data)
+        ) {
+          taskData = { ...taskData, data: { ...snapshot.data, ...taskData.data } };
+        }
 
         Object.assign(snapshot, taskData);
 

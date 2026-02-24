@@ -30,22 +30,26 @@
     align-items: flex-start;
     gap: 12px;
     width: 100%;
-    min-height: 32px;
-    min-width: 0; // 允许列宽参与布局
+    max-width: 100%;
+    min-width: 0; // 允许列宽参与布局，便于标签自适应换行
+    // 不设固定高度，随标签行数自适应（1 行 / 2 行 / 3 行等）
   }
 
   &__permission-tags-wrapper {
     flex: 1;
     min-width: 0; // 允许 flex 子元素收缩，避免与添加按钮重叠
+    max-width: 100%; // 约束宽度，使内部标签在单行放不下时能换行
     display: flex;
     align-items: flex-start;
   }
 
   &__permission-tags {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: wrap; // 单行展示不下时自适应分成多行（如 2 行）
     gap: 8px;
+    row-gap: 8px;
     width: 100%;
+    min-width: 0;
     align-items: flex-start;
     align-content: flex-start;
   }

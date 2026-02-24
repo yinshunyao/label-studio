@@ -4,7 +4,7 @@ from users.serializers import UserSerializer
 
 class TriggeredBySerializer(UserSerializer):
     class Meta(UserSerializer.Meta):
-        fields = ['id', 'email']
+        fields = ['id', 'email', 'first_name', 'last_name']
 
 
 class StateModelSerializer(serializers.Serializer):

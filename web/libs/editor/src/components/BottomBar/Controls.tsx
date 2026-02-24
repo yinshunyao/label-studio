@@ -77,6 +77,9 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
     const buttons: React.ReactNode[] = [];
 
     const [isInProgress, setIsInProgress] = useState(false);
+    const [showRejectModal, setShowRejectModal] = useState(false);
+    const [rejectReason, setRejectReason] = useState("");
+    const [requireRejectReason, setRequireRejectReason] = useState(false);
     const disabled = !annotationEditable || store.isSubmitting || historySelected || isInProgress;
     const submitDisabled = store.hasInterface("annotations:deny-empty") && results.length === 0;
 
@@ -92,6 +95,34 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
     // 获取项目状态（用于显示）
     const project = store.project;
     const task = store.task;
+
+    // 加载项目配置：是否需要填写整改原因
+    useEffect(() => {
+      if (!isQualityCheckMode && !isQualityInspector) return;
+      let projectId: number | null = null;
+      if (typeof window !== "undefined") {
+        const pathMatch = window.location.pathname.match(/\/projects\/(\d+)/);
+        if (pathMatch?.[1]) projectId = Number.parseInt(pathMatch[1], 10);
+      }
+      if (!projectId) projectId = store.project?.id || (store.project as any)?.pk || null;
+      if (!projectId) return;
+
+      const api = (window as any)?.APP_SETTINGS?.hostname || "";
+      fetch(`${api}/api/tasks-center/config/${projectId}/retrieve/`, {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.task_config?.require_reject_reason !== undefined) {
+            setRequireRejectReason(data.task_config.require_reject_reason);
+          } else if (data?.require_reject_reason !== undefined) {
+            setRequireRejectReason(data.require_reject_reason);
+          }
+        })
+        .catch(() => {});
+    }, [isQualityCheckMode, isQualityInspector]);
 
     // 质检按钮可用性判断：必须基于 task.task_status 字段
     // 只有 task.task_status 为 "质检中" 或 "复检中" 时，按钮才可操作
@@ -495,7 +526,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
 
     // 处理质检操作
     const handleQualityCheckAction = useCallback(
-      async (action: "approve" | "reject") => {
+      async (action: "approve" | "reject", rejectReasonText?: string) => {
         // 调试日志：记录函数被调用
         console.log("[handleQualityCheckAction] 函数被调用:", {
           action,
@@ -667,8 +698,9 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
             },
             credentials: "include",
             body: JSON.stringify({
-              action: finalAction, // 如果是修改接受，使用 "approve_with_modification"
+              action: finalAction,
               has_modification: hasModification,
+              reject_reason: action === "reject" ? (rejectReasonText || "") : "",
             }),
           });
 
@@ -774,9 +806,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
               console.warn("质检后跳转下一任务失败:", e);
             }
 
-            // 轻提示（自动跳转已触发，此处仅作反馈）
-            const message = data.message || `${actionText}成功`;
-            alert(message);
+            console.log(`${actionText}成功`, data.message);
           } else {
             const errorData = await response
               .json()
@@ -872,9 +902,14 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
               });
               return;
             }
-            handleQualityCheckAction("reject").catch((error) => {
-              console.error("[Button] 驳回操作失败:", error);
-            });
+            if (requireRejectReason) {
+              setRejectReason("");
+              setShowRejectModal(true);
+            } else {
+              handleQualityCheckAction("reject").catch((error) => {
+                console.error("[Button] 驳回操作失败:", error);
+              });
+            }
           }}
           tooltip={
             buttonsDisabled
@@ -935,7 +970,101 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
         </Button>,
       );
 
-      return <div className={cn("controls").toClassName()}>{buttons}</div>;
+      return (
+        <div className={cn("controls").toClassName()}>
+          {buttons}
+          {showRejectModal && (
+            <div
+              style={{
+                position: "fixed",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: "rgba(0,0,0,0.5)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 10000,
+              }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setShowRejectModal(false);
+              }}
+            >
+              <div
+                style={{
+                  backgroundColor: "#fff",
+                  borderRadius: 8,
+                  padding: "24px",
+                  width: 480,
+                  maxWidth: "90vw",
+                  boxShadow: "0 4px 24px rgba(0,0,0,0.15)",
+                }}
+              >
+                <h3 style={{ margin: "0 0 16px 0", fontSize: 16, fontWeight: 600 }}>填写整改原因</h3>
+                <textarea
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="请输入驳回原因，说明需要整改的问题..."
+                  style={{
+                    width: "100%",
+                    minHeight: 120,
+                    padding: "8px 12px",
+                    border: "1px solid #d9d9d9",
+                    borderRadius: 6,
+                    fontSize: 14,
+                    resize: "vertical",
+                    boxSizing: "border-box",
+                    outline: "none",
+                  }}
+                  onFocus={(e) => (e.target.style.borderColor = "#1890ff")}
+                  onBlur={(e) => (e.target.style.borderColor = "#d9d9d9")}
+                />
+                {rejectReason.trim().length > 0 && rejectReason.trim().length < 10 && (
+                  <div style={{ color: "#dd0000", fontSize: 12, marginTop: 4 }}>整改原因不少于10个字符</div>
+                )}
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowRejectModal(false)}
+                    style={{
+                      padding: "6px 16px",
+                      border: "1px solid #d9d9d9",
+                      borderRadius: 6,
+                      background: "#fff",
+                      cursor: "pointer",
+                      fontSize: 14,
+                    }}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    disabled={rejectReason.trim().length < 10}
+                    onClick={() => {
+                      setShowRejectModal(false);
+                      handleQualityCheckAction("reject", rejectReason.trim()).catch((error) => {
+                        console.error("[Modal] 驳回操作失败:", error);
+                      });
+                    }}
+                    style={{
+                      padding: "6px 16px",
+                      border: "none",
+                      borderRadius: 6,
+                      background: rejectReason.trim().length >= 10 ? "#dd0000" : "#ccc",
+                      color: "#fff",
+                      cursor: rejectReason.trim().length >= 10 ? "pointer" : "not-allowed",
+                      fontSize: 14,
+                    }}
+                  >
+                    确认驳回
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
     }
 
     const buttonsBefore = customButtons.get("_before");
