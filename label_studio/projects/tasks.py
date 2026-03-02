@@ -490,12 +490,12 @@ def _transition_to_pre_annotating(project: Project, user: User):
     将项目状态转换为预标注状态。
     
     步骤：
-    1. 同步生成系统提示词（如果失败则报错，回退到标注中状态）
+    1. 验证预标注配置和已保存提示词
     2. 将所有子任务的 pre_annotate_status 设置为 pending
     3. 更新项目状态为"预标注"
     4. 通知预标注服务开始处理
     """
-    from pre_annotate.prompt_generator import generate_system_prompt, validate_pre_annotate_config
+    from pre_annotate.prompt_generator import validate_pre_annotate_config
     from tasks.choices import PreAnnotateStatusChoices
     
     try:
@@ -507,15 +507,13 @@ def _transition_to_pre_annotating(project: Project, user: User):
             _transition_to_annotating(project, user)
             return
         
-        # 2. 同步生成系统提示词
-        try:
-            system_prompt = generate_system_prompt(project.label_config)
-            project.pre_annotate_system_prompt = system_prompt
-            project.save(update_fields=['pre_annotate_system_prompt'])
-            logger.info(f"[预标注] 项目 {project.id} 系统提示词生成成功")
-        except (ValueError, Exception) as e:
-            logger.error(f"[预标注] 项目 {project.id} 系统提示词生成失败: {e}")
-            # 提示词生成失败，回退到标注中状态
+        # 2. 启动阶段不再生成提示词；仅在启用大模型时要求已保存提示词
+        task_config = project.task_config or {}
+        llm_enabled = task_config.get('preannotation_llm_enabled')
+        if llm_enabled is None:
+            llm_enabled = True  # 兼容历史配置：默认启用大模型
+        if llm_enabled and not (project.pre_annotate_system_prompt or '').strip():
+            logger.error(f"[预标注] 项目 {project.id} 启用了大模型但未找到已保存的系统提示词，回退到标注中状态")
             _transition_to_annotating(project, user)
             return
         

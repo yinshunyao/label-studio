@@ -56,7 +56,15 @@ const deepReplaceAttributes = (root: Element, idx: number, indexFlag: string) =>
 
 function tagIntoObject(node: Element, taskData: Record<string, any>, replaces?: Record<string, string>): ConfigNode {
   const props = attrsToProps(node, replaces);
-  const type = node.tagName.toLowerCase();
+  // Keep `<Chat />` authoring syntax, but normalize to internal paragraphs engine.
+  // This avoids runtime parse failures when chat alias registration order is delayed.
+  const rawType = node.tagName.toLowerCase();
+  const type = rawType === "chat" ? "paragraphs" : rawType;
+  if (rawType === "chat") {
+    props.layout = props.layout ?? "dialogue";
+    props.namekey = props.namekey ?? "role";
+    props.textkey = props.textkey ?? "content";
+  }
   const indexFlag = props.indexflag ?? "{{idx}}";
   const id = isFF(FF_DEV_3391) ? (node.getAttribute("name") ?? guidGenerator()) : guidGenerator();
   const data: ConfigNode = {

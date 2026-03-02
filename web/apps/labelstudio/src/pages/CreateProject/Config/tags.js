@@ -53,6 +53,9 @@ const OBJECTS = {
   Paragraphs: {
     type: "Paragraphs",
   },
+  Chat: {
+    type: "Chat",
+  },
   Table: {
     type: "Table",
   },

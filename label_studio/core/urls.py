@@ -93,6 +93,34 @@ def data_sources_view(request):
     return render(request, 'base.html', response)
 
 
+def business_scenarios_view(request):
+    """业务场景管理页面视图"""
+    from django.shortcuts import redirect
+    from django.contrib import messages
+
+    if not check_admin_permission(request.user):
+        messages.error(request, '您没有权限访问业务场景管理页面')
+        return redirect('main')
+
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
+def annotation_templates_view(request):
+    """标注模板管理页面视图"""
+    from django.shortcuts import redirect
+    from django.contrib import messages
+
+    if not check_admin_permission(request.user):
+        messages.error(request, '您没有权限访问标注模板管理页面')
+        return redirect('main')
+
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
 def data_standards_view(request):
     """数据标准管理页面视图"""
     from core.version import get_short_version
@@ -114,6 +142,20 @@ def quality_benchmark_view(request):
     return render(request, 'base.html', response)
 
 
+def model_services_view(request):
+    """模型服务管理页面视图"""
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
+def data_usage_requests_view(request):
+    """数据使用申请管理页面视图（本期占位）"""
+    from core.version import get_short_version
+    response = {'version': get_short_version()}
+    return render(request, 'base.html', response)
+
+
 urlpatterns = [
     re_path(r'^$', views.main, name='main'),
     re_path(r'^tasks-center/$', login_required(tasks_center_view), name='tasks-center'),
@@ -121,9 +163,14 @@ urlpatterns = [
     re_path(r'^user-management/$', login_required(user_management_view), name='user-management'),
     re_path(r'^data-sources/$', login_required(data_sources_view), name='data-sources'),
     re_path(r'^data-sources/preview/$', login_required(data_sources_view), name='data-sources-preview'),
+    re_path(r'^business-scenarios/$', login_required(business_scenarios_view), name='business-scenarios'),
+    re_path(r'^annotation-templates/?$', login_required(annotation_templates_view), name='annotation-templates'),
     re_path(r'^data-standards/?$', login_required(data_standards_view), name='data-standards'),
     re_path(r'^datasets/?$', login_required(datasets_view), name='datasets'),
+    re_path(r'^hq-dataset/?$', login_required(datasets_view), name='hq-dataset'),
+    re_path(r'^data-usage-requests/?$', login_required(data_usage_requests_view), name='data-usage-requests'),
     re_path(r'^quality-benchmark/?$', login_required(quality_benchmark_view), name='quality-benchmark'),
+    re_path(r'^model-services/?$', login_required(model_services_view), name='model-services'),
     re_path(r'^sw\.js$', views.static_file_with_host_resolver('js/sw.js', content_type='text/javascript')),
     re_path(
         r'^sw-fallback\.js$',
@@ -165,6 +212,7 @@ urlpatterns = [
     re_path(r'^', include('webhooks.urls')),
     re_path(r'^', include('labels_manager.urls')),
     re_path(r'^', include('fsm.urls')),
+    re_path(r'^', include('model_services.urls')),
     re_path(r'version/', views.version_page, name='version'),  # html page
     re_path(r'api/version/', views.version_page, name='api-version'),  # json response
     re_path(r'health/', views.health, name='health'),

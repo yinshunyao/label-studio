@@ -1,0 +1,1356 @@
+"""
+预标注工作线程
+
+负责处理单个标注任务的预标注：
+1. 搜索未完成的子任务
+2. 分批次调用大模型进行标注
+3. 将标注结果写回数据库
+4. 支持错误重试
+
+设计要点：
+- 每次限定 10 条记录
+- 重试次数默认为 3 次
+- 重试失败设置子任务状态为"标注中"
+- 标注结果以系统用户（预标注）写入数据库
+"""
+
+import copy
+import logging
+import os
+import time
+import traceback
+from io import BytesIO
+from typing import Optional
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from urllib.parse import quote
+import hashlib
+
+logger = logging.getLogger(__name__)
+
+# 每批处理的子任务数量
+BATCH_SIZE = 10
+# 默认重试次数
+DEFAULT_MAX_RETRIES = 3
+# 重试间隔（秒）
+RETRY_DELAY = 2
+DEFAULT_SMALL_MODEL_TIMEOUT_SEC = 60
+_SMALL_MODEL_PREDICT_URL_HINTS: dict[str, str] = {}
+
+
+def _get_small_model_timeout_sec(task_config: Optional[dict] = None) -> float:
+    """
+    小模型推理超时（秒）优先级：
+    1. task_config.preannotation_small_model_timeout_sec
+    2. 环境变量 PRE_ANNOTATE_SMALL_MODEL_TIMEOUT_SEC
+    3. 默认值 DEFAULT_SMALL_MODEL_TIMEOUT_SEC
+    """
+    config_value = None
+    if isinstance(task_config, dict):
+        config_value = task_config.get('preannotation_small_model_timeout_sec')
+
+    if config_value is not None:
+        raw = config_value
+    else:
+        raw = os.getenv('PRE_ANNOTATE_SMALL_MODEL_TIMEOUT_SEC', str(DEFAULT_SMALL_MODEL_TIMEOUT_SEC))
+
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = float(DEFAULT_SMALL_MODEL_TIMEOUT_SEC)
+    return max(1.0, value)
+
+
+def process_pre_annotation_for_project(project_id: int):
+    """
+    处理单个标注任务的所有子任务预标注。
+
+    该函数在预标注线程中被调用，负责：
+    1. 获取项目和预标注配置
+    2. 分批查询待处理的子任务
+    3. 调用大模型进行预标注
+    4. 将结果写回数据库
+    5. 全部完成后，切换项目状态为"标注中"
+
+    :param project_id: 标注任务（项目）ID
+    """
+    import django
+    django.setup()
+
+    from django.conf import settings
+    from projects.models import Project
+    from projects.choices import ProjectStatusChoices
+    from tasks.models import Task, Annotation
+    from tasks.choices import PreAnnotateStatusChoices
+    from users.models import User
+
+    try:
+        project = Project.objects.get(id=project_id)
+    except Project.DoesNotExist:
+        logger.error(f"[预标注] 项目 {project_id} 不存在")
+        return
+
+    if project.project_status != ProjectStatusChoices.PRE_ANNOTATING:
+        logger.info(
+            f"[预标注] 项目 {project_id} 当前状态为 {project.project_status}，"
+            f"非预标注状态，终止本次线程"
+        )
+        return
+
+    task_config = project.task_config or {}
+
+    llm_enabled = task_config.get('preannotation_llm_enabled')
+    if llm_enabled is None:
+        llm_enabled = True  # 历史配置默认使用大模型
+    small_model_enabled = bool(task_config.get('preannotation_small_model_enabled'))
+
+    if not llm_enabled and not small_model_enabled:
+        logger.error(f"[预标注] 项目 {project_id} 未启用任何模型来源")
+        transition_project_to_annotating(project)
+        return
+
+    # 获取大模型配置
+    preannotation_model = task_config.get('preannotation_model', '')
+    if llm_enabled and not preannotation_model:
+        logger.error(f"[预标注] 项目 {project_id} 启用了大模型但未配置模型名称")
+        transition_project_to_annotating(project)
+        return
+
+    # 获取小模型配置
+    small_model_api_url = (task_config.get('preannotation_small_model_api_url') or '').strip()
+    small_model_service = None
+    if small_model_enabled and not small_model_api_url:
+        logger.error(f"[预标注] 项目 {project_id} 启用了小模型但未配置 API 地址")
+        transition_project_to_annotating(project)
+        return
+    if small_model_enabled:
+        try:
+            from model_services.models import ModelService
+            service_id = task_config.get('preannotation_small_model_service_id')
+            if service_id:
+                small_model_service = ModelService.objects.filter(
+                    id=service_id,
+                    organization_id=project.organization_id,
+                ).first()
+                if small_model_service and (small_model_service.api_url or '').strip():
+                    small_model_api_url = (small_model_service.api_url or '').strip()
+        except Exception:
+            small_model_service = None
+    if small_model_enabled and not small_model_api_url:
+        logger.error(f"[预标注] 项目 {project_id} 启用了小模型但未获取到可用 API 地址")
+        transition_project_to_annotating(project)
+        return
+
+    # 获取系统提示词（仅启用大模型时必需）
+    system_prompt = project.pre_annotate_system_prompt
+    if llm_enabled and not system_prompt:
+        logger.error(f"[预标注] 项目 {project_id} 系统提示词为空")
+        transition_project_to_annotating(project)
+        return
+
+    # 获取 host_url（用于将 local-storage:// 路径转换为绝对地址）
+    host_url = _get_host_url()
+    data_root_dir = getattr(settings, 'DATA_ROOT_DIR', None) or settings.MEDIA_ROOT
+
+    # 获取 API Key
+    import os
+    api_key = task_config.get('preannotation_api_key') or os.environ.get('DASHSCOPE_API_KEY') or os.environ.get('OPENAI_API_KEY')
+
+    predictor = None
+    model_name = ''
+    if llm_enabled:
+        # 构建模型名称：如果 preannotation_model 不包含前缀，默认使用 dashscope/
+        model_name = preannotation_model
+        if '/' not in model_name:
+            model_name = f"dashscope/{model_name}"
+
+        # 创建大模型预测器
+        from pre_annotate.predictor import PreAnnotatePredictor
+        predictor = PreAnnotatePredictor(
+            system_prompt=system_prompt,
+            host_url=host_url,
+            model=model_name,
+            api_key=api_key,
+            data_root_dir=data_root_dir,
+        )
+
+    # 预标注操作用户统一命名为“预标注员”
+    pre_annotate_user = _get_or_create_pre_annotate_user(
+        actor_name='预标注员',
+        organization=project.organization,
+    )
+
+    logger.info(
+        f"[预标注] 开始处理项目 {project_id}，"
+        f"llm_enabled={llm_enabled}, small_model_enabled={small_model_enabled}, "
+        f"llm_model={model_name or '-'}, small_api={small_model_api_url or '-'}"
+    )
+
+    # 服务重启恢复：将遗留的 processing 子任务回退为 pending，避免重启后无法继续。
+    _recover_stale_processing_tasks(project_id)
+
+    # 分批处理
+    total_processed = 0
+    total_success = 0
+    total_failed = 0
+    small_model_session = None
+    if small_model_enabled:
+        try:
+            import requests
+            small_model_session = requests.Session()
+            small_model_session.trust_env = False
+        except Exception:
+            small_model_session = None
+
+    try:
+        while True:
+            # 每批处理前检查：任务可能被重置/回退，不再允许旧线程继续回写
+            if not _is_project_pre_annotating(project):
+                return
+
+            # 查询待处理的子任务（pre_annotate_status 为 pending 的）
+            pending_tasks = Task.objects.filter(
+                project_id=project_id,
+                pre_annotate_status=PreAnnotateStatusChoices.PENDING,
+            ).order_by('id')[:BATCH_SIZE]
+
+            pending_list = list(pending_tasks)
+            if not pending_list:
+                logger.info(f"[预标注] 项目 {project_id} 没有更多待处理子任务")
+                break
+
+            effective_small_model_api_url = _resolve_effective_small_model_api_url(
+                configured_api_url=small_model_api_url,
+                service=small_model_service,
+                project=project,
+            ) if small_model_enabled else ''
+
+            for task in pending_list:
+                # 每个任务开始前再次检查，确保重置后尽快停机
+                if not _is_project_pre_annotating(project):
+                    logger.info(
+                        f"[预标注] 项目 {project_id} 状态已变更，"
+                        f"中断当前批次剩余 {len(pending_list)} 个任务处理"
+                    )
+                    return
+                success = _process_single_task(
+                    task=task,
+                    predictor=predictor,
+                    llm_enabled=llm_enabled,
+                    small_model_enabled=small_model_enabled,
+                    effective_small_model_api_url=effective_small_model_api_url,
+                    small_model_service=small_model_service,
+                    pre_annotate_user=pre_annotate_user,
+                    project=project,
+                    host_url=host_url,
+                    data_root_dir=data_root_dir,
+                    max_retries=DEFAULT_MAX_RETRIES,
+                    small_model_session=small_model_session,
+                )
+                total_processed += 1
+                if success:
+                    total_success += 1
+                else:
+                    total_failed += 1
+
+            logger.info(
+                f"[预标注] 项目 {project_id} 批次完成: "
+                f"已处理={total_processed}, 成功={total_success}, 失败={total_failed}"
+            )
+    finally:
+        if small_model_session is not None:
+            try:
+                small_model_session.close()
+            except Exception:
+                pass
+
+    logger.info(
+        f"[预标注] 项目 {project_id} 全部完成: "
+        f"总计={total_processed}, 成功={total_success}, 失败={total_failed}"
+    )
+
+    # 全部完成，切换项目状态为"标注中"
+    transition_project_to_annotating(project)
+
+
+def _is_project_pre_annotating(project) -> bool:
+    """
+    刷新并检查项目是否仍处于“预标注”状态。
+    重置/回退后必须尽快停止旧线程，避免继续重试和回写。
+    """
+    from projects.choices import ProjectStatusChoices
+
+    project_id = getattr(project, 'id', 'unknown')
+    try:
+        project.refresh_from_db(fields=['project_status'])
+    except Exception:
+        try:
+            project.refresh_from_db()
+        except Exception as exc:
+            logger.warning(f"[预标注] 项目 {project_id} 刷新状态失败，终止线程: {exc}")
+            return False
+
+    if project.project_status != ProjectStatusChoices.PRE_ANNOTATING:
+        logger.info(
+            f"[预标注] 项目 {project_id} 状态已变更为 {project.project_status}，"
+            f"终止预标注线程且不再切换状态"
+        )
+        return False
+    return True
+
+
+def _process_single_task(
+    task,
+    predictor,
+    llm_enabled: bool,
+    small_model_enabled: bool,
+    effective_small_model_api_url: str,
+    small_model_service,
+    pre_annotate_user,
+    project,
+    host_url: Optional[str] = None,
+    data_root_dir: Optional[str] = None,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    small_model_session=None,
+) -> bool:
+    """
+    处理单个子任务的预标注，支持重试。
+
+    :return: True 如果成功，False 如果失败
+    """
+    from django.db import transaction
+    from tasks.models import Task, Annotation
+    from tasks.choices import PreAnnotateStatusChoices
+
+    if not _is_project_pre_annotating(project):
+        logger.info(f"[预标注] 任务 {getattr(task, 'id', 'unknown')} 跳过：项目已非预标注状态")
+        return False
+
+    # 任务可能在重置流程中被删除；先刷新，避免旧线程对已删除任务写入旧结果。
+    try:
+        task.refresh_from_db()
+    except Task.DoesNotExist:
+        logger.info(f"[预标注] 任务 {getattr(task, 'id', 'unknown')} 已删除，跳过处理")
+        return False
+
+    # 原子抢占：仅允许 pending -> processing，避免并发/多进程重复处理同一子任务
+    claimed = Task.objects.filter(
+        pk=task.pk,
+        pre_annotate_status=PreAnnotateStatusChoices.PENDING,
+    ).update(
+        pre_annotate_status=PreAnnotateStatusChoices.PROCESSING,
+    )
+    if claimed == 0:
+        logger.info(
+            f"[预标注] 任务 {task.id} 已被其他线程处理或状态已变更，跳过本次执行"
+        )
+        return False
+
+    # 提取图片路径
+    image_input = _extract_image_from_task(task)
+    if not image_input:
+        logger.warning(f"[预标注] 任务 {task.id} 无法提取图片路径")
+        Task.objects.filter(pk=task.pk).update(
+            pre_annotate_status=PreAnnotateStatusChoices.FAILED,
+            pre_annotate_error="无法从任务数据中提取图片路径",
+        )
+        return False
+
+    # 重试调用大模型
+    last_error = None
+    for attempt in range(1, max_retries + 1):
+        # 每次重试前检查，避免重置后继续调用模型
+        if not _is_project_pre_annotating(project):
+            logger.info(
+                f"[预标注] 任务 {task.id} 第 {attempt}/{max_retries} 次前终止："
+                f"项目已非预标注状态"
+            )
+            return False
+        try:
+            result = []
+            errors = []
+            if llm_enabled and predictor is not None:
+                try:
+                    llm_result = predictor.predict(image_input)
+                    if isinstance(llm_result, list):
+                        result.extend(llm_result)
+                except Exception as e:
+                    errors.append(f"大模型调用失败: {e}")
+
+            if small_model_enabled and effective_small_model_api_url:
+                try:
+                    small_begin = time.perf_counter()
+                    logger.debug(
+                        "[预标注] 小模型推理开始: task_id=%s, url=%s",
+                        task.id,
+                        effective_small_model_api_url,
+                    )
+                    small_result = _predict_with_small_model(
+                        api_url=effective_small_model_api_url,
+                        task=task,
+                        project=project,
+                        service=small_model_service,
+                        host_url=host_url,
+                        data_root_dir=data_root_dir,
+                        session=small_model_session,
+                    )
+                    small_elapsed = time.perf_counter() - small_begin
+                    if small_elapsed >= 1.0:
+                        logger.info(
+                            "[预标注] 小模型推理耗时: task_id=%s, elapsed=%.2fs, result_count=%s",
+                            task.id,
+                            small_elapsed,
+                            len(small_result) if isinstance(small_result, list) else 'n/a',
+                        )
+                    if isinstance(small_result, list):
+                        result.extend(small_result)
+                except Exception as e:
+                    errors.append(f"小模型调用失败: {e}")
+
+            if not result and errors:
+                raise RuntimeError("; ".join(errors))
+
+            result = _sanitize_prediction_results(
+                result=result,
+                image_input=image_input,
+                host_url=host_url,
+                data_root_dir=data_root_dir,
+            )
+
+            # 推理后、回写前再次检查，防止重置后继续落库
+            if not _is_project_pre_annotating(project):
+                logger.info(f"[预标注] 任务 {task.id} 推理完成后终止回写：项目已非预标注状态")
+                return False
+
+            if not result:
+                # 无推理框时也创建空 Annotation；与任务状态更新使用同一事务，避免重试造成重复写入
+                with transaction.atomic():
+                    _save_pre_annotation_result(task, [], pre_annotate_user, project)
+                    Task.objects.filter(pk=task.pk).update(
+                        pre_annotate_status=PreAnnotateStatusChoices.SUCCESS,
+                        pre_annotate_result=[],
+                        pre_annotate_error=None,
+                    )
+                logger.info(f"[预标注] 任务 {task.id} 推理无标注框，已保存空 Annotation")
+                return True
+
+            # 写入预标注结果到数据库
+            # Annotation/审计/操作记录/任务状态在同一事务提交，避免“保存成功+状态失败”触发重复预标注
+            with transaction.atomic():
+                _save_pre_annotation_result(task, result, pre_annotate_user, project)
+
+                # 更新子任务状态
+                Task.objects.filter(pk=task.pk).update(
+                    pre_annotate_status=PreAnnotateStatusChoices.SUCCESS,
+                    pre_annotate_result=result,
+                    pre_annotate_error=None,
+                )
+
+            logger.info(f"[预标注] 任务 {task.id} 成功，结果数: {len(result)}")
+            return True
+
+        except Exception as e:
+            last_error = str(e)
+            logger.warning(
+                f"[预标注] 任务 {task.id} 第 {attempt}/{max_retries} 次尝试失败: {e}"
+            )
+            # 异常后立刻检查：即使数据库锁等错误，也应在重置后立即停止后续重试
+            if not _is_project_pre_annotating(project):
+                logger.info(
+                    f"[预标注] 任务 {task.id} 异常后终止重试：项目已非预标注状态"
+                )
+                return False
+            if attempt < max_retries:
+                time.sleep(RETRY_DELAY * attempt)
+
+    # 重试全部失败
+    logger.error(f"[预标注] 任务 {task.id} 重试 {max_retries} 次后失败: {last_error}")
+    Task.objects.filter(pk=task.pk).update(
+        pre_annotate_status=PreAnnotateStatusChoices.FAILED,
+        pre_annotate_error=f"重试 {max_retries} 次后失败: {last_error}",
+    )
+    return False
+
+
+def _recover_stale_processing_tasks(project_id: int) -> int:
+    """
+    重启恢复：将“处理中”状态回退到“待处理”。
+    场景：服务进程异常退出/重启后，遗留 processing 任务不会被当前查询条件抓取。
+    """
+    from tasks.models import Task
+    from tasks.choices import PreAnnotateStatusChoices
+
+    updated = Task.objects.filter(
+        project_id=project_id,
+        pre_annotate_status=PreAnnotateStatusChoices.PROCESSING,
+    ).update(
+        pre_annotate_status=PreAnnotateStatusChoices.PENDING,
+    )
+
+    if updated:
+        logger.warning(
+            "[预标注] 项目 %s 检测到 %s 个遗留 processing 任务，已回退为 pending 并继续处理",
+            project_id,
+            updated,
+        )
+    return updated
+
+
+def _extract_image_from_task(task) -> Optional[str]:
+    """
+    从子任务的 data 字段中提取图片路径。
+
+    task.data 格式可能为：
+    - {"image": "local-storage://..."}
+    - {"image": "http://..."}
+    - {"data_file": "local-storage://..."}
+    等
+    """
+    data = task.data or {}
+
+    # 优先查找 image 字段
+    for key in ['image', 'img', 'photo', 'picture', 'data_file']:
+        value = data.get(key)
+        if value and isinstance(value, str):
+            return value
+
+    # 如果没有标准字段，尝试从 label_config 解析 object tag 的 value
+    try:
+        project = task.project
+        if project and project.label_config:
+            import re
+            # 提取 Image tag 的 value 属性，如 value="$image"
+            match = re.search(r'<Image[^>]+value=["\']\$([^"\']+)["\']', project.label_config, re.IGNORECASE)
+            if match:
+                field_name = match.group(1)
+                value = data.get(field_name)
+                if value and isinstance(value, str):
+                    return value
+    except Exception:
+        pass
+
+    # 最后尝试返回 data 中的第一个字符串值
+    for key, value in data.items():
+        if isinstance(value, str) and (
+            value.startswith('local-storage://') or
+            value.startswith('http://') or
+            value.startswith('https://') or
+            value.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
+        ):
+            return value
+
+    return None
+
+
+def _save_pre_annotation_result(task, result: list, pre_annotate_user, project):
+    """
+    将预标注结果以系统用户（预标注）写入数据库为 Annotation。
+    """
+    from tasks.api import AnnotationsListAPI
+    from tasks.models import Annotation, TaskOperationLog
+
+    # 为每个结果项添加唯一 id（Label Studio 需要）
+    import uuid
+    for item in (result or []):
+        if 'id' not in item:
+            item['id'] = str(uuid.uuid4())[:8]
+
+    # 创建 Annotation 记录
+    save_begin = time.perf_counter()
+    annotation = Annotation(
+        task=task,
+        project=project,
+        completed_by=pre_annotate_user,
+        result=(result or []),
+        was_cancelled=False,
+        ground_truth=False,
+    )
+    annotation.save()
+
+    # 写入 annotation 历史记录（FSM 禁用时手动补写，启用时由现有机制处理）
+    AnnotationsListAPI._create_annotation_audit_record(
+        annotation=annotation,
+        user=pre_annotate_user,
+        state='SUBMITTED',
+        transition_name='annotation_pre_annotated',
+        reason='Pre-annotation generated by system',
+    )
+
+    # 写入子任务操作记录，供"操作记录"Tab 展示
+    TaskOperationLog.objects.create(
+        task=task,
+        project=project,
+        user=pre_annotate_user,
+        action='annotation_pre_annotated',
+        extra_data={
+            'annotation_id': annotation.id,
+            'task_status': str(task.task_status),
+            'source': 'pre_annotate',
+        },
+    )
+
+    save_elapsed = time.perf_counter() - save_begin
+    logger.debug(f"[预标注] 任务 {task.id} 标注结果已保存，annotation_id={annotation.id}")
+    if save_elapsed >= 0.5:
+        logger.info(
+            "[预标注] 结果入库耗时: task_id=%s, annotation_id=%s, elapsed=%.2fs, result_count=%s",
+            task.id,
+            annotation.id,
+            save_elapsed,
+            len(result or []),
+        )
+
+
+COCO_ZH_TO_EN = {
+    '人': 'person', '自行车': 'bicycle', '汽车': 'car', '摩托车': 'motorcycle', '飞机': 'airplane',
+    '公交车': 'bus', '火车': 'train', '卡车': 'truck', '船': 'boat', '红绿灯': 'traffic light',
+    '消防栓': 'fire hydrant', '停车标志': 'stop sign', '停车计时器': 'parking meter', '长椅': 'bench',
+    '鸟': 'bird', '猫': 'cat', '狗': 'dog', '马': 'horse', '羊': 'sheep', '牛': 'cow',
+    '大象': 'elephant', '熊': 'bear', '斑马': 'zebra', '长颈鹿': 'giraffe', '背包': 'backpack',
+    '雨伞': 'umbrella', '手提包': 'handbag', '领带': 'tie', '行李箱': 'suitcase', '飞盘': 'frisbee',
+}
+
+
+def _is_media_like_value(value: str) -> bool:
+    if not isinstance(value, str):
+        return False
+    return (
+        value.startswith('local-storage://')
+        or value.startswith('http://')
+        or value.startswith('https://')
+        or value.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.mp4', '.avi', '.mov'))
+    )
+
+
+def _extract_object_value_fields(label_config: str) -> list[str]:
+    fields = []
+    if not label_config:
+        return fields
+    patterns = [
+        r'<Image[^>]*\svalue=["\']\$([^"\']+)["\']',
+        r'<Video[^>]*\svalue=["\']\$([^"\']+)["\']',
+        r'<Audio[^>]*\svalue=["\']\$([^"\']+)["\']',
+        r'<Text[^>]*\svalue=["\']\$([^"\']+)["\']',
+    ]
+    for pattern in patterns:
+        for match in re.finditer(pattern, label_config, flags=re.IGNORECASE):
+            fields.append(match.group(1))
+    # 去重保序
+    result = []
+    seen = set()
+    for item in fields:
+        if item not in seen:
+            seen.add(item)
+            result.append(item)
+    return result
+
+
+def _normalize_task_data_for_small_model(task_data: dict, label_config: str) -> dict:
+    normalized = copy.deepcopy(task_data or {})
+    object_fields = _extract_object_value_fields(label_config)
+    if not object_fields:
+        return normalized
+
+    # 找到可复用的媒体路径
+    media_value = None
+    for key in object_fields:
+        value = normalized.get(key)
+        if isinstance(value, str) and _is_media_like_value(value):
+            media_value = value
+            break
+    if media_value is None:
+        for value in normalized.values():
+            if isinstance(value, str) and _is_media_like_value(value):
+                media_value = value
+                break
+
+    if media_value is None:
+        return normalized
+
+    # 补齐模板对象字段（如 $image）
+    for key in object_fields:
+        if not normalized.get(key):
+            normalized[key] = media_value
+    return normalized
+
+
+def _resolve_small_model_media_value(value: str, host_url: Optional[str], data_root_dir: Optional[str]) -> str:
+    """
+    小模型服务媒体路径归一化：
+    - local-storage:// -> 本地绝对路径（优先）
+    - 解析失败时回退 preview URL（若 host_url 可用）
+    """
+    if not isinstance(value, str):
+        return value
+    raw = value.strip()
+    if not raw.startswith('local-storage://'):
+        return raw
+
+    relative_path = raw.replace('local-storage://', '', 1)
+    if not relative_path:
+        return raw
+
+    # 1) 尝试 data source 解析
+    try:
+        from data_sources.local_storage_access import resolve_local_storage_path
+        local_path = resolve_local_storage_path(raw)
+        if local_path.exists() and local_path.is_file():
+            return str(local_path)
+    except Exception:
+        pass
+
+    # 2) 尝试 data_root_dir 拼接
+    if data_root_dir:
+        local_path = Path(data_root_dir).resolve() / relative_path
+        if local_path.exists() and local_path.is_file():
+            return str(local_path)
+
+    # 3) 回退 preview URL
+    if host_url:
+        host = host_url.rstrip('/')
+        return f"{host}/api/data-sources/local-storage/preview/?path={quote(relative_path, safe='/')}"
+    return raw
+
+
+def _auto_enrich_label_config(label_config: str, model_type: str = '') -> str:
+    """
+    自动补齐 predicted_values，降低模板与模型标签映射的强约束：
+    1) 若标签未配置 predicted_values，默认回填为标签本身（同名映射）
+    2) 对 YOLO 额外尝试中文标签 -> COCO 英文标签映射
+    仅用于小模型请求体，不回写项目配置。
+    """
+    if not label_config:
+        return label_config
+    try:
+        root = ET.fromstring(label_config)
+    except ET.ParseError:
+        return label_config
+
+    is_yolo = (model_type or '').strip().lower() == 'yolo'
+    zh_to_en = {k.strip().lower(): v for k, v in COCO_ZH_TO_EN.items()} if is_yolo else {}
+    changed = False
+    for elem in root.iter():
+        tag = (elem.tag or '').split('}')[-1]
+        if tag not in {'Label', 'Choice'}:
+            continue
+        if elem.attrib.get('predicted_values'):
+            continue
+        raw_value = (elem.attrib.get('value') or '').strip()
+        if not raw_value:
+            continue
+        val_lower = raw_value.lower()
+        mapped = zh_to_en.get(val_lower)
+        if not mapped:
+            # 默认同名映射：未配置映射关系时，假定模板标签名与模型输出标签一致
+            mapped = raw_value
+        # 对纯英文标签做小写归一，提升与常见模型标签匹配概率
+        if mapped == raw_value and re.match(r'^[a-z0-9 _-]+$', val_lower):
+            mapped = val_lower
+        if mapped:
+            elem.set('predicted_values', mapped)
+            changed = True
+
+    if not changed:
+        return label_config
+    return ET.tostring(root, encoding='unicode')
+
+
+def _apply_model_score_threshold(label_config: str, confidence_threshold) -> str:
+    """
+    将任务配置中的 confidence_threshold(0-100) 映射为
+    小模型 label_config 中控制标签的 model_score_threshold(0-1)。
+    """
+    if not label_config or confidence_threshold is None:
+        return label_config
+
+    try:
+        threshold_value = float(confidence_threshold)
+    except (TypeError, ValueError):
+        return label_config
+
+    # 0-100 -> 0-1，超范围做夹紧
+    threshold_ratio = max(0.0, min(1.0, threshold_value / 100.0))
+    threshold_str = f"{threshold_ratio:.4f}".rstrip('0').rstrip('.')
+    if not threshold_str:
+        threshold_str = '0'
+
+    control_tags = {
+        'RectangleLabels',
+        'TextLabels',
+        'HyperTextLabels',
+        'PolygonLabels',
+        'KeyPointLabels',
+        'BrushLabels',
+        'EllipseLabels',
+        'TimeSeriesLabels',
+        'AudioRegionLabels',
+        'Choices',
+        'Rating',
+    }
+
+    try:
+        root = ET.fromstring(label_config)
+    except ET.ParseError:
+        return label_config
+
+    changed = False
+    for elem in root.iter():
+        tag = (elem.tag or '').split('}')[-1]
+        if tag not in control_tags:
+            continue
+        if elem.attrib.get('model_score_threshold') == threshold_str:
+            continue
+        elem.set('model_score_threshold', threshold_str)
+        changed = True
+
+    if not changed:
+        return label_config
+    return ET.tostring(root, encoding='unicode')
+
+
+def _to_model_score_threshold(confidence_threshold) -> float | None:
+    """
+    将 0-100 的置信度阈值转换为 0-1 的 model_score_threshold。
+    """
+    if confidence_threshold is None:
+        return None
+    try:
+        threshold_value = float(confidence_threshold)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, min(1.0, threshold_value / 100.0))
+
+
+def _should_treat_small_model_error_as_empty(status_code, body_text: str) -> bool:
+    """
+    对可识别的“标签/控制标签不匹配”错误做降级：
+    - 视为无可用推理结果（返回空结果），不中断预标注流程。
+    """
+    if not body_text:
+        return False
+    text = str(body_text)
+    patterns = [
+        'No suitable control tags',
+        'No label map built for the',
+        'do not match the model\'s labels',
+        'labels do not match the model',
+    ]
+    if not any(p in text for p in patterns):
+        return False
+    return status_code in (400, 422, 500)
+
+
+def _predict_with_small_model(
+    api_url: str,
+    task,
+    project,
+    service=None,
+    host_url: Optional[str] = None,
+    data_root_dir: Optional[str] = None,
+    session=None,
+) -> list:
+    """
+    调用小模型服务标准 REST 接口（POST /predict）。
+    """
+    import requests
+
+    base = (api_url or '').rstrip('/')
+    if not base:
+        raise ValueError("小模型 API 地址为空")
+
+    def _candidate_predict_urls(url: str):
+        if url.endswith('/predict') or url.endswith('/predict/'):
+            return [url]
+
+        hinted = _SMALL_MODEL_PREDICT_URL_HINTS.get(url)
+        predict = f'{url}/predict'
+        predict_slash = f'{url}/predict/'
+        if hinted == predict:
+            return [predict, predict_slash]
+        if hinted == predict_slash:
+            return [predict_slash, predict]
+        return [predict, predict_slash]
+
+    # 兼容不同 ML Backend 实现：
+    # - 既传顶层 label_config（官方接口常用）
+    # - 也传 project.label_config（部分内置/定制实现依赖）
+    label_config = project.label_config or ''
+    label_config = _auto_enrich_label_config(
+        label_config=label_config,
+        model_type=getattr(service, 'model_type', '') if service is not None else '',
+    )
+    task_config = project.task_config or {}
+    model_score_threshold = _to_model_score_threshold(task_config.get('confidence_threshold'))
+    label_config = _apply_model_score_threshold(
+        label_config=label_config,
+        confidence_threshold=task_config.get('confidence_threshold'),
+    )
+
+    normalized_task_data = _normalize_task_data_for_small_model(task.data or {}, label_config)
+    for key, value in list(normalized_task_data.items()):
+        if isinstance(value, str) and _is_media_like_value(value):
+            normalized_task_data[key] = _resolve_small_model_media_value(
+                value=value,
+                host_url=host_url,
+                data_root_dir=data_root_dir,
+            )
+
+    payload = {
+        'tasks': [
+            {
+                'id': task.id,
+                'data': normalized_task_data,
+            }
+        ],
+        'label_config': label_config,
+        'project': {
+            'id': project.id,
+        },
+        'params': {
+            # 兼容部分后端通过 params 读取阈值配置（而非解析 label_config）
+            'confidence_threshold': task_config.get('confidence_threshold'),
+            'model_score_threshold': model_score_threshold,
+        },
+    }
+
+    last_exc = None
+    errors = []
+    body = None
+    timeout_sec = _get_small_model_timeout_sec(task_config)
+    for predict_url in _candidate_predict_urls(base):
+        http = session
+        created_local_session = False
+        if http is None:
+            http = requests.Session()
+            http.trust_env = False
+            created_local_session = True
+        try:
+            response = http.post(predict_url, json=payload, timeout=timeout_sec)
+            response.raise_for_status()
+            body = response.json()
+            if not base.endswith('/predict') and not base.endswith('/predict/'):
+                _SMALL_MODEL_PREDICT_URL_HINTS[base] = predict_url
+            break
+        except requests.HTTPError as exc:
+            last_exc = exc
+            status_code = exc.response.status_code if exc.response is not None else 'unknown'
+            body_text = ''
+            try:
+                body_text = (exc.response.text or '')[:300] if exc.response is not None else ''
+            except Exception:
+                body_text = ''
+            if _should_treat_small_model_error_as_empty(status_code, body_text):
+                logger.warning(
+                    f"[预标注] 小模型推理降级为空结果: project_id={project.id}, task_id={task.id}, "
+                    f"url={predict_url}, status={status_code}, detail={body_text[:200]}"
+                )
+                return []
+            errors.append(f'{predict_url} -> HTTP {status_code} {body_text}')
+            # 仅在路由不匹配时尝试备用 URL；其它 HTTP 错误直接返回，避免无效重试。
+            if status_code not in (404, 405):
+                break
+            continue
+        except requests.Timeout as exc:
+            last_exc = exc
+            errors.append(
+                f'{predict_url} -> timeout after {timeout_sec:.1f}s '
+                f'(可通过 task_config.preannotation_small_model_timeout_sec '
+                f'或 PRE_ANNOTATE_SMALL_MODEL_TIMEOUT_SEC 调整)'
+            )
+            break
+        except requests.RequestException as exc:
+            last_exc = exc
+            errors.append(f'{predict_url} -> {exc}')
+            break
+        finally:
+            if created_local_session:
+                http.close()
+
+    if body is None:
+        detail = '; '.join(errors) if errors else str(last_exc)
+        raise RuntimeError(f'小模型 predict 调用失败: {detail}')
+
+    if isinstance(body, dict):
+        body = body.get('results', body.get('predictions', []))
+
+    if not isinstance(body, list):
+        raise ValueError(f'小模型返回格式不正确: {type(body).__name__}')
+
+    # 标准格式通常是 [{model_version, score, result:[...]}]，这里统一下沉到 result 列表
+    normalized = []
+    for item in body:
+        if isinstance(item, dict) and isinstance(item.get('result'), list):
+            normalized.extend(item.get('result') or [])
+        elif isinstance(item, dict):
+            normalized.append(item)
+    if not normalized:
+        logger.info(
+            f"[预标注] 小模型返回空结果: project_id={project.id}, task_id={task.id}, "
+            f"confidence_threshold={task_config.get('confidence_threshold')}, raw_items={len(body)}"
+        )
+    return normalized
+
+
+def _resolve_effective_small_model_api_url(
+    configured_api_url: str,
+    service,
+    project,
+) -> str:
+    """
+    已绑定本地模型服务时，优先读取服务表中的最新地址，避免端口变化后继续使用旧地址。
+    """
+    api_url = (configured_api_url or '').strip()
+    if service is None:
+        return api_url
+
+    try:
+        from model_services.models import ModelService
+        latest = ModelService.objects.filter(
+            id=service.id,
+            organization_id=project.organization_id,
+        ).only('api_url').first()
+    except Exception as exc:
+        logger.warning("[预标注] 获取小模型最新地址失败，回退配置地址: service_id=%s, error=%s", getattr(service, 'id', None), exc)
+        return api_url
+
+    latest_api_url = (getattr(latest, 'api_url', '') or '').strip()
+    if latest_api_url and latest_api_url != api_url:
+        logger.info(
+            "[预标注] 小模型 API 地址自动更新: project_id=%s, service_id=%s, from=%s, to=%s",
+            project.id,
+            getattr(service, 'id', None),
+            api_url or '-',
+            latest_api_url,
+        )
+    return latest_api_url or api_url
+
+
+def _sanitize_prediction_results(
+    result: list,
+    image_input: Optional[str] = None,
+    host_url: Optional[str] = None,
+    data_root_dir: Optional[str] = None,
+) -> list:
+    """
+    过滤明显非法的预标注结果，避免前端渲染异常。
+    当前重点处理 BrushLabels：
+    - 优先支持 points + brushlabels（转换为 maskDataURL）
+    - 兼容已有 rle + brushlabels
+    """
+    if not isinstance(result, list):
+        return []
+
+    sanitized: list = []
+    for item in result:
+        if not isinstance(item, dict):
+            continue
+
+        item_type = str(item.get('type') or '').lower()
+        if item_type != 'brushlabels':
+            sanitized.append(item)
+            continue
+
+        value = item.get('value')
+        if not isinstance(value, dict):
+            logger.warning("[预标注] 过滤非法 brushlabels 结果: value 非对象")
+            continue
+
+        labels = value.get('brushlabels')
+        if not isinstance(labels, list) or not labels:
+            logger.warning("[预标注] 过滤非法 brushlabels 结果: brushlabels 为空")
+            continue
+
+        # 新格式：points + brushlabels，由后端转换为 maskDataURL，避免伪 rle 导致前端无法渲染
+        points = value.get('points')
+        if isinstance(points, list) and points:
+            mask_data_url = _build_mask_data_url_from_points(
+                points=points,
+                image_input=image_input,
+                host_url=host_url,
+                data_root_dir=data_root_dir,
+            )
+            if not mask_data_url:
+                logger.warning("[预标注] brushlabels points 转 maskDataURL 失败，已丢弃")
+                continue
+            new_value = {
+                'format': 'rle',
+                'rle': [],
+                'maskDataURL': mask_data_url,
+                'brushlabels': labels,
+            }
+            item['value'] = new_value
+            sanitized.append(item)
+            continue
+
+        # 兼容旧格式：rle + brushlabels
+        fmt = str(value.get('format') or '').lower()
+        rle = value.get('rle')
+        if fmt != 'rle':
+            logger.warning("[预标注] 过滤非法 brushlabels 结果: format 不是 rle")
+            continue
+        if not isinstance(rle, list) or not rle or not all(isinstance(x, int) for x in rle):
+            logger.warning("[预标注] 过滤非法 brushlabels 结果: rle 不是非空整数数组")
+            continue
+
+        sanitized.append(item)
+
+    return sanitized
+
+
+def _build_mask_data_url_from_points(
+    points: list,
+    image_input: Optional[str],
+    host_url: Optional[str],
+    data_root_dir: Optional[str],
+) -> Optional[str]:
+    """
+    将百分比多边形 points 转换为 PNG data URL 掩码。
+    """
+    if not image_input:
+        return None
+
+    size = _get_image_size(image_input=image_input, host_url=host_url, data_root_dir=data_root_dir)
+    if not size:
+        return None
+
+    width, height = size
+    if width <= 0 or height <= 0:
+        return None
+
+    polygon = []
+    for p in points:
+        if not isinstance(p, (list, tuple)) or len(p) < 2:
+            return None
+        try:
+            x = float(p[0])
+            y = float(p[1])
+        except (TypeError, ValueError):
+            return None
+        x = min(max(x, 0.0), 100.0)
+        y = min(max(y, 0.0), 100.0)
+        polygon.append((x * width / 100.0, y * height / 100.0))
+
+    if len(polygon) < 3:
+        return None
+
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        logger.warning("[预标注] Pillow 不可用，无法将 brush points 转换为 maskDataURL")
+        return None
+
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.polygon(polygon, fill=(255, 255, 255, 255))
+
+    buffer = BytesIO()
+    image.save(buffer, format='PNG')
+    import base64
+    b64 = base64.b64encode(buffer.getvalue()).decode('ascii')
+    return f"data:image/png;base64,{b64}"
+
+
+def _get_image_size(image_input: str, host_url: Optional[str], data_root_dir: Optional[str]) -> Optional[tuple[int, int]]:
+    """
+    解析图片尺寸（宽,高）。
+    """
+    try:
+        from pre_annotate.predictor import _resolve_image_to_url
+    except Exception:
+        try:
+            from label_studio.pre_annotate.predictor import _resolve_image_to_url
+        except Exception:
+            return None
+    try:
+        from PIL import Image
+    except Exception:
+        return None
+
+    try:
+        resolved = _resolve_image_to_url(image_input, host_url=host_url, data_root_dir=data_root_dir)
+    except Exception:
+        return None
+
+    try:
+        if isinstance(resolved, str) and resolved.startswith("data:image"):
+            # data URL: data:image/png;base64,xxxx
+            _, b64 = resolved.split(',', 1)
+            import base64
+            raw = base64.b64decode(b64)
+            with Image.open(BytesIO(raw)) as img:
+                return int(img.width), int(img.height)
+
+        if isinstance(resolved, str) and (resolved.startswith("http://") or resolved.startswith("https://")):
+            try:
+                import requests
+                resp = requests.get(resolved, timeout=10)
+                if resp.ok:
+                    with Image.open(BytesIO(resp.content)) as img:
+                        return int(img.width), int(img.height)
+            except Exception:
+                return None
+    except Exception:
+        return None
+
+    return None
+
+
+def _get_or_create_pre_annotate_user(actor_name: Optional[str] = None, organization=None):
+    """获取或创建预标注系统用户，并确保加入当前组织。"""
+    from users.models import User
+    from organizations.models import Organization
+
+    display_name = (actor_name or '预标注员').strip()[:64]
+    key = hashlib.md5(display_name.encode('utf-8')).hexdigest()[:10]
+    pre_annotate_email = f'pre_annotate_{key}@system.local'
+    pre_annotate_username = display_name
+    expected_first_name = '预标注员'
+    expected_last_name = ''
+
+    try:
+        user = User.objects.get(email=pre_annotate_email)
+        fields_to_update = []
+        if user.username != pre_annotate_username:
+            user.username = pre_annotate_username
+            fields_to_update.append('username')
+        # 统一展示名，避免 first_name + last_name 拼接出现空格
+        if user.first_name != expected_first_name:
+            user.first_name = expected_first_name
+            fields_to_update.append('first_name')
+        if user.last_name != expected_last_name:
+            user.last_name = expected_last_name
+            fields_to_update.append('last_name')
+        if fields_to_update:
+            user.save(update_fields=fields_to_update)
+    except User.DoesNotExist:
+        user = User.objects.create_user(
+            email=pre_annotate_email,
+            username=pre_annotate_username,
+            first_name=expected_first_name,
+            last_name=expected_last_name,
+            password=None,  # 系统用户不需要密码
+        )
+        user.is_active = False  # 禁止登录
+        user.save(update_fields=['is_active'])
+        logger.info(f"[预标注] 创建系统用户: {pre_annotate_email}, display={pre_annotate_username}")
+
+    # 确保系统用户属于当前项目组织，避免数据列表“标注人”解析为空
+    if organization is not None:
+        if isinstance(organization, Organization):
+            target_org = organization
+        else:
+            target_org = Organization.objects.filter(id=organization).first()
+
+        if target_org and not target_org.has_user(user):
+            target_org.add_user(user)
+
+        if target_org and user.active_organization_id != target_org.id:
+            user.active_organization = target_org
+            user.save(update_fields=['active_organization'])
+
+    return user
+
+
+def _get_host_url() -> Optional[str]:
+    """
+    获取服务器 host_url，用于将 local-storage:// 路径拼接为绝对地址。
+
+    查找顺序：
+    1. Django settings.HOSTNAME（来自 HOST 环境变量）
+    2. 环境变量 LABEL_STUDIO_HOST / HOST_URL / HOST
+    3. 根据 INTERNAL_PORT 拼接 http://localhost:端口
+    """
+    import os
+    from django.conf import settings
+
+    # 1. settings.HOSTNAME
+    hostname = getattr(settings, 'HOSTNAME', None)
+    if hostname and isinstance(hostname, str) and hostname.strip():
+        return hostname.rstrip('/')
+
+    # 2. 环境变量
+    for env_key in ('LABEL_STUDIO_HOST', 'HOST_URL', 'HOST'):
+        val = os.environ.get(env_key, '').strip()
+        if val and (val.startswith('http://') or val.startswith('https://')):
+            return val.rstrip('/')
+
+    # 3. 根据 INTERNAL_PORT 拼接本地地址
+    internal_port = getattr(settings, 'INTERNAL_PORT', None) or os.environ.get('PORT', '8080')
+    host = f"http://localhost:{internal_port}"
+    logger.warning(
+        f"[预标注] 未配置 HOST 环境变量，使用本地地址 {host}。"
+        f"如果大模型为云端 API（如 dashscope），需要配置公网可访问的 HOST 地址。"
+    )
+    return host
+
+
+def transition_project_to_annotating(project):
+    """将项目从预标注状态切换为标注中状态"""
+    from projects.choices import ProjectStatusChoices
+    from fsm.state_choices import ProjectStateChoices
+    from fsm.state_manager import StateManager
+
+    try:
+        # 兜底保护：仅允许从“预标注”切到“标注中”，避免重置后的旧线程回写状态
+        try:
+            project.refresh_from_db(fields=['project_status', 'organization_id', 'created_by_id'])
+        except Exception:
+            project.refresh_from_db()
+        if project.project_status != ProjectStatusChoices.PRE_ANNOTATING:
+            logger.info(
+                f"[预标注] 项目 {project.id} 当前状态为 {project.project_status}，"
+                f"跳过切换到标注中（可能已被重置/回退）"
+            )
+            return
+
+        # 更新 project_status 字段
+        project.project_status = ProjectStatusChoices.ANNOTATING
+        project.save(update_fields=['project_status'])
+
+        # 更新 FSM 状态
+        try:
+            from fsm.state_models import ProjectState
+            from users.models import User
+
+            # 使用系统用户触发状态转换
+            system_user = _get_or_create_pre_annotate_user(actor_name='预标注员', organization=project.organization)
+
+            is_fsm_enabled = StateManager._is_fsm_enabled(user=system_user)
+
+            if not is_fsm_enabled:
+                ProjectState.objects.create(
+                    project=project,
+                    state=ProjectStateChoices.ANNOTATING,
+                    previous_state=ProjectStateChoices.PRE_ANNOTATING,
+                    transition_name='pre_annotate_completed',
+                    triggered_by=system_user,
+                    context_data={},
+                    reason='预标注完成，进入标注状态',
+                    organization_id=project.organization_id,
+                    created_by_id=project.created_by_id,
+                )
+            else:
+                StateManager.transition_state(
+                    entity=project,
+                    new_state=ProjectStateChoices.ANNOTATING,
+                    transition_name='pre_annotate_completed',
+                    user=system_user,
+                    organization_id=project.organization_id,
+                    reason='预标注完成，进入标注状态',
+                    force_state_record=True,
+                )
+
+            # 清除缓存
+            from fsm.state_manager import get_fsm_cache
+            cache_key = StateManager.get_cache_key(project)
+            fsm_cache = get_fsm_cache()
+            fsm_cache.delete(cache_key)
+
+        except Exception as e:
+            logger.error(f"[预标注] 项目 {project.id} FSM 状态转换失败: {e}", exc_info=True)
+
+        logger.info(f"[预标注] 项目 {project.id} 状态已切换为标注中")
+
+    except Exception as e:
+        logger.error(f"[预标注] 项目 {project.id} 切换标注中状态失败: {e}", exc_info=True)

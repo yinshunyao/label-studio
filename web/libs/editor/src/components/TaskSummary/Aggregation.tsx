@@ -8,6 +8,8 @@ import { getLabelCounts } from "./utils";
 
 import styles from "./TaskSummary.module.scss";
 
+const normalizeTagName = (name?: string) => (name ? name.replace(/@.*$/, "") : "");
+
 const resultValue = (result: RawResult) => {
   if (result.type === "textarea") {
     return result.value.text;
@@ -24,7 +26,10 @@ export const AggregationCell = ({
   annotations,
   isExpanded,
 }: { control: ControlTag; annotations: AnnotationSummary[]; isExpanded: boolean }) => {
-  const allResults = annotations.flatMap((ann) => ann.results.filter((r) => r.from_name === control.name));
+  const normalizedControlName = normalizeTagName(control.name);
+  const allResults = annotations.flatMap((ann) =>
+    ann.results.filter((r) => normalizeTagName(r.from_name) === normalizedControlName),
+  );
   const totalAnnotations = annotations.length;
 
   if (!allResults.length) {

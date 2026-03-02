@@ -10,11 +10,15 @@ import { useConfig } from "./ConfigProvider";
 const getMenuConfig = () => [
   {
     title: "任务管理",
-    children: [{ title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" }],
+    children: [
+      { title: "标注模板管理", path: "/annotation-templates", page: "AnnotationTemplateManagementPage" },
+      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" },
+    ],
   },
   {
     title: "数据资产",
     children: [
+      { title: "业务场景管理", path: "/business-scenarios", page: "BusinessScenariosPage" },
       { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage" },
       // 数据集管理菜单隐藏
       // { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },
@@ -32,6 +36,7 @@ const getMenuConfig = () => [
     children: [
       { title: "角色管理", path: "/roles", page: "RoleManagementPage" },
       { title: "用户管理", path: "/user-management", page: "UserManagementPage" },
+      { title: "模型服务管理", path: "/model-services", page: "ModelServicesPage" },
       { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage" },
     ],
   },

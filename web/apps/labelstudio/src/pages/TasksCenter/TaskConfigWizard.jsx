@@ -5,7 +5,9 @@ import { ApiContext } from "../../providers/ApiProvider";
 import { cn } from "../../utils/bem";
 import "../../components/Form/Elements/Input/Input.scss";
 import "./TaskConfigWizard.scss";
+import { TemplateSelectModal } from "../../components/TemplateSelectModal/TemplateSelectModal";
 import { ConfigPage } from "../../pages/CreateProject/Config/Config";
+import ReactMarkdown from "react-markdown";
 
 const STEPS = [
   { id: 1, title: "基本信息", description: "完成任务基础信息录入，明确任务定位（*为必填项）" },
@@ -34,6 +36,7 @@ const QWEN_MODEL_OPTIONS = [
   { value: "qwen-turbo-latest", label: "千问Turbo（最新版）", group: "文本生成模型" },
   { value: "qwen-long", label: "千问Long（超长文本处理）", group: "文本生成模型" },
 ];
+const SMALL_MODEL_MANUAL_VALUE = "__manual_input__";
 
 export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, readOnly: externalReadOnly = false }) => {
   const api = React.useContext(ApiContext);
@@ -72,7 +75,11 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     label_config: "", // 模板配置XML
     preannotation_enabled: false,
     preannotation_model: null, // 预标注模型名称（如 qwen-vl-max）
-    confidence_threshold: null,
+    preannotation_llm_enabled: true,
+    preannotation_small_model_enabled: false,
+    preannotation_small_model_service_id: null,
+    preannotation_small_model_api_url: "",
+    confidence_threshold: 50,
     label_system_id: null,
     labels: [], // 标签列表 [{value, background, ...}]
 
@@ -257,7 +264,11 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         label_config: data.label_config || "", // 加载已保存的标注配置
         preannotation_enabled: data.preannotation_enabled || false,
         preannotation_model: data.preannotation_model || data.preannotation_model_id || null, // 兼容旧字段 preannotation_model_id
-        confidence_threshold: data.confidence_threshold || null,
+        preannotation_llm_enabled: data.preannotation_llm_enabled ?? true,
+        preannotation_small_model_enabled: data.preannotation_small_model_enabled ?? false,
+        preannotation_small_model_service_id: data.preannotation_small_model_service_id ?? null,
+        preannotation_small_model_api_url: data.preannotation_small_model_api_url || "",
+        confidence_threshold: data.confidence_threshold ?? 50,
         label_system_id: data.label_system_id || null,
         labels: data.labels || [],
         // 步骤4: 质检配置（抽样检查比例存于 manual_check_percentage）
@@ -422,8 +433,24 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         return false;
       }
       if (formData.preannotation_enabled) {
-        if (!formData.preannotation_model) {
-          alert("开启预标注时，必须选择预标注模型");
+        const llmEnabled = formData.preannotation_llm_enabled !== false;
+        const smallEnabled = !!formData.preannotation_small_model_enabled;
+        if (!llmEnabled && !smallEnabled) {
+          alert("开启预标注时，至少启用一种模型来源（大模型或小模型）");
+          return false;
+        }
+        if (llmEnabled && !formData.preannotation_model) {
+          alert("启用大模型时，必须选择预标注模型");
+          return false;
+        }
+        if (smallEnabled && !(formData.preannotation_small_model_api_url || "").trim()) {
+          alert("启用小模型时，必须配置 API 地址");
+          return false;
+        }
+        const rawThreshold = formData.confidence_threshold;
+        const threshold = Number(rawThreshold);
+        if (rawThreshold === "" || rawThreshold === null || rawThreshold === undefined || Number.isNaN(threshold) || threshold < 0 || threshold > 100) {
+          alert("请配置有效的置信度阈值（0-100）");
           return false;
         }
       }
@@ -1684,6 +1711,11 @@ const Step3Annotation = ({
   const [templateConfigModalOpen, setTemplateConfigModalOpen] = useState(false);
   const [selectedTemplateForConfig, setSelectedTemplateForConfig] = useState(null);
   const [templateConfig, setTemplateConfig] = useState("");
+  const [promptModalOpen, setPromptModalOpen] = useState(false);
+  const [promptLoading, setPromptLoading] = useState(false);
+  const [preAnnotatePrompt, setPreAnnotatePrompt] = useState("");
+  const [runningModelServices, setRunningModelServices] = useState([]);
+  const [testingSmallModelApi, setTestingSmallModelApi] = useState(false);
 
   // 数据源分类到模板类型的映射（根据需求更新）
   const categoryToTemplateGroups = {
@@ -2079,11 +2111,220 @@ const Step3Annotation = ({
     disabled: false,
   }));
 
+  const loadRunningModelServices = React.useCallback(async () => {
+    try {
+      const response = await api.callApi("model-services-running", { suppressError: true });
+      const data = response?.response || response || [];
+      setRunningModelServices(Array.isArray(data) ? data : []);
+    } catch (error) {
+      console.error("Failed to load running model services:", error);
+      setRunningModelServices([]);
+    }
+  }, [api]);
+
+  React.useEffect(() => {
+    if (formData.preannotation_enabled && formData.preannotation_small_model_enabled) {
+      loadRunningModelServices();
+    }
+  }, [formData.preannotation_enabled, formData.preannotation_small_model_enabled, loadRunningModelServices]);
+
+  React.useEffect(() => {
+    if (!(formData.preannotation_enabled && formData.preannotation_small_model_enabled)) return undefined;
+    const timer = window.setInterval(() => {
+      loadRunningModelServices();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [formData.preannotation_enabled, formData.preannotation_small_model_enabled, loadRunningModelServices]);
+
+  React.useEffect(() => {
+    if (!formData.preannotation_small_model_enabled) return;
+    const serviceId = formData.preannotation_small_model_service_id;
+    if (!serviceId) return;
+    const selected = (runningModelServices || []).find((item) => String(item.id) === String(serviceId));
+    const latestApiUrl = (selected?.api_url || "").trim();
+    if (!latestApiUrl) return;
+    if ((formData.preannotation_small_model_api_url || "").trim() !== latestApiUrl) {
+      updateFormData("preannotation_small_model_api_url", latestApiUrl);
+    }
+  }, [
+    formData.preannotation_small_model_enabled,
+    formData.preannotation_small_model_service_id,
+    formData.preannotation_small_model_api_url,
+    runningModelServices,
+  ]);
+
+  const smallModelOptions = [
+    ...(runningModelServices || []).map((item) => ({
+      value: item.id,
+      label: `${item.name}${item.api_url ? ` (${item.api_url})` : ""}`,
+    })),
+    { value: SMALL_MODEL_MANUAL_VALUE, label: "手工输入" },
+  ];
+
+  const isManualSmallModelInput =
+    !formData.preannotation_small_model_service_id ||
+    String(formData.preannotation_small_model_service_id) === SMALL_MODEL_MANUAL_VALUE;
+  const smallModelSelectValue = isManualSmallModelInput
+    ? SMALL_MODEL_MANUAL_VALUE
+    : formData.preannotation_small_model_service_id;
+
+  const handleSelectSmallModelService = (serviceId) => {
+    if (String(serviceId) === SMALL_MODEL_MANUAL_VALUE) {
+      updateFormData("preannotation_small_model_service_id", null);
+      return;
+    }
+
+    const selected = (runningModelServices || []).find((item) => String(item.id) === String(serviceId));
+    updateFormData("preannotation_small_model_service_id", selected?.id ?? serviceId);
+    if (selected?.api_url) {
+      updateFormData("preannotation_small_model_api_url", selected.api_url);
+    }
+  };
+
+  const handleTestSmallModelApi = async () => {
+    const apiUrl = (formData.preannotation_small_model_api_url || "").trim();
+    if (!apiUrl) {
+      alert("请先填写小模型 API 地址");
+      return;
+    }
+    setTestingSmallModelApi(true);
+    try {
+      const response = await api.callApi("model-services-test-connection", {
+        body: { api_url: apiUrl },
+        suppressError: true,
+      });
+      const data = response?.response || response || {};
+      if (data.ok) {
+        alert(data.message || "接口可访问");
+      } else {
+        alert(data.message || "接口不可访问");
+      }
+    } catch (error) {
+      console.error("Failed to test small model api:", error);
+      alert("接口测试失败");
+    } finally {
+      setTestingSmallModelApi(false);
+    }
+  };
+
   // 获取当前选中的模板类型中文名称
   const getCurrentCategoryLabel = () => {
     const category = formData.template_category || selectedCategory;
     const cat = allTemplateCategories.find((c) => c.value === category);
     return cat ? cat.label : category;
+  };
+
+  const canGeneratePrompt = Boolean(
+    taskId &&
+      selectedTemplate &&
+      formData.preannotation_enabled &&
+      (
+        ((formData.preannotation_llm_enabled !== false) && formData.preannotation_model) ||
+        (formData.preannotation_small_model_enabled && (formData.preannotation_small_model_api_url || "").trim())
+      ) &&
+      !readOnly,
+  );
+
+  const callPreAnnotatePromptApiWithFallback = async ({ action, body = null }) => {
+    const isGenerate = action === "generate";
+    const isUpdate = action === "update";
+    const methodName = isGenerate
+      ? "tasks-center-preannotation-prompt-generate"
+      : isUpdate
+        ? "tasks-center-preannotation-prompt-update"
+        : "tasks-center-preannotation-prompt-retrieve";
+
+    try {
+      // 优先走 API 映射（正常路径）
+      return await api.callApi(methodName, {
+        params: { pk: taskId },
+        ...((isGenerate || isUpdate) ? { body } : {}),
+      });
+    } catch (error) {
+      const message = error?.message || "";
+      // API 单例在热更新下不会重建，新增 method 可能暂时不可见，这里兜底直接请求 URL
+      if (!message.includes("Method") || !message.includes("not found")) {
+        throw error;
+      }
+
+      const base = window.APP_SETTINGS?.hostname || "";
+      const url = `${base}/api/tasks-center/config/${taskId}/preannotation-prompt/${isGenerate ? "generate/" : ""}`;
+      const response = await fetch(url, {
+        method: isGenerate ? "POST" : isUpdate ? "PATCH" : "GET",
+        headers: (isGenerate || isUpdate) ? { "Content-Type": "application/json" } : undefined,
+        credentials: "same-origin",
+        ...((isGenerate || isUpdate) ? { body: JSON.stringify(body || {}) } : {}),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.error || `Request failed (${response.status})`);
+      }
+      return data;
+    }
+  };
+
+  const handleOpenGeneratePromptModal = async () => {
+    if (!taskId) {
+      alert("请先保存任务后再生成提示词");
+      return;
+    }
+    setPromptLoading(true);
+    setPromptModalOpen(true);
+    try {
+      const response = await callPreAnnotatePromptApiWithFallback({
+        action: "retrieve",
+      });
+      const data = response?.response || response || {};
+      setPreAnnotatePrompt(data.pre_annotate_system_prompt || "");
+    } catch (error) {
+      console.error("Failed to load pre-annotate prompt:", error);
+      setPreAnnotatePrompt("");
+    } finally {
+      setPromptLoading(false);
+    }
+  };
+
+  const handleSmartGeneratePreAnnotatePrompt = async () => {
+    if (!taskId) {
+      throw new Error("请先保存任务后再生成提示词");
+    }
+    const response = await callPreAnnotatePromptApiWithFallback({
+      action: "generate",
+      body: {
+        preannotation_enabled: formData.preannotation_enabled,
+        preannotation_model: formData.preannotation_model,
+        preannotation_llm_enabled: formData.preannotation_llm_enabled,
+        preannotation_small_model_enabled: formData.preannotation_small_model_enabled,
+        preannotation_small_model_service_id: formData.preannotation_small_model_service_id,
+        preannotation_small_model_api_url: formData.preannotation_small_model_api_url,
+        label_config: formData.label_config || "",
+      },
+    });
+    const data = response?.response || response || {};
+    const generatedPrompt = data.pre_annotate_system_prompt || "";
+    setPreAnnotatePrompt(generatedPrompt);
+    return generatedPrompt;
+  };
+
+  const handleSavePreAnnotatePrompt = async (newPromptText) => {
+    if (!taskId) {
+      alert("请先保存任务后再保存提示词");
+      return false;
+    }
+    try {
+      const response = await callPreAnnotatePromptApiWithFallback({
+        action: "update",
+        body: { pre_annotate_system_prompt: newPromptText ?? "" },
+      });
+      const data = response?.response || response || {};
+      setPreAnnotatePrompt(data.pre_annotate_system_prompt || newPromptText || "");
+      alert(data.message || "预标注提示词保存成功");
+      return true;
+    } catch (error) {
+      console.error("Failed to save pre-annotate prompt:", error);
+      return false;
+    }
   };
 
   return (
@@ -2116,7 +2357,7 @@ const Step3Annotation = ({
               <div className={cn("task-config-wizard").elem("template-selected-container").toClassName()}>
                 <button
                   type="button"
-                  className={cn("task-config-wizard").elem("template-selected-tag").toClassName()}
+                  className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()}`}
                   onClick={handleOpenTemplateModal}
                 >
                   {getTemplateChineseName(selectedTemplate)}
@@ -2145,19 +2386,131 @@ const Step3Annotation = ({
           <>
             <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
               <label>
-                预标注模型 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+                模型来源 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
               </label>
-              <Select
-                value={formData.preannotation_model}
-                onChange={(value) => updateFormData("preannotation_model", value)}
-                options={QWEN_MODEL_OPTIONS}
-                placeholder="请选择预标注模型"
-                className={cn("task-config-wizard").elem("select-standard").toClassName()}
-                triggerClassName={cn("task-config-wizard").elem("template-select-trigger").toClassName()}
-                disabled={readOnly}
-              />
+              <div style={{ display: "flex", gap: 16 }}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={formData.preannotation_llm_enabled !== false}
+                    onChange={(e) => updateFormData("preannotation_llm_enabled", e.target.checked)}
+                    disabled={readOnly}
+                  />{" "}
+                  使用大模型
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!formData.preannotation_small_model_enabled}
+                    onChange={(e) => updateFormData("preannotation_small_model_enabled", e.target.checked)}
+                    disabled={readOnly}
+                  />{" "}
+                  使用小模型
+                </label>
+              </div>
             </div>
-            {/* 置信度阈值 - 暂时隐藏，后续需要时恢复 */}
+            {(formData.preannotation_llm_enabled !== false) && (
+              <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+                <label>
+                  大模型 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+                </label>
+                <div className={cn("task-config-wizard").elem("preannotate-inline-row").toClassName()}>
+                  <div className={cn("task-config-wizard").elem("preannotate-inline-input").toClassName()}>
+                    <Select
+                      value={formData.preannotation_model}
+                      onChange={(value) => updateFormData("preannotation_model", value)}
+                      options={QWEN_MODEL_OPTIONS}
+                      placeholder="请选择预标注模型"
+                      className={cn("task-config-wizard").elem("select-standard").toClassName()}
+                      triggerClassName={cn("task-config-wizard").elem("template-select-trigger").toClassName()}
+                      disabled={readOnly}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()} ${cn("task-config-wizard").elem("preannotate-inline-action-btn").toClassName()}`}
+                    onClick={handleOpenGeneratePromptModal}
+                    disabled={!canGeneratePrompt}
+                  >
+                    生成提示词
+                  </button>
+                </div>
+              </div>
+            )}
+            {formData.preannotation_small_model_enabled && (
+              <>
+                <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+                  <label>小模型服务</label>
+                  <Select
+                    value={smallModelSelectValue}
+                    onChange={handleSelectSmallModelService}
+                    options={smallModelOptions}
+                    placeholder="请选择运行中的小模型服务或手工输入"
+                    className={cn("task-config-wizard").elem("select-standard").toClassName()}
+                    triggerClassName={cn("task-config-wizard").elem("template-select-trigger").toClassName()}
+                    disabled={readOnly}
+                  />
+                  {!isManualSmallModelInput && (
+                    <div style={{ color: "#666", marginTop: 6, fontSize: 12 }}>
+                      已选择本地模型服务，API地址将自动同步为该服务最新地址
+                    </div>
+                  )}
+                </div>
+                <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+                  <label>
+                    API地址 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+                  </label>
+                  <div className={cn("task-config-wizard").elem("preannotate-inline-row").toClassName()}>
+                    <input
+                      type="text"
+                      value={formData.preannotation_small_model_api_url || ""}
+                      onChange={(e) => updateFormData("preannotation_small_model_api_url", e.target.value)}
+                      className={`${cn("task-config-wizard").elem("input-standard").toClassName()} ${cn("task-config-wizard").elem("preannotate-inline-input").toClassName()}`}
+                      disabled={readOnly || !isManualSmallModelInput}
+                      placeholder={isManualSmallModelInput ? "例如: http://127.0.0.1:9091" : "已自动同步本地模型服务地址"}
+                    />
+                    <button
+                      type="button"
+                      className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()} ${cn("task-config-wizard").elem("preannotate-inline-action-btn").toClassName()}`}
+                      onClick={handleTestSmallModelApi}
+                      disabled={readOnly || testingSmallModelApi}
+                    >
+                      {testingSmallModelApi ? "测试中..." : "测试接口"}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+            <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+              <label>
+                置信度阈值(%) <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+              </label>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, width: "100%" }}>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={formData.confidence_threshold ?? 50}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (raw === "") {
+                      updateFormData("confidence_threshold", "");
+                      return;
+                    }
+                    const next = Number(raw);
+                    updateFormData("confidence_threshold", Number.isNaN(next) ? "" : next);
+                  }}
+                  className={cn("task-config-wizard").elem("input-standard").toClassName()}
+                  disabled={readOnly}
+                  placeholder="0-100，推荐 50"
+                  style={{ flex: 1 }}
+                />
+                <span style={{ color: "#666", whiteSpace: "nowrap" }}>
+                  用于过滤低置信度预测结果
+                </span>
+              </div>
+            </div>
           </>
         )}
       </div>
@@ -2192,6 +2545,18 @@ const Step3Annotation = ({
           api={api}
           taskId={taskId}
           readOnly={readOnly}
+        />
+      )}
+
+      {promptModalOpen && (
+        <PreAnnotatePromptModal
+          open={promptModalOpen}
+          loading={promptLoading}
+          promptText={preAnnotatePrompt}
+          readOnly={readOnly}
+          onSmartGenerate={handleSmartGeneratePreAnnotatePrompt}
+          onSave={handleSavePreAnnotatePrompt}
+          onClose={() => setPromptModalOpen(false)}
         />
       )}
 
@@ -3786,102 +4151,6 @@ const AddExpertModal = ({
   );
 };
 
-// 模板选择弹窗
-const TemplateSelectModal = ({
-  open,
-  onClose,
-  templates,
-  category,
-  selectedTemplateId,
-  onSelect,
-  templateGroupToChinese,
-  templateTitleToChinese,
-  getFilteredTemplates,
-}) => {
-  if (!open) return null;
-
-  const filteredTemplates = getFilteredTemplates(category);
-  const categoryLabel = templateGroupToChinese[category] || category;
-
-  // 获取模板的中文名称
-  const getTemplateChineseName = (template) => {
-    const title = template.title || template.name || "";
-    return templateTitleToChinese[title] || title;
-  };
-
-  return (
-    <div className={cn("task-config-wizard").elem("modal-overlay").toClassName()} onClick={onClose}>
-      <div
-        className={cn("task-config-wizard").elem("template-modal").toClassName()}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className={cn("task-config-wizard").elem("modal-header").toClassName()}>
-          <div className={cn("task-config-wizard").elem("modal-title").toClassName()}>选择模板 - {categoryLabel}</div>
-          <Button onClick={onClose} look="ghost" size="small">
-            ×
-          </Button>
-        </div>
-
-        <div className={cn("task-config-wizard").elem("modal-content").toClassName()}>
-          {category === "Custom Template" ? (
-            <div className={cn("task-config-wizard").elem("template-empty").toClassName()}>
-              自定义模板需要手动配置标注模板
-            </div>
-          ) : filteredTemplates.length === 0 ? (
-            <div className={cn("task-config-wizard").elem("template-empty").toClassName()}>当前分类暂无可用模板</div>
-          ) : (
-            <div className={cn("task-config-wizard").elem("template-cards").toClassName()}>
-              {filteredTemplates.map((template) => {
-                const isSelected = selectedTemplateId === template.title || selectedTemplateId === template.name;
-                const chineseName = getTemplateChineseName(template);
-                const templateKey = template.title || template.name;
-
-                return (
-                  <div
-                    key={templateKey}
-                    data-template-key={templateKey}
-                    className={cn("task-config-wizard")
-                      .elem("template-card")
-                      .mod({ selected: isSelected })
-                      .toClassName()}
-                    onClick={() => {
-                      onSelect(template);
-                    }}
-                  >
-                    <div className={cn("task-config-wizard").elem("template-card-content").toClassName()}>
-                      <div className={cn("task-config-wizard").elem("template-card-image").toClassName()}>
-                        {template.image ? (
-                          <img
-                            src={template.image}
-                            alt={chineseName}
-                            onError={(e) => {
-                              // 图片加载失败时隐藏img，显示占位符
-                              e.target.style.display = "none";
-                            }}
-                          />
-                        ) : null}
-                      </div>
-                      <div className={cn("task-config-wizard").elem("template-card-name").toClassName()}>
-                        {chineseName}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className={cn("task-config-wizard").elem("modal-footer").toClassName()}>
-          <Button onClick={onClose} look="outlined">
-            取消
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
 // 模板配置弹窗
 const TemplateConfigModal = ({
   open,
@@ -4031,6 +4300,179 @@ const TemplateConfigModal = ({
               </Button>
               <Button onClick={handleSave} look="primary" waiting={saving}>
                 {saving ? "保存中..." : "确定"}
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const PreAnnotatePromptModal = ({
+  open,
+  loading = false,
+  promptText,
+  readOnly = false,
+  onSmartGenerate,
+  onSave,
+  onClose,
+}) => {
+  const [editText, setEditText] = useState(promptText || "");
+  const [saving, setSaving] = useState(false);
+  const [smartGenerating, setSmartGenerating] = useState(false);
+  const previewRef = useRef(null);
+  const editorWrapRef = useRef(null);
+  const syncFromRef = useRef(null);
+
+  useEffect(() => {
+    setEditText(promptText || "");
+  }, [promptText, open]);
+
+  const handleSave = async () => {
+    if (readOnly || !onSave) return;
+    setSaving(true);
+    try {
+      await onSave(editText || "");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSmartGenerate = async () => {
+    if (readOnly || !onSmartGenerate) return;
+    const hasExisting = Boolean(editText?.trim());
+    if (hasExisting) {
+      const ok = window.confirm("当前已存在提示词，点击智能生成将清空并更新提示词内容，是否继续？");
+      if (!ok) return;
+    }
+    setSmartGenerating(true);
+    try {
+      const generatedPrompt = await onSmartGenerate();
+      if (typeof generatedPrompt === "string") {
+        setEditText(generatedPrompt);
+      }
+    } catch (error) {
+      console.error("Failed to smart-generate prompt:", error);
+    } finally {
+      setSmartGenerating(false);
+    }
+  };
+
+  const syncScrollByRatio = (sourceEl, targetEl) => {
+    if (!sourceEl || !targetEl) return;
+    const sourceMax = sourceEl.scrollHeight - sourceEl.clientHeight;
+    const targetMax = targetEl.scrollHeight - targetEl.clientHeight;
+    const ratio = sourceMax > 0 ? sourceEl.scrollTop / sourceMax : 0;
+    targetEl.scrollTop = ratio * Math.max(targetMax, 0);
+  };
+
+  const handleEditorScroll = (e) => {
+    if (syncFromRef.current === "preview") return;
+    syncFromRef.current = "editor";
+    syncScrollByRatio(e.currentTarget, previewRef.current);
+    requestAnimationFrame(() => {
+      if (syncFromRef.current === "editor") syncFromRef.current = null;
+    });
+  };
+
+  const handlePreviewScroll = (e) => {
+    if (syncFromRef.current === "editor") return;
+    const editorEl = editorWrapRef.current?.querySelector("textarea");
+    if (!editorEl) return;
+    syncFromRef.current = "preview";
+    syncScrollByRatio(e.currentTarget, editorEl);
+    requestAnimationFrame(() => {
+      if (syncFromRef.current === "preview") syncFromRef.current = null;
+    });
+  };
+
+  if (!open) return null;
+
+  return (
+    <div className={cn("task-config-wizard").elem("modal-overlay").toClassName()} onClick={onClose}>
+      <div
+        className={cn("task-config-wizard").elem("preannotate-prompt-modal").toClassName()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className={cn("task-config-wizard").elem("modal-header").toClassName()}>
+          <div className={cn("task-config-wizard").elem("modal-title").toClassName()}>生成提示词</div>
+          <Button onClick={onClose} look="ghost" size="small">
+            ×
+          </Button>
+        </div>
+
+        <div
+          className={`${cn("task-config-wizard").elem("modal-content").toClassName()} ${cn("task-config-wizard").elem("preannotate-prompt-content").toClassName()}`}
+        >
+          {loading ? (
+            <div className={cn("task-config-wizard").elem("loading").toClassName()}>加载中...</div>
+          ) : readOnly ? (
+            <div
+              className={cn("task-config-wizard").elem("prompt-preview-wrap").toClassName()}
+              ref={previewRef}
+            >
+              <div className={cn("task-config-wizard").elem("markdown-content").toClassName()}>
+                {editText ? (
+                  <ReactMarkdown>{editText}</ReactMarkdown>
+                ) : (
+                  <div className={cn("task-config-wizard").elem("empty-text").toClassName()}>暂无预标注提示词，请先生成。</div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className={cn("task-config-wizard").elem("prompt-split").toClassName()}>
+              <div className={cn("task-config-wizard").elem("prompt-pane").toClassName()}>
+                <div className={cn("task-config-wizard").elem("prompt-pane-title-row").toClassName()}>
+                  <div className={cn("task-config-wizard").elem("prompt-pane-title").toClassName()}>提示词内容（支持 markdown）</div>
+                  <Button onClick={handleSmartGenerate} look="outlined" size="small" waiting={smartGenerating}>
+                    {smartGenerating ? "智能生成中..." : "智能生成"}
+                  </Button>
+                </div>
+                <div className={cn("task-config-wizard").elem("prompt-editor-wrap").toClassName()} ref={editorWrapRef}>
+                  <TextArea
+                    value={editText}
+                    onChange={(e) => setEditText(e.target.value)}
+                    onScroll={handleEditorScroll}
+                    rows={24}
+                    placeholder="请输入预标注提示词"
+                    className={cn("task-config-wizard").elem("prompt-editor-textarea").toClassName()}
+                  />
+                </div>
+              </div>
+
+              <div className={cn("task-config-wizard").elem("prompt-pane").toClassName()}>
+                <div className={cn("task-config-wizard").elem("prompt-pane-title").toClassName()}>提示词预览</div>
+                <div
+                  className={cn("task-config-wizard").elem("prompt-preview-wrap").toClassName()}
+                  ref={previewRef}
+                  onScroll={handlePreviewScroll}
+                >
+                  <div className={cn("task-config-wizard").elem("markdown-content").toClassName()}>
+                    {editText ? (
+                      <ReactMarkdown>{editText}</ReactMarkdown>
+                    ) : (
+                      <div className={cn("task-config-wizard").elem("empty-text").toClassName()}>暂无预标注提示词，请先生成。</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className={cn("task-config-wizard").elem("modal-footer").toClassName()}>
+          {readOnly ? (
+            <Button onClick={onClose} look="primary">
+              关闭
+            </Button>
+          ) : (
+            <>
+              <Button onClick={onClose} look="outlined">
+                关闭
+              </Button>
+              <Button onClick={handleSave} look="primary" waiting={saving}>
+                {saving ? "保存中..." : "保存"}
               </Button>
             </>
           )}

@@ -165,6 +165,7 @@ export const Phrases = observer(({ item, playingId, activeRef, setIsInViewPort, 
   }, [playingId]);
 
   if (!item._value) return null;
+  const hasAnyLabelingStates = (item.states?.() || []).length > 0;
 
   const val = item._value.map((v, idx) => {
     const isActive = playingId === idx;
@@ -203,8 +204,14 @@ export const Phrases = observer(({ item, playingId, activeRef, setIsInViewPort, 
       classNames.push(styles.activePhrase);
     }
 
-    // Define onClick handler based on feature flag
-    const handlePhraseClick = isFF(FF_NER_SELECT_ALL) ? () => item.seekToPhrase(idx) : undefined;
+    // 点击消息时，通过 view 层确保创建/选中 per-region 区域（聊天评估场景）
+    const handlePhraseClick = () => {
+      if (item._viewRef?.handlePhraseClickForPerRegion) {
+        item._viewRef.handlePhraseClickForPerRegion(idx);
+      } else {
+        item.seekToPhrase(idx);
+      }
+    };
 
     return (
       <div key={`${item.name}-${idx}`} className={styles.phraseContainer}>
@@ -248,9 +255,9 @@ export const Phrases = observer(({ item, playingId, activeRef, setIsInViewPort, 
           style={style?.phrase}
           onClick={handlePhraseClick}
         >
-          {isFF(FF_NER_SELECT_ALL) && (
+          {isFF(FF_NER_SELECT_ALL) && hasAnyLabelingStates && (
             <Tooltip
-              title={hasSelectedLabels ? "Label whole utterance" : "Select a label first to enable labeling"}
+              title={hasSelectedLabels ? "标注整条消息" : "请先选择标签后再标注"}
               placement="top"
             >
               <span className={styles.selectAllBtnWrapper}>
@@ -260,7 +267,7 @@ export const Phrases = observer(({ item, playingId, activeRef, setIsInViewPort, 
                   variant="neutral"
                   disabled={!hasSelectedLabels}
                   className={styles.selectAllBtn}
-                  aria-label={hasSelectedLabels ? "Label whole utterance" : "Label whole utterance (disabled)"}
+                  aria-label={hasSelectedLabels ? "标注整条消息" : "标注整条消息（不可用）"}
                   onClick={(e) => {
                     if (hasSelectedLabels) {
                       item.selectAndAnnotatePhrase?.(idx);

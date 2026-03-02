@@ -20,6 +20,69 @@ interface DetailsPanelProps extends PanelProps {
   selection: any;
 }
 
+const normalizeTagName = (name?: string) => (name ? String(name).replace(/@.*$/, "") : "");
+
+const getClassificationInfo = (store: any) => {
+  const selected = store?.annotationStore?.selectedHistory ?? store?.annotationStore?.selected;
+  const rawResults = selected?._initialAnnotationObj;
+
+  const controls = Array.from(store?.annotationStore?.names?.values?.() ?? []).filter(
+    (tag: any) => tag?.isControlTag && (tag?.type === "choices" || tag?.type === "taxonomy"),
+  );
+  if (!controls.length) return [];
+
+  const safeResults = Array.isArray(rawResults) ? rawResults : [];
+  const controlsByName = new Map(controls.map((tag: any) => [normalizeTagName(tag?.name), tag]));
+  const grouped = new Map<
+    string,
+    {
+      controlName: string;
+      values: Set<string>;
+    }
+  >();
+
+  controls.forEach((control: any) => {
+    const normalizedName = normalizeTagName(control?.name);
+
+    if (!normalizedName) return;
+
+    grouped.set(normalizedName, {
+      controlName: control?.name ?? normalizedName,
+      values: new Set<string>(),
+    });
+  });
+
+  safeResults.forEach((result: any) => {
+    if (!result || typeof result !== "object") return;
+    if (result.type !== "choices" && result.type !== "taxonomy") return;
+
+    const normalizedFromName = normalizeTagName(result.from_name);
+    const control = controlsByName.get(normalizedFromName);
+
+    if (!control) return;
+
+    const values =
+      result.type === "choices"
+        ? (result.value?.choices ?? []).filter((item: unknown) => typeof item === "string")
+        : (result.value?.taxonomy ?? [])
+            .map((path: unknown) => (Array.isArray(path) ? path.join(" / ") : ""))
+            .filter(Boolean);
+
+    if (!values.length) return;
+
+    if (!grouped.has(normalizedFromName)) return;
+
+    const target = grouped.get(normalizedFromName)!;
+
+    values.forEach((value: string) => target.values.add(value));
+  });
+
+  return Array.from(grouped.values()).map((item) => ({
+    controlName: item.controlName,
+    values: item.values.size ? Array.from(item.values) : ["-"],
+  }));
+};
+
 const DetailsPanelComponent: FC<DetailsPanelProps> = ({ currentEntity, regions, ...props }) => {
   const selectedRegions = regions.selection;
 
@@ -130,17 +193,33 @@ const HistoryTab: FC<any> = inject("store")(
 );
 
 const InfoTab: FC<any> = inject("store")(
-  observer(function InfoTab({ selection }: any): JSX.Element {
+  observer(function InfoTab({ selection, store }: any): JSX.Element {
     const nothingSelected = !selection || selection.size === 0;
+    const classificationInfo = getClassificationInfo(store);
+
     return (
       <>
         <div className={cn("info").toClassName()}>
           <div className={cn("info").elem("section-tab").toClassName()}>
-            {nothingSelected ? (
+            {nothingSelected && classificationInfo.length > 0 ? (
+              <div className={cn("info").elem("classification").toClassName()}>
+                {classificationInfo.map((item) => (
+                  <div key={item.controlName} className={cn("info").elem("classification-item").toClassName()}>
+                    <div className={cn("info").elem("classification-values").toClassName()}>
+                      {item.values.map((value) => (
+                        <mark key={`${item.controlName}-${value}`} className={cn("info").elem("classification-chip").toClassName()}>
+                          {value}
+                        </mark>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : nothingSelected ? (
               <EmptyState
                 icon={<IconCursor width={24} height={24} />}
-                header="查看区域详情"
-                description={<>选择一个区域以查看其属性、元数据和可用操作</>}
+                header="No Region Selected"
+                description={<>Select a region to view details.</>}
               />
             ) : (
               <>

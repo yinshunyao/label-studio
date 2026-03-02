@@ -510,12 +510,40 @@ class TaskConfigSerializer(serializers.Serializer):
         required=False, allow_blank=True, allow_null=True,
         help_text='预标注模型名称（如 qwen-vl-max、qwen-plus 等阿里千问模型）'
     )
+    preannotation_llm_enabled = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text='是否启用大模型预标注'
+    )
+    preannotation_small_model_enabled = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text='是否启用小模型预标注'
+    )
+    preannotation_small_model_service_id = NullableIntegerField(
+        required=False,
+        allow_null=True,
+        help_text='小模型服务ID'
+    )
+    preannotation_small_model_api_url = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text='小模型API地址'
+    )
+    preannotation_small_model_timeout_sec = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        max_value=1800,
+        help_text='小模型推理超时（秒），默认60'
+    )
     confidence_threshold = serializers.IntegerField(
         required=False,
         allow_null=True,
         min_value=0,
         max_value=100,
-        help_text='置信度阈值（0-100），暂时隐藏'
+        help_text='置信度阈值（0-100）'
     )
     label_system_id = NullableIntegerField(required=False, allow_null=True, help_text='标签体系ID')
     labels = serializers.ListField(
@@ -737,10 +765,22 @@ class TaskConfigSerializer(serializers.Serializer):
                     if not data.get(field):
                         raise serializers.ValidationError({field: f'请选择{field_name}'})
         
-        # 如果开启预标注，必须提供模型名称（置信度阈值暂时隐藏，不做必填校验）
+        # 如果开启预标注，至少启用一种模型来源
         if data.get('preannotation_enabled'):
-            if not data.get('preannotation_model'):
-                raise serializers.ValidationError({'preannotation_model': '开启预标注时必须选择预标注模型'})
+            llm_enabled = data.get('preannotation_llm_enabled', True)
+            small_enabled = data.get('preannotation_small_model_enabled', False)
+
+            if not llm_enabled and not small_enabled:
+                raise serializers.ValidationError({'preannotation_enabled': '开启预标注时至少启用大模型或小模型'})
+
+            if llm_enabled and not data.get('preannotation_model'):
+                raise serializers.ValidationError({'preannotation_model': '启用大模型时必须选择预标注模型'})
+
+            if small_enabled and not (data.get('preannotation_small_model_api_url') or '').strip():
+                raise serializers.ValidationError({'preannotation_small_model_api_url': '启用小模型时必须配置 API 地址'})
+
+            if data.get('confidence_threshold') is None:
+                raise serializers.ValidationError({'confidence_threshold': '开启预标注时必须配置置信度阈值（0-100）'})
         
         # 如果选择按比例抽检质检，必须提供抽检比例
         if data.get('review_completion_condition') == 'sampling':

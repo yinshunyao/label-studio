@@ -46,7 +46,8 @@ export default types
     },
 
     getLabelColor() {
-      let labelColor = self.parent.highlightcolor || (self.style || self.tag || defaultStyle).fillcolor;
+      const parentHighlightColor = self.parent?.highlightcolor;
+      let labelColor = parentHighlightColor || (self.style || self.tag || defaultStyle).fillcolor;
 
       if (labelColor) {
         labelColor = Utils.Colors.convertToRGBA(labelColor, 0.3);
@@ -59,8 +60,9 @@ export default types
       if (!lastSpan) return;
       const classes = ["htx-highlight", "htx-highlight-last"];
       const settings = getRoot(self).settings;
+      const showLabels = self.parent?.showlabels;
 
-      if (!self.parent.showlabels && !settings?.showLabels) {
+      if (!showLabels && !settings?.showLabels) {
         classes.push("htx-no-label");
       } else {
         // @todo multilabeling with different labels?
@@ -122,6 +124,10 @@ export default types
 
     selectRegion() {
       self.updateSpansColor(null, 0.8);
+
+      if (!self._spans || self._spans.length === 0) {
+        return;
+      }
 
       const first = self._spans[0];
 

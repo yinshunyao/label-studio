@@ -8,6 +8,7 @@ from core.feature_flags import flag_set
 from data_manager.models import Filter, FilterGroup, View
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema_field
 from fsm.serializer_fields import FSMStateField
 from projects.models import Project
@@ -618,12 +619,15 @@ class DataManagerTaskSerializer(TaskSerializer):
         if not annotators:
             return []
 
-        # 仅返回有效用户，避免前端 Assignee->User 引用解析失败（例如系统用户或无效 ID）
-        users_qs = User.objects.filter(id__in=annotators, is_active=True)
+        # 仅返回有效用户；同时允许系统预标注用户（@system.local）在列表中展示
+        users_qs = User.objects.filter(id__in=annotators)
         request = self.context.get('request') if hasattr(self, 'context') else None
         active_org_id = getattr(getattr(request, 'user', None), 'active_organization_id', None)
         if active_org_id:
-            users_qs = users_qs.filter(active_organization_id=active_org_id)
+            users_qs = users_qs.filter(
+                Q(active_organization_id=active_org_id) | Q(organizations__id=active_org_id)
+            ).distinct()
+        users_qs = users_qs.filter(Q(is_active=True) | Q(email__endswith='@system.local'))
         valid_user_ids = set(users_qs.values_list('id', flat=True))
 
         filtered = [uid for uid in annotators if uid in valid_user_ids]

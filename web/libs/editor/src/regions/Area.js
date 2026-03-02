@@ -72,6 +72,16 @@ const Area = types.union(
       const objectName = Tree.cleanUpId(sn.object.name || sn.object);
       // we have to use current config to detect Object tag by name
       const tag = window.Htx.annotationStore.names.get(objectName);
+      if (
+        tag?.type === "paragraphs" &&
+        sn &&
+        Object.prototype.hasOwnProperty.call(sn, "start") &&
+        Object.prototype.hasOwnProperty.call(sn, "end") &&
+        Object.prototype.hasOwnProperty.call(sn, "startOffset") &&
+        Object.prototype.hasOwnProperty.call(sn, "endOffset")
+      ) {
+        return ParagraphsRegionModel;
+      }
       // provide value to detect Area by data
       const available = Registry.getAvailableAreas(tag.type, sn);
       // union of all available Areas for this Object type

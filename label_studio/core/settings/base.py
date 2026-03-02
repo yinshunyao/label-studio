@@ -255,6 +255,7 @@ INSTALLED_APPS = [
     'ml_model_providers',
     'jwt_auth',
     'session_policy',
+    'model_services',
     'pre_annotate',
 ]
 
@@ -506,6 +507,11 @@ USER_ADDITIONAL_BANNED_SUBNETS = get_env_list('USER_ADDITIONAL_BANNED_SUBNETS', 
 MEDIA_ROOT = os.path.join(BASE_DATA_DIR, 'media')
 os.makedirs(MEDIA_ROOT, exist_ok=True)
 MEDIA_URL = '/data/'
+MODEL_SERVICES_RUNTIME_ROOT = get_env(
+    'MODEL_SERVICES_RUNTIME_ROOT',
+    os.path.join(os.path.dirname(os.path.dirname(BASE_DIR)), 'model_services_runtime'),
+)
+os.makedirs(MODEL_SERVICES_RUNTIME_ROOT, exist_ok=True)
 UPLOAD_DIR = 'upload'
 if DATA_ROOT_DIR:
     UPLOAD_DIR = os.path.join(DATA_ROOT_DIR, 'upload')

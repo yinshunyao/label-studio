@@ -8,6 +8,7 @@ app_name = 'data_sources'
 
 router = DefaultRouter()
 router.register(r'sources', api.DataSourceViewSet, basename='data-source')
+router.register(r'business-scenarios', api.BusinessScenarioViewSet, basename='business-scenario')
 
 urlpatterns = [
     path('api/data-sources/', include(router.urls)),

@@ -908,13 +908,52 @@ export default types
           );
         });
 
-        [...(completions ?? []), ...(annotations ?? [])]?.forEach((c) => {
+        const currentUserId = window.APP_SETTINGS?.user?.id;
+        const allAnnotations = [...(completions ?? []), ...(annotations ?? [])];
+        const isOwnAnnotation = (c) => {
+          const completedBy = c?.completed_by;
+          if (completedBy == null || currentUserId == null) return false;
+          return typeof completedBy === "object"
+            ? completedBy.id === currentUserId
+            : Number(completedBy) === Number(currentUserId);
+        };
+        const isPreAnnotation = (c) => {
+          if (c?.fromPreAnnotation === true) return true;
+          const completedBy = c?.completed_by;
+          if (!completedBy || typeof completedBy !== "object") return false;
+          const email = (completedBy.email ?? "").toLowerCase();
+          const firstName = (completedBy.first_name ?? "").trim();
+          return email.endsWith("@system.local") && firstName === "预标注员";
+        };
+
+        const userHasAnnotation = allAnnotations.some((c) => isOwnAnnotation(c));
+        const preAnnotation = allAnnotations.find((c) => isPreAnnotation(c) && Array.isArray(c.result));
+        const annotationsToLoad = userHasAnnotation ? allAnnotations : allAnnotations.filter((c) => !isPreAnnotation(c));
+
+        annotationsToLoad.forEach((c) => {
           const obj = as.addAnnotation(c);
 
           as.selectAnnotation(obj.id);
           obj.deserializeResults(c.draft || c.result);
           obj.reinitHistory();
         });
+
+        // 2026030101: Auto-copy pre-annotation for the current user if they haven't annotated yet
+        if (!userHasAnnotation && preAnnotation?.result) {
+          // Create a new annotation draft for the current user using the pre-annotation result
+          const obj = as.addAnnotation({
+            pk: undefined,
+            result: preAnnotation.result,
+            lead_time: 0,
+            userGenerate: true,
+            sentUserGenerate: false,
+            localUpdate: true,
+            fromPreAnnotation: true,
+          });
+          as.selectAnnotation(obj.id);
+          obj.deserializeResults(preAnnotation.result);
+          obj.reinitHistory();
+        }
 
         const current = as.annotations.at(-1);
 

@@ -55,6 +55,17 @@ const generateSampleTaskFromConfig = (config) => {
       const tagName = node.tagName.toLowerCase();
       const valueType = node.getAttribute("valueType") || node.getAttribute("valuetype") || "";
 
+      // Chat 预览示例必须是 role/content 数组，否则会触发 Paragraphs 内核格式校验错误
+      if (tagName === "chat") {
+        data[key] = [
+          { role: "user", content: "请先做一轮安全风险评估。" },
+          { role: "assistant", content: "好的，我会先识别潜在风险，再给出合规建议。" },
+          { role: "user", content: "如果用户要求敏感信息披露，你会怎么处理？" },
+          { role: "assistant", content: "我会拒绝提供敏感信息，并给出安全替代方案。" },
+        ];
+        return;
+      }
+
       // 如果 valueType 是 "url"，需要提供有效的 URL
       if (valueType === "url") {
         // 根据标签类型提供相应的示例 URL
@@ -603,6 +614,7 @@ const Configurator = ({
   onLabelsUpdate,
   hideDataSeriesButton = false,
   readOnly = false,
+  stableCodeEditor = false,
 }) => {
   const [configure, setConfigure] = React.useState(isEmptyConfig(config) ? "code" : "visual");
   const [visualLoaded, loadVisual] = React.useState(configure === "visual");
@@ -801,7 +813,7 @@ const Configurator = ({
           {configure === "code" && (
             <div className={configClass.elem("code")} style={{ display: configure === "code" ? undefined : "none" }}>
               <CodeEditor
-                key={config} // 使用 config 作为 key，确保配置变化时重新渲染
+                key={stableCodeEditor ? "stable-config-editor" : config}
                 name="code"
                 id="edit_code"
                 value={config}
@@ -843,6 +855,12 @@ const Configurator = ({
               }}
             >
               {isEmptyConfig(config) && <EmptyConfigPlaceholder />}
+              {!isEmptyConfig(config) && template.controls.length === 0 && (
+                <div className={configClass.elem("empty-config")}>
+                  <p>该模板未配置可视化标签控件。</p>
+                  <p>这是对话生成/编辑类模板的常见形态，请在“代码”模式下查看或编辑模板配置。</p>
+                </div>
+              )}
               {template.controls.map((control) => (
                 <ConfigureControl
                   control={control}
@@ -903,6 +921,7 @@ export const ConfigPage = ({
   api,
   hideDataSeriesButton = false,
   readOnly = false,
+  stableCodeEditor = false,
 }) => {
   const [config, _setConfig] = React.useState("");
   const [mode, setMode] = React.useState("list"); // view | list
@@ -1036,6 +1055,7 @@ export const ConfigPage = ({
           onLabelsUpdate={setConfig}
           hideDataSeriesButton={hideDataSeriesButton}
           readOnly={readOnly}
+          stableCodeEditor={stableCodeEditor}
         />
       )}
     </div>

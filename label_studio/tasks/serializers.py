@@ -10,6 +10,7 @@ from core.utils.common import load_func, retry_database_locked
 from core.utils.db import fast_first
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema_field
 from fsm.serializer_fields import FSMStateField
 from fsm.state_manager import get_state_manager
@@ -29,6 +30,16 @@ from users.models import User
 from users.serializers import UserSerializer
 
 logger = logging.getLogger(__name__)
+
+
+def _is_pre_annotation_user(user) -> bool:
+    """Best-effort check for system pre-annotation users."""
+    if not user:
+        return False
+    email = (getattr(user, 'email', '') or '').lower()
+    first_name = (getattr(user, 'first_name', '') or '').strip()
+    username = (getattr(user, 'username', '') or '').strip()
+    return email.endswith('@system.local') and ('预标注员' in first_name or '预标注员' in username)
 
 
 class PredictionQuerySerializer(serializers.Serializer):
@@ -139,6 +150,7 @@ class AnnotationSerializer(FlexFieldsModelSerializer):
     created_ago = serializers.CharField(default='', read_only=True, help_text='Time delta from creation time')
     completed_by = serializers.PrimaryKeyRelatedField(required=False, queryset=User.objects.all())
     unique_id = serializers.CharField(required=False, write_only=True)
+    fromPreAnnotation = serializers.SerializerMethodField(read_only=True)
 
     def create(self, *args, **kwargs):
         try:
@@ -189,6 +201,9 @@ class AnnotationSerializer(FlexFieldsModelSerializer):
         ):
             ret.pop('state', None)
         return ret
+
+    def get_fromPreAnnotation(self, annotation) -> bool:
+        return _is_pre_annotation_user(getattr(annotation, 'completed_by', None))
 
     class Meta:
         model = Annotation
@@ -832,18 +847,31 @@ class TaskWithAnnotationsAndPredictionsAndDraftsSerializer(TaskSerializer):
 
     def get_annotations(self, task):
         """Return annotations only for the current user"""
-        annotations = task.annotations
+        annotations = task.annotations.order_by('-updated_at', '-id')
 
         user = self._get_user()
         if user:
             overlap = getattr(task, 'overlap', 1) or 1
+            should_apply_annotator_visibility = False
+
             if overlap > 1:
                 from projects.tasks_center_api import get_user_role
                 user_role = get_user_role(user)
-                if user_role == 'annotator':
-                    annotations = annotations.filter(completed_by=user)
-            elif user.is_annotator:
-                annotations = annotations.filter(completed_by=user)
+                should_apply_annotator_visibility = user_role == 'annotator'
+            else:
+                should_apply_annotator_visibility = bool(user.is_annotator)
+
+            if should_apply_annotator_visibility:
+                user_annotations = annotations.filter(completed_by=user).order_by('-updated_at', '-id')
+                if user_annotations.exists():
+                    annotations = user_annotations
+                else:
+                    # Fallback: expose pre-annotation when the annotator has not submitted yet.
+                    annotations = annotations.filter(
+                        completed_by__email__iendswith='@system.local',
+                    ).filter(
+                        Q(completed_by__first_name='预标注员') | Q(completed_by__username='预标注员')
+                    ).order_by('-updated_at', '-id')
 
         return AnnotationSerializer(annotations, many=True, read_only=True, default=[], context=self.context).data
 
@@ -885,9 +913,16 @@ class NextTaskSerializer(TaskWithAnnotationsAndPredictionsAndDraftsSerializer):
                 ).data
             annotations = super().get_annotations(task)
             user = self.context['request'].user
+            has_own_annotation = False
             for annotation in annotations:
                 if annotation.get('completed_by') == user.id:
                     result.append(annotation)
+                    has_own_annotation = True
+            if not has_own_annotation:
+                # Keep pre-annotation visible for first-time annotators.
+                for annotation in annotations:
+                    if annotation.get('fromPreAnnotation') is True:
+                        result.append(annotation)
         return result
 
 

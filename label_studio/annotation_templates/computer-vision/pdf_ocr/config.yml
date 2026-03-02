@@ -18,18 +18,18 @@ config: |
     <Style>
       .htx-pdf { calc(100vh - 250px); }
     </Style>
-    <Header value="选择要纠正的文本" size="4"/>
-    <OcrLabels name="ocr" toName="pdf">
+    <Header value="选择要纠正的文本（请先将PDF转为图片页）" size="4"/>
+    <RectangleLabels name="ocr" toName="page" showInline="true">
       <Label value="拼写错误" />
       <Label value="金额错误" />
       <Label value="名称错误" />
-    </OcrLabels>
-    <Pdf name="pdf" value="$pdf"/>
+    </RectangleLabels>
+    <Image name="page" value="$image"/>
   </View>
 
   <!-- {
     "data": {
-      "pdf": "/static/samples/opossum-cuteness.pdf"
+      "image": "/static/samples/sample.jpg"
     }
   } -->
 

@@ -1,0 +1,248 @@
+"""
+预标注检测器：使用大模型对图片进行标注检测。
+
+基于 doc/02. 设计文档/06 预标注/prepedict范例.py 改造，
+适配 Django 后端服务环境，支持批量处理和错误重试。
+
+模型与依赖：
+- dashscope/* 模型（如 qwen3-vl-plus）：使用 DashScope SDK
+- 其他模型（如 openai/*）：使用 litellm
+
+图片输入支持多种格式（参考 文件管理设计.md）：
+- 绝对地址（URL）：直接使用
+- 服务器本地路径（local-storage://）：自动转换为绝对地址
+- 本地文件系统路径：尝试转换为绝对地址或回退为 base64
+"""
+
+import base64
+import json
+import logging
+import os
+import re
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import quote
+
+logger = logging.getLogger(__name__)
+
+
+def _resolve_image_to_url(
+    image_input: str,
+    host_url: str | None = None,
+    data_root_dir: str | None = None,
+) -> str:
+    """
+    将多样化的图片输入解析为可用于大模型 API 的 image_url。
+    """
+    image_input = image_input.strip()
+
+    # 1. 已经是绝对地址（URL）
+    if image_input.startswith("http://") or image_input.startswith("https://"):
+        return image_input
+
+    # 2. 服务器本地路径（local-storage://）
+    #    优先读取本地文件转 base64（预标注服务与数据文件在同一台机器），
+    #    避免通过 preview HTTP 接口（该接口需要认证，云端 LLM 无法访问）。
+    if image_input.startswith("local-storage://"):
+        relative_path = image_input.replace("local-storage://", "", 1)
+        if not relative_path:
+            raise ValueError("local-storage:// 路径不能为空")
+
+        # 2a. 尝试通过 local_storage_access 模块直接读本地文件
+        try:
+            from data_sources.local_storage_access import resolve_local_storage_path
+            local_path = resolve_local_storage_path(image_input)
+            if local_path.exists() and local_path.is_file():
+                logger.debug(f"local-storage:// 本地文件读取: {local_path}")
+                return _file_to_base64_url(local_path)
+        except Exception as e:
+            logger.debug(f"local-storage:// 本地文件读取失败: {e}")
+
+        # 2b. 本地读取失败，使用 data_root_dir 手动拼接
+        data_root = data_root_dir or os.environ.get("DATA_ROOT_DIR")
+        if data_root:
+            local_path = Path(data_root).resolve() / relative_path
+            if local_path.exists() and local_path.is_file():
+                logger.debug(f"local-storage:// data_root 文件读取: {local_path}")
+                return _file_to_base64_url(local_path)
+
+        # 2c. 本地文件都找不到，回退为 preview URL（适用于本地部署的 LLM）
+        if not host_url:
+            raise ValueError(
+                f"local-storage:// 路径 '{relative_path}' 本地文件不存在，"
+                f"且未配置 host_url 无法生成 preview URL"
+            )
+        logger.warning(
+            f"local-storage:// 本地文件不存在，回退为 preview URL: {relative_path}。"
+            f"注意：如果使用云端 LLM，preview 接口需要认证，可能导致下载失败。"
+        )
+        return _build_preview_url(host_url, relative_path)
+
+    # 3. 本地文件系统路径
+    path = Path(image_input).resolve()
+    if not path.exists():
+        raise FileNotFoundError(f"图片不存在: {image_input}")
+    return _file_to_base64_url(path)
+
+
+def _build_preview_url(host_url: str, relative_path: str) -> str:
+    """拼接文件 preview URL"""
+    host = host_url.rstrip("/")
+    encoded_path = quote(relative_path, safe="/")
+    return f"{host}/api/data-sources/local-storage/preview/?path={encoded_path}"
+
+
+def _file_to_base64_url(file_path: Path) -> str:
+    """读取本地文件并转为 base64 data URL"""
+    with open(file_path, "rb") as f:
+        raw = f.read()
+    ext = file_path.suffix.lower()
+    mime = (
+        "image/png" if ext == ".png"
+        else "image/jpeg" if ext in (".jpg", ".jpeg")
+        else "image/webp" if ext == ".webp"
+        else "image/gif" if ext == ".gif"
+        else "image/png"
+    )
+    b64 = base64.standard_b64encode(raw).decode("ascii")
+    return f"data:{mime};base64,{b64}"
+
+
+class PreAnnotatePredictor:
+    """
+    预标注检测器，使用系统提示词调用大模型进行图片目标检测。
+    """
+
+    def __init__(
+        self,
+        system_prompt: str,
+        host_url: str | None = None,
+        model: str = "dashscope/qwen3-vl-plus",
+        api_key: str | None = None,
+        base_url: str | None = None,
+        data_root_dir: str | None = None,
+    ):
+        self.system_prompt = system_prompt
+        self.host_url = host_url
+        self.model = model
+        if model.startswith("dashscope/"):
+            self.api_key = api_key or os.environ.get("DASHSCOPE_API_KEY") or os.environ.get("OPENAI_API_KEY")
+        else:
+            self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
+        self.base_url = base_url
+        self.data_root_dir = data_root_dir
+
+    def predict(self, image_input: str) -> list[dict[str, Any]]:
+        """
+        传入图片，调用大模型进行检测，返回 Label Studio 格式的标注结果 JSON 列表。
+        """
+        image_url = _resolve_image_to_url(image_input, self.host_url, self.data_root_dir)
+        user_text = "请分析该图片，按照系统提示词要求进行检测标注，严格按要求返回 JSON。"
+
+        if self.model.startswith("dashscope/"):
+            raw_text = self._predict_dashscope(image_url, user_text)
+        else:
+            raw_text = self._predict_litellm(image_url, user_text)
+
+        if not raw_text:
+            return []
+        return self._deserialize_result(raw_text)
+
+    def _predict_dashscope(self, image_url: str, user_text: str) -> str:
+        """使用 DashScope SDK 调用 VL 多模态模型"""
+        try:
+            from dashscope import MultiModalConversation
+            import dashscope
+        except ImportError:
+            raise RuntimeError("使用 dashscope 模型需安装: pip install dashscope")
+
+        api_key = self.api_key
+        if not api_key:
+            raise ValueError("dashscope 模型需要配置 api_key 或环境变量 DASHSCOPE_API_KEY")
+
+        model_name = self.model.replace("dashscope/", "")
+        messages = [
+            {
+                "role": "system",
+                "content": [{"text": self.system_prompt}],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"image": image_url},
+                    {"text": user_text},
+                ],
+            },
+        ]
+
+        dashscope.api_key = api_key
+        response = MultiModalConversation.call(
+            model=model_name,
+            messages=messages,
+        )
+
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"DashScope 调用失败: status_code={response.status_code}, "
+                f"code={getattr(response, 'code', '')}, message={getattr(response, 'message', '')}"
+            )
+
+        output = getattr(response, "output", None)
+        if not output:
+            return ""
+        choices = getattr(output, "choices", None) or []
+        if not choices:
+            return ""
+        msg = choices[0].get("message", {}) if isinstance(choices[0], dict) else getattr(choices[0], "message", None)
+        if not msg:
+            return ""
+        content = msg.get("content", []) if isinstance(msg, dict) else getattr(msg, "content", [])
+        if not content:
+            return ""
+        if isinstance(content, list):
+            texts = [item.get("text", "") if isinstance(item, dict) else str(item) for item in content]
+            return "".join(texts).strip()
+        if isinstance(content, str):
+            return content.strip()
+        return str(content).strip()
+
+    def _predict_litellm(self, image_url: str, user_text: str) -> str:
+        """使用 litellm 调用（openai 等其他模型）"""
+        try:
+            from litellm import completion
+        except ImportError:
+            raise RuntimeError("请安装 litellm: pip install litellm")
+
+        user_content = [
+            {"type": "image_url", "image_url": {"url": image_url}},
+            {"type": "text", "text": user_text},
+        ]
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": self.system_prompt},
+                {"role": "user", "content": user_content},
+            ],
+            "temperature": 0.2,
+        }
+        if self.api_key:
+            kwargs["api_key"] = self.api_key
+        if self.base_url:
+            kwargs["api_base"] = self.base_url
+
+        response = completion(**kwargs)
+        return (response.choices[0].message.content or "").strip()
+
+    def _deserialize_result(self, raw: str) -> list[dict[str, Any]]:
+        """将大模型返回的文本反序列化为 JSON 列表"""
+        text = raw.strip()
+        m = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
+        if m:
+            text = m.group(1).strip()
+        try:
+            obj = json.loads(text)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"无法解析检测结果为 JSON: {e}\n原始内容:\n{raw[:500]}") from e
+        if not isinstance(obj, list):
+            raise ValueError(f"检测结果应为 JSON 数组，实际为 {type(obj).__name__}")
+        return obj

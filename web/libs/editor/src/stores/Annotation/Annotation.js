@@ -83,21 +83,21 @@ const hotkeys = Hotkey("Annotations", "Annotations");
  */
 const omitValueFields = ff.isActive(ff.FF_CUSTOM_TAGS)
   ? (value) => {
-      // @todo describe that we only omit `text` from TextArea
-      if (Array.isArray(value.text)) {
-        const { text: _, ...newValue } = value;
-        return newValue;
-      }
-
-      return value;
-    }
-  : (value) => {
-      const newValue = { ...value };
-      Result.properties.value.propertyNames.forEach((propName) => {
-        delete newValue[propName];
-      });
+    // @todo describe that we only omit `text` from TextArea
+    if (Array.isArray(value.text)) {
+      const { text: _, ...newValue } = value;
       return newValue;
-    };
+    }
+
+    return value;
+  }
+  : (value) => {
+    const newValue = { ...value };
+    Result.properties.value.propertyNames.forEach((propName) => {
+      delete newValue[propName];
+    });
+    return newValue;
+  };
 
 const TrackedState = types.model("TrackedState", {
   areas: types.map(Area),
@@ -161,6 +161,8 @@ const _Annotation = types
     localUpdate: types.optional(types.boolean, false),
 
     ground_truth: types.optional(types.boolean, false),
+    is_deleted: types.optional(types.boolean, false),
+    fromPreAnnotation: types.optional(types.boolean, false),
     skipped: false,
 
     // This field stores all data that affects undo/redo history
@@ -242,6 +244,8 @@ const _Annotation = types
       createdBy: getCreatedBy(sn),
       createdDate: getCreatedAt(sn),
       ground_truth: sn.honeypot ?? sn.ground_truth ?? false,
+      is_deleted: sn.is_deleted ?? false,
+      fromPreAnnotation: sn.fromPreAnnotation ?? false,
       skipped: sn.skipped || sn.was_cancelled,
       acceptedState: sn.accepted_state ?? sn.acceptedState ?? null,
     };
@@ -250,18 +254,18 @@ const _Annotation = types
     isFF(FF_DEV_3391)
       ? {}
       : {
-          get root() {
-            return self.list.root;
-          },
-
-          get names() {
-            return self.list.names;
-          },
-
-          get toNames() {
-            return self.list.toNames;
-          },
+        get root() {
+          return self.list.root;
         },
+
+        get names() {
+          return self.list.names;
+        },
+
+        get toNames() {
+          return self.list.toNames;
+        },
+      },
   )
   .views((self) => ({
     get store() {
@@ -384,10 +388,10 @@ const _Annotation = types
   .volatile(() =>
     isFF(FF_DEV_3391)
       ? {
-          names: new Map(),
-          toNames: new Map(),
-          ids: new Map(),
-        }
+        names: new Map(),
+        toNames: new Map(),
+        ids: new Map(),
+      }
       : {},
   )
   .views((self) => ({
@@ -648,6 +652,23 @@ const _Annotation = types
       // If the annotation was in a drawing state and the user deletes it, we need to reset the drawing state
       // to avoid the user being stuck in a drawing state
       self.setIsDrawing(false);
+    },
+
+    deletePreAnnotation() {
+      // Used to explicitly mark a pre-annotation backed annotation as deleted.
+      // E.g., user wants to "Delete pre-annotation results", we retain it with `is_deleted = true`.
+      self.is_deleted = true;
+      // Mark as locally updated so we submit it
+      self.setLocalUpdate(true);
+      if (!isFF(FF_CUSTOM_SCRIPT)) {
+        self.sendUserGenerate();
+      }
+      // Depending on if it's new (`submit`) or existing (`update`)
+      if (self.exists) {
+        self.store.updateAnnotation();
+      } else {
+        self.store.submitAnnotation();
+      }
     },
 
     deleteArea(area) {
@@ -988,18 +1009,26 @@ const _Annotation = types
       }
       const objectTag = self.names.get(object.name ?? object);
 
+      const fromNameTag = self.names.get(control.name);
+      const objectRef = objectTag?.id ?? objectTag;
+      const fromNameRef = fromNameTag?.id ?? fromNameTag;
+      const normalizedResultValue = { ...(resultValue ?? {}) };
+      if (control.resultType === "rating" && normalizedResultValue.rating === null) {
+        delete normalizedResultValue.rating;
+      }
+
       const result = {
-        from_name: self.names.get(control.name),
+        from_name: fromNameRef,
         // @todo should stick to area
-        to_name: objectTag,
+        to_name: objectRef,
         type: control.resultType,
-        value: resultValue,
+        value: normalizedResultValue,
         readonly: self.readonly,
       };
 
       const areaRaw = {
         id: guidGenerator(),
-        object: objectTag,
+        object: objectRef,
         // data for Model instance
         ...areaValue,
         // for Model detection

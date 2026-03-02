@@ -345,7 +345,23 @@ class TaskAPI(generics.RetrieveUpdateDestroyAPIView):
                     if isinstance(cb, dict):
                         return cb.get('id') == user_id
                     return cb == user_id
-                data['annotations'] = [a for a in annotations if _is_own_annotation(a)]
+                own_annotations = [a for a in annotations if _is_own_annotation(a)]
+                if own_annotations:
+                    data['annotations'] = own_annotations
+                else:
+                    # Fallback: expose pre-annotation when annotator has no own annotation yet.
+                    def _is_pre_annotation(a):
+                        if a.get('fromPreAnnotation') is True:
+                            return True
+                        cb = a.get('completed_by')
+                        if isinstance(cb, dict):
+                            email = (cb.get('email') or '').lower()
+                            first_name = (cb.get('first_name') or '').strip()
+                            username = (cb.get('username') or '').strip()
+                            return email.endswith('@system.local') and (first_name == '预标注员' or username == '预标注员')
+                        return False
+
+                    data['annotations'] = [a for a in annotations if _is_pre_annotation(a)]
 
         return Response(data)
 
@@ -563,16 +579,24 @@ class AnnotationAPI(generics.RetrieveUpdateDestroyAPIView):
         from projects.tasks_center_api import update_task_label_bitmap
         update_task_label_bitmap(task)
 
+        is_deleted = bool(request.data.get('is_deleted', False) or annotation.is_deleted)
+
         # FSM 禁用时仍创建标注操作日志
+        transition_name = 'annotation_deleted_preannotation' if is_deleted else 'annotation_updated'
+        reason = 'Pre-annotation marked as deleted' if is_deleted else 'Annotation updated'
         AnnotationsListAPI._create_annotation_audit_record(
-            annotation, request.user, state='SUBMITTED',
-            transition_name='annotation_updated',
-            reason='Annotation updated',
+            annotation,
+            request.user,
+            state='SUBMITTED',
+            transition_name=transition_name,
+            reason=reason,
         )
 
         # 写入操作记录
         from tasks.models import TaskOperationLog
-        if current_status == correction_status_value or current_status == '整改中':
+        if is_deleted:
+            op_action = 'annotation_deleted_preannotation'
+        elif current_status == correction_status_value or current_status == '整改中':
             op_action = 'annotation_correction'
         else:
             op_action = 'annotation_updated'
@@ -581,7 +605,10 @@ class AnnotationAPI(generics.RetrieveUpdateDestroyAPIView):
             project=task.project,
             user=request.user,
             action=op_action,
-            extra_data={'task_status': str(task.task_status)},
+            extra_data={
+                'annotation_id': annotation.id,
+                'task_status': str(task.task_status),
+            },
         )
 
         return result
@@ -851,18 +878,32 @@ class AnnotationsListAPI(GetParentObjectMixin, generics.ListCreateAPIView):
         # FSM 禁用时手动创建标注操作日志（AnnotationState），
         # 确保"查看此标注的用户操作日志"接口有数据返回。
         # FSM 启用时由模型 save() 自动创建，无需重复。
-        self._create_annotation_audit_record(annotation, user, state='SUBMITTED',
-                                             transition_name='annotation_submitted',
-                                             reason='Annotation submitted for review')
+        is_deleted = bool(ser.validated_data.get('is_deleted', False))
+        transition_name = 'annotation_deleted_preannotation' if is_deleted else 'annotation_submitted'
+        reason = 'Pre-annotation marked as deleted' if is_deleted else 'Annotation submitted for review'
+        self._create_annotation_audit_record(
+            annotation,
+            user,
+            state='SUBMITTED',
+            transition_name=transition_name,
+            reason=reason,
+        )
 
         # 写入操作记录
         from tasks.models import TaskOperationLog
+        op_action = 'annotation_submitted'
+        if is_deleted:
+            op_action = 'annotation_deleted_preannotation'
+            
         TaskOperationLog.objects.create(
             task=task,
             project=task.project,
             user=user,
-            action='annotation_submitted',
-            extra_data={'task_status': str(task.task_status)},
+            action=op_action,
+            extra_data={
+                'annotation_id': annotation.id,
+                'task_status': str(task.task_status),
+            },
         )
 
         return annotation

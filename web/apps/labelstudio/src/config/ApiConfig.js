@@ -35,6 +35,10 @@ export const API_CONFIG = {
 
     // Tasks Center
     "tasks-center": "/tasks-center",
+    "tasks-center-system-templates-list": "GET:/tasks-center/system-templates",
+    "tasks-center-system-templates-config-update": "PATCH:/tasks-center/system-templates/config",
+    "tasks-center-system-templates-export": "GET:/tasks-center/system-templates/export",
+    "tasks-center-system-templates-import": "POST:/tasks-center/system-templates/import",
     "tasks-center-annotators": "/tasks-center/annotators",
     "tasks-center-reviewers": "/tasks-center/reviewers",
     "tasks-center-quality-checkers": "/tasks-center/quality-checkers",
@@ -43,6 +47,9 @@ export const API_CONFIG = {
     "tasks-center-config-create": "POST:/tasks-center/config",
     "tasks-center-config-update": "PATCH:/tasks-center/config/:pk",
     "tasks-center-config-retrieve": "/tasks-center/config/:pk/retrieve",
+    "tasks-center-preannotation-prompt-generate": "POST:/tasks-center/config/:pk/preannotation-prompt/generate",
+    "tasks-center-preannotation-prompt-retrieve": "GET:/tasks-center/config/:pk/preannotation-prompt",
+    "tasks-center-preannotation-prompt-update": "PATCH:/tasks-center/config/:pk/preannotation-prompt",
     "tasks-center-start": "POST:/tasks-center/:pk/start",
     "tasks-center-reset": "POST:/tasks-center/:pk/reset",
     "tasks-center-delete": "DELETE:/tasks-center/:pk/delete",
@@ -96,6 +103,18 @@ export const API_CONFIG = {
     modelVersions: "/ml/:pk/versions",
     mlInteractive: "POST:/ml/:pk/interactive-annotating",
 
+    // Model Services
+    "model-services": "GET:/model-services",
+    "model-services-create": "POST:/model-services",
+    "model-services-detail": "GET:/model-services/:pk",
+    "model-services-update": "PATCH:/model-services/:pk",
+    "model-services-delete": "DELETE:/model-services/:pk",
+    "model-services-start": "POST:/model-services/:pk/start",
+    "model-services-stop": "POST:/model-services/:pk/stop",
+    "model-services-running": "GET:/model-services/running",
+    "model-services-test-connection": "POST:/model-services/test-connection",
+    "model-services-discover": "GET:/model-services/discover",
+
     // Export
     export: "/projects/:pk/export",
     previousExports: "/projects/:pk/export/files",
@@ -144,6 +163,14 @@ export const API_CONFIG = {
     dataSourceTempUpload: "POST:/data-sources/sources/temp/upload",
     dataSourceFilePreview: "GET:/data-sources/files/preview",
     dataSourceScenarioList: "GET:/data-sources/sources/scenario-list",
+    businessScenariosList: "GET:/data-sources/business-scenarios",
+    businessScenarioCreate: "POST:/data-sources/business-scenarios",
+    businessScenarioUpdate: "PATCH:/data-sources/business-scenarios/:id",
+    businessScenarioDelete: "DELETE:/data-sources/business-scenarios/:id",
+    businessScenarioLockStatus: "GET:/data-sources/business-scenarios/lock-status",
+    businessScenarioAcquireLock: "POST:/data-sources/business-scenarios/acquire-lock",
+    businessScenarioHeartbeatLock: "POST:/data-sources/business-scenarios/heartbeat-lock",
+    businessScenarioReleaseLock: "POST:/data-sources/business-scenarios/release-lock",
     localStorageBrowse: "GET:/data-sources/local-storage/browse",
     localStoragePreview: "GET:/data-sources/local-storage/preview",
 
@@ -175,6 +202,9 @@ export const API_CONFIG = {
     datasetUpdate: "PATCH:/datasets/:id",
     datasetDelete: "DELETE:/datasets/:id",
     datasetsBatchDelete: "DELETE:/datasets/batch",
+    datasetsImportableTasks: "GET:/datasets/importable_tasks",
+    datasetsImportFromTask: "POST:/datasets/import_from_task",
+    datasetsConfigureFromTask: "POST:/datasets/configure_from_task",
     // Tasks
     tasksList: "/tasks",
   },

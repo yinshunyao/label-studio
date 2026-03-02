@@ -2,6 +2,7 @@
 """
 import json
 import logging
+import re
 from cryptography.fernet import Fernet
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -358,4 +359,160 @@ class DataSourceFile(models.Model):
     
     def __str__(self):
         return f'{self.data_source.name} - {self.relative_path}'
+
+
+class BusinessScenario(models.Model):
+    """Business scenario tree used by data source configuration."""
+
+    scenario_id = models.CharField(_('场景编号'), max_length=32, unique=True, db_index=True, help_text='如 L1-01 或 L1-01-01')
+    code = models.CharField(_('场景代码'), max_length=128, unique=True, db_index=True, help_text='系统内部英文代码')
+    name = models.CharField(_('场景名称'), max_length=255, help_text='面向用户展示的名称')
+    level = models.PositiveSmallIntegerField(_('场景层级'), help_text='层级：1=一级，2=二级')
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='children',
+        verbose_name=_('上级场景'),
+        help_text='上级场景',
+    )
+    definition = models.TextField(_('场景定义'), blank=True, default='', help_text='场景定义')
+    server_business = models.JSONField(_('支撑业务系统'), default=list, blank=True, help_text='标签列表')
+    data_composition = models.JSONField(_('核心数据要素'), default=list, blank=True, help_text='标签列表')
+    sort_order = models.PositiveIntegerField(_('排序'), default=0, help_text='同级排序序号（自动生成）')
+    created_at = models.DateTimeField(_('创建时间'), auto_now_add=True)
+    updated_at = models.DateTimeField(_('更新时间'), auto_now=True)
+    created_by = models.ForeignKey(
+        'users.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_business_scenarios',
+        help_text='创建人',
+    )
+    updated_by = models.ForeignKey(
+        'users.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='updated_business_scenarios',
+        help_text='更新人',
+    )
+
+    class Meta:
+        db_table = 'business_scenarios'
+        verbose_name = _('业务场景')
+        verbose_name_plural = _('业务场景')
+        ordering = ['scenario_id']
+        indexes = [
+            models.Index(fields=['level', 'scenario_id']),
+            models.Index(fields=['parent', 'sort_order']),
+        ]
+
+    def __str__(self):
+        return f'{self.scenario_id} {self.name}'
+
+    @property
+    def parent_scenario(self):
+        return self.parent.scenario_id if self.parent else None
+
+    @staticmethod
+    def _normalize_tag_list(value):
+        if not value:
+            return []
+        if not isinstance(value, list):
+            raise ValidationError('标签字段必须为列表')
+        normalized = []
+        for item in value:
+            text = str(item).strip()
+            if text and text not in normalized:
+                normalized.append(text)
+        return normalized
+
+    @classmethod
+    def _next_root_scenario_id(cls):
+        roots = cls.objects.filter(parent__isnull=True).values_list('scenario_id', flat=True)
+        max_seq = 0
+        pattern = re.compile(r'^L1-(\d{2})$')
+        for sid in roots:
+            match = pattern.match(sid or '')
+            if match:
+                max_seq = max(max_seq, int(match.group(1)))
+        return f'L1-{max_seq + 1:02d}'
+
+    @classmethod
+    def _next_child_scenario_id(cls, parent):
+        siblings = cls.objects.filter(parent=parent).values_list('scenario_id', flat=True)
+        max_seq = 0
+        pattern = re.compile(rf'^{re.escape(parent.scenario_id)}-(\d{{2}})$')
+        for sid in siblings:
+            match = pattern.match(sid or '')
+            if match:
+                max_seq = max(max_seq, int(match.group(1)))
+        return f'{parent.scenario_id}-{max_seq + 1:02d}'
+
+    @classmethod
+    def _build_default_code(cls, scenario_id):
+        return f"scenario_{(scenario_id or '').lower().replace('-', '_')}"
+
+    def save(self, *args, **kwargs):
+        if self.parent:
+            if self.parent.level >= 2:
+                raise ValidationError('当前实现仅支持两级业务场景')
+            self.level = self.parent.level + 1
+        else:
+            self.level = 1
+
+        if not self.scenario_id:
+            self.scenario_id = self._next_child_scenario_id(self.parent) if self.parent else self._next_root_scenario_id()
+
+        if not self.code:
+            self.code = self._build_default_code(self.scenario_id)
+
+        # Ensure auto-generated code uniqueness.
+        if BusinessScenario.objects.filter(code=self.code).exclude(pk=self.pk if self.pk else None).exists():
+            self.code = f'{self.code}_{timezone.now().strftime("%Y%m%d%H%M%S")}'
+
+        self.server_business = self._normalize_tag_list(self.server_business)
+        self.data_composition = self._normalize_tag_list(self.data_composition)
+
+        if not self.sort_order:
+            max_order = (
+                BusinessScenario.objects.filter(parent=self.parent)
+                .exclude(pk=self.pk if self.pk else None)
+                .aggregate(models.Max('sort_order'))
+                .get('sort_order__max')
+                or 0
+            )
+            self.sort_order = max_order + 1
+
+        super().save(*args, **kwargs)
+
+
+class BusinessScenarioEditLock(models.Model):
+    """Single global edit lock for business scenario management."""
+
+    lock_key = models.CharField(_('锁键'), max_length=64, unique=True, default='business_scenarios')
+    holder = models.ForeignKey(
+        'users.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='business_scenario_edit_locks',
+        verbose_name=_('持锁用户'),
+    )
+    acquired_at = models.DateTimeField(_('获取时间'), null=True, blank=True)
+    expires_at = models.DateTimeField(_('过期时间'), null=True, blank=True)
+    created_at = models.DateTimeField(_('创建时间'), auto_now_add=True)
+    updated_at = models.DateTimeField(_('更新时间'), auto_now=True)
+
+    class Meta:
+        db_table = 'business_scenario_edit_locks'
+        verbose_name = _('业务场景编辑锁')
+        verbose_name_plural = _('业务场景编辑锁')
+
+    def __str__(self):
+        holder = self.holder.email if self.holder_id and self.holder else 'none'
+        return f'{self.lock_key} -> {holder}'
 

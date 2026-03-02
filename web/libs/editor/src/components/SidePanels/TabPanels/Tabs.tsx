@@ -9,6 +9,7 @@ import { determineDroppableArea, determineLeftOrRight } from "./utils";
 import { Button } from "../../../common/Button/Button";
 
 const classAddedTabs: (Element | undefined)[] = [];
+const TAB_DRAG_START_THRESHOLD = 5;
 
 enum DragOverHeightClasses {
   tabLeft = "lsf-drag_over_tab_left",
@@ -70,6 +71,7 @@ const Tab = ({
           return;
         }
         if (event.buttons === 2) return;
+        dragging.current = false;
         const { panelKey, tabIndex } = { ...location.current };
 
         setActiveTab(panelKey, tabIndex);
@@ -86,6 +88,9 @@ const Tab = ({
       },
       onMouseMove(event, data) {
         if (!data) return;
+        const moved = Math.hypot(event.pageX - data.x, event.pageY - data.y);
+
+        if (!dragging.current && moved < TAB_DRAG_START_THRESHOLD) return;
         document.body.style.cursor = "grabbing";
         window.getSelection()?.removeAllRanges();
 

@@ -30,6 +30,7 @@ const getMenuConfig = () => [
     title: "数据资产",
     icon: IconFolder,
     children: [
+      { title: "业务场景管理", path: "/business-scenarios", page: "BusinessScenariosPage" },
       { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage" },
       // 数据集管理菜单隐藏
       // { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },

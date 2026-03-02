@@ -376,6 +376,19 @@ class Task(TaskMixin, FsmHistoryStateModel):
             if rejected_q:
                 q &= rejected_q
 
+        # 2026030101:
+        # Pre-annotations should not consume overlap/lock capacity for next_task distribution.
+        # Do not depend on `user.is_annotator`, because role flags might be inconsistent across environments.
+        pre_annotate_q = (
+            (
+                Q(completed_by__email__istartswith='pre_annotate_')
+                & Q(completed_by__email__iendswith='@system.local')
+            )
+            | Q(completed_by__first_name='预标注员')
+            | Q(completed_by__username='预标注员')
+        )
+        q |= pre_annotate_q
+
         return q | Q(ground_truth=True)
 
     def has_lock(self, user=None):
@@ -831,6 +844,11 @@ class Annotation(AnnotationMixin, FsmHistoryStateModel):
         _('ground_truth'),
         default=False,
         help_text='This annotation is a Ground Truth (ground_truth)',
+    )
+    is_deleted = models.BooleanField(
+        _('is deleted'),
+        default=False,
+        help_text='Marks the annotation as deleted but retains the data for display/history purposes (primarily used for deleted pre-annotations).',
     )
     created_at = models.DateTimeField(_('created at'), auto_now_add=True, help_text='Creation time')
     updated_at = models.DateTimeField(_('updated at'), auto_now=True, help_text='Last updated time')
@@ -1721,6 +1739,7 @@ class TaskOperationLog(models.Model):
         ('annotation_submitted', '标注提交'),
         ('annotation_updated', '标注更新'),
         ('annotation_correction', '标注整改'),
+        ('annotation_deleted_preannotation', '删除预标注'),
         ('qc_approved', '质检接受'),
         ('qc_approved_with_modification', '质检修改接受'),
         ('qc_rejected', '质检驳回'),

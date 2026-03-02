@@ -8,6 +8,16 @@ from .utils import count_files_in_selected_items
 logger = logging.getLogger(__name__)
 
 
+def _get_project_template_meta(project):
+    if not project:
+        return {'template_id': None, 'template_category': None}
+    config = project.task_config or project.task_config_draft or {}
+    return {
+        'template_id': config.get('template_id') or None,
+        'template_category': config.get('template_category') or None,
+    }
+
+
 def _copy_data_source_files_to_dataset_files(dataset, data_source, selected_data_items):
     """Copy selected files from data_source_files to dataset_files
     
@@ -182,7 +192,7 @@ class DatasetTaskSerializer(serializers.ModelSerializer):
 
 class DatasetSerializer(serializers.ModelSerializer):
     """Serializer for Dataset"""
-    
+
     data_source = serializers.SerializerMethodField()
     data_source_name = serializers.SerializerMethodField()
     data_source_category = serializers.SerializerMethodField()
@@ -193,15 +203,24 @@ class DatasetSerializer(serializers.ModelSerializer):
     data_standard_name = serializers.SerializerMethodField()
     group_display = serializers.CharField(source='get_group_display', read_only=True)
     tasks = serializers.SerializerMethodField()
+    source_project = serializers.SerializerMethodField()
     data_source_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
     data_standard_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
-    
+    source_project_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+
     class Meta:
         model = Dataset
         fields = [
             'id',
             'name',
             'quality_score',
+            'accuracy_score',
+            'source_type',
+            'protocol_type',
+            'status',
+            'source_project_id',
+            'source_project',
+            'business_scenario_ids',
             'data_source_id',
             'data_source',
             'data_source_name',
@@ -220,8 +239,11 @@ class DatasetSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
             'created_by',
+            'is_deleted',
+            'deleted_at',
+            'deleted_by',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'group']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'group', 'is_deleted', 'deleted_at', 'deleted_by']
     
     def get_data_source(self, obj):
         """Get data source object (含业务场景ID，供前端展示场景标签)"""
@@ -427,6 +449,18 @@ class DatasetSerializer(serializers.ModelSerializer):
             }
             for task in tasks
         ]
+
+    def get_source_project(self, obj):
+        if not obj.source_project:
+            return None
+        template_meta = _get_project_template_meta(obj.source_project)
+        return {
+            'id': obj.source_project.id,
+            'title': obj.source_project.title,
+            'project_status': obj.source_project.project_status,
+            'template_id': template_meta.get('template_id'),
+            'template_category': template_meta.get('template_category'),
+        }
     
     def create(self, validated_data):
         """Create dataset with current user as creator"""
@@ -435,6 +469,7 @@ class DatasetSerializer(serializers.ModelSerializer):
         # Handle data_source_id and data_standard_id from request data
         data_source_id = self.initial_data.get('data_source_id')
         data_standard_id = self.initial_data.get('data_standard_id')
+        source_project_id = self.initial_data.get('source_project_id')
         
         data_source = None
         if data_source_id:
@@ -451,6 +486,13 @@ class DatasetSerializer(serializers.ModelSerializer):
                 validated_data['data_standard'] = DataStandard.objects.get(id=data_standard_id)
             except DataStandard.DoesNotExist:
                 raise serializers.ValidationError({'data_standard_id': 'Data standard not found'})
+
+        if source_project_id:
+            from projects.models import Project
+            try:
+                validated_data['source_project'] = Project.objects.get(id=source_project_id)
+            except Project.DoesNotExist:
+                raise serializers.ValidationError({'source_project_id': 'Source project not found'})
         
         # Calculate data_count based on selected_data_items
         selected_data_items = validated_data.get('selected_data_items', [])
@@ -490,6 +532,7 @@ class DatasetSerializer(serializers.ModelSerializer):
         # Handle data_source_id and data_standard_id from request data
         data_source_id = self.initial_data.get('data_source_id')
         data_standard_id = self.initial_data.get('data_standard_id')
+        source_project_id = self.initial_data.get('source_project_id')
         
         data_source = instance.data_source
         if data_source_id is not None:
@@ -506,6 +549,16 @@ class DatasetSerializer(serializers.ModelSerializer):
                 validated_data['data_standard'] = DataStandard.objects.get(id=data_standard_id)
             except DataStandard.DoesNotExist:
                 raise serializers.ValidationError({'data_standard_id': 'Data standard not found'})
+
+        if source_project_id is not None:
+            if source_project_id in ('', None):
+                validated_data['source_project'] = None
+            else:
+                from projects.models import Project
+                try:
+                    validated_data['source_project'] = Project.objects.get(id=source_project_id)
+                except Project.DoesNotExist:
+                    raise serializers.ValidationError({'source_project_id': 'Source project not found'})
         
         # Calculate data_count based on selected_data_items
         selected_data_items = validated_data.get('selected_data_items')
@@ -551,7 +604,7 @@ class DatasetSerializer(serializers.ModelSerializer):
 
 class DatasetListSerializer(serializers.ModelSerializer):
     """Simplified serializer for list view"""
-    
+
     data_source_name = serializers.SerializerMethodField()
     data_source_category = serializers.SerializerMethodField()
     data_source_storage_type = serializers.SerializerMethodField()
@@ -561,13 +614,20 @@ class DatasetListSerializer(serializers.ModelSerializer):
     data_standard_name = serializers.SerializerMethodField()
     group_display = serializers.CharField(source='get_group_display', read_only=True)
     tasks = serializers.SerializerMethodField()
-    
+    source_project = serializers.SerializerMethodField()
+
     class Meta:
         model = Dataset
         fields = [
             'id',
             'name',
             'quality_score',
+            'accuracy_score',
+            'source_type',
+            'protocol_type',
+            'status',
+            'source_project',
+            'business_scenario_ids',
             'data_source_id',
             'data_source_name',
             'data_source_category',
@@ -585,6 +645,7 @@ class DatasetListSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
             'created_by',
+            'is_deleted',
         ]
     
     def get_data_source_name(self, obj):
@@ -787,4 +848,16 @@ class DatasetListSerializer(serializers.ModelSerializer):
             }
             for task in tasks
         ]
+
+    def get_source_project(self, obj):
+        if not obj.source_project:
+            return None
+        template_meta = _get_project_template_meta(obj.source_project)
+        return {
+            'id': obj.source_project.id,
+            'title': obj.source_project.title,
+            'project_status': obj.source_project.project_status,
+            'template_id': template_meta.get('template_id'),
+            'template_category': template_meta.get('template_category'),
+        }
 

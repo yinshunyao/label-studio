@@ -4,25 +4,34 @@ import { OrganizationPage } from "./Organization";
 import { ModelsPage } from "./Organization/Models/ModelsPage";
 import { TasksCenterPage } from "./TasksCenter/TasksCenter";
 import { DataSourcesPage, FilePreview } from "./DataSources";
+import { BusinessScenariosPage } from "./BusinessScenarios";
 import { DataStandardsPage } from "./DataStandards";
-import { DatasetsPage } from "./Datasets";
+import { DatasetsPage, DatasetsCompatPage } from "./Datasets";
+import { AnnotationTemplateManagementPage } from "./AnnotationTemplateManagement";
 import { RoleManagementPage } from "./RoleManagement/RoleManagement";
 import { UserManagementPage } from "./UserManagement/UserManagement";
+import { ModelServicesPage } from "./ModelServices/ModelServices";
+import { DataUsageRequestsPage } from "./DataUsageRequests";
 import { FF_HOMEPAGE, isFF } from "../utils/feature-flags";
 import { pages } from "@humansignal/app-common";
 
 export const Pages = [
   // 任务中心作为首页，放在最前面
   TasksCenterPage,
+  AnnotationTemplateManagementPage,
   isFF(FF_HOMEPAGE) && HomePage,
   ProjectsPage,
   OrganizationPage,
   ModelsPage,
   RoleManagementPage,
   UserManagementPage,
+  ModelServicesPage,
   DataSourcesPage,
+  BusinessScenariosPage,
   DataStandardsPage,
   DatasetsPage,
+  DatasetsCompatPage,
+  DataUsageRequestsPage,
   FilePreview,
   pages.AccountSettingsPage,
 ].filter(Boolean);

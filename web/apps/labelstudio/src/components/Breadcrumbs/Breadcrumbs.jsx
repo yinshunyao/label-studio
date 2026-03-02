@@ -12,7 +12,10 @@ import "./Breadcrumbs.scss";
 const getMenuConfig = () => [
   {
     title: "任务管理",
-    children: [{ title: "任务中心", path: "/tasks-center" }],
+    children: [
+      { title: "标注模板管理", path: "/annotation-templates" },
+      { title: "任务中心", path: "/tasks-center" },
+    ],
   },
   {
     title: "数据资产",

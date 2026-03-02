@@ -23,18 +23,67 @@ const VisibilityMixin = types
         return false;
       }
 
+      const getActiveChatContext = () => {
+        for (const tag of self.annotation.names.values()) {
+          // ChatModel 基于 ParagraphsModel 实现，type 仍可能是 "paragraphs"。
+          // 这里按对话数据结构识别，而不是仅按 type 字段。
+          const playingId = Number(tag.playingId);
+          if (!Number.isInteger(playingId) || playingId < 0) continue;
+          const message = tag?._value?.[playingId];
+          if (!message) continue;
+          const nameKey = tag.namekey ?? "role";
+          const textKey = tag.textkey ?? "content";
+          const role = message?.[nameKey];
+          const content = message?.[textKey];
+          if (typeof role !== "string" || typeof content !== "string") continue;
+          if (!role) continue;
+          return { role, tagName: tag.name };
+        }
+        return null;
+      };
+
       if (self.visiblewhen) {
         const fns = {
           "region-selected": ({ tagName, labelValue, roleValue }) => {
             const area = self.annotation.highlightedNode;
+            const activeChat = getActiveChatContext();
 
-            if (!area || (tagName && area.labeling?.from_name.name !== tagName)) {
-              return false;
+            if (!area) {
+              if (!roleValue || !activeChat) return false;
+              if (tagName && activeChat.tagName !== tagName) return false;
+              return roleValue
+                .split(",")
+                .map((v) => v.trim().toLowerCase())
+                .includes(String(activeChat.role).trim().toLowerCase());
+            }
+
+            if (tagName) {
+              // For non-labeling perRegion controls (e.g. Rating/Choices),
+              // area.labeling can be empty; fall back to bound object name.
+              const areaTagName = area.labeling?.from_name?.name ?? area.object?.name;
+              if (areaTagName !== tagName) return false;
             }
 
             if (labelValue) return labelValue.split(",").some((v) => area.hasLabel(v));
 
-            if (roleValue) return roleValue.split(",").some((v) => area.chatmessage?.role === v);
+            if (roleValue) {
+              const areaRole = area.chatmessage?.role ?? area.role;
+              if (areaRole) {
+                return roleValue
+                  .split(",")
+                  .map((v) => v.trim().toLowerCase())
+                  .includes(String(areaRole).trim().toLowerCase());
+              }
+
+              // Chat 场景下，消息点击会更新 playingId 但不一定有 highlightedNode。
+              // 这里兼容“点击消息后按角色显示评估区”的交互。
+              if (!activeChat) return false;
+              if (tagName && activeChat.tagName !== tagName) return false;
+              return roleValue
+                .split(",")
+                .map((v) => v.trim().toLowerCase())
+                .includes(String(activeChat.role).trim().toLowerCase());
+            }
 
             return true;
           },
@@ -57,7 +106,11 @@ const VisibilityMixin = types
             return tag.hasChoiceSelection(choiceValue?.split(","), tag.selectedValues());
           },
 
-          "no-region-selected": () => !self.annotation.highlightedNode,
+          "no-region-selected": () => {
+            if (self.annotation.highlightedNode) return false;
+            // Chat 场景下有当前消息焦点时，不应显示 no-region-selected 块
+            return !getActiveChatContext();
+          },
           "choice-unselected": (params) => !fns["choice-selected"](params),
         };
 

@@ -11,13 +11,14 @@ export const EntityTab = observer(
     ({ entity, selected, style, onClick, bordered = true, prediction = false, displayGroundTruth = false }, ref) => {
       const isUnsaved = (entity.userGenerate && !entity.sentUserGenerate) || entity.draftSelected;
       const infoIsHidden = entity.store.hasInterface("annotations:hide-info");
+      const isDeleted = entity.is_deleted;
 
       return (
         <div
           ref={ref}
           data-annotation-id={entity.pk ?? entity.id}
-          className={cn("entity-tab").mod({ selected, bordered }).toClassName()}
-          style={style}
+          className={cn("entity-tab").mod({ selected, bordered, deleted: isDeleted }).toClassName()}
+          style={{ ...style, textDecoration: isDeleted ? "line-through" : "none", color: isDeleted ? "gray" : undefined }}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -45,6 +46,8 @@ export const EntityTab = observer(
             )}
 
             {entity.skipped && <IconBan className={cn("entity-tab").elem("skipped").toClassName()} />}
+
+            {isDeleted && <span style={{ marginLeft: "4px", fontSize: "12px", color: "red" }}>(Deleted)</span>}
           </Space>
         </div>
       );

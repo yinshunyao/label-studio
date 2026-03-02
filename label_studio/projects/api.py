@@ -826,11 +826,10 @@ def read_templates_and_groups():
 class TemplateListAPI(generics.ListAPIView):
     parser_classes = (JSONParser, FormParser, MultiPartParser)
     permission_required = all_permissions.projects_view
-    # load this once in memory for performance
-    templates_and_groups = read_templates_and_groups()
 
     def list(self, request, *args, **kwargs):
-        return Response(self.templates_and_groups)
+        # 实时读取模板目录，确保导入后新任务可立即看到最新系统模板
+        return Response(read_templates_and_groups())
 
 
 @extend_schema(exclude=True)

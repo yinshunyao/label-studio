@@ -16,6 +16,7 @@ import {
   IconDocument,
   IconUserEdit,
   IconUserAdd,
+  IconModels,
 } from "@humansignal/icons";
 import { Userpic, ThemeToggle, DropdownTrigger } from "@humansignal/ui";
 import { useConfig } from "../../providers/ConfigProvider";
@@ -61,7 +62,14 @@ const getFullMenuConfig = () => [
     key: "tasksCenter",
     icon: IconClipboardCheck,
     children: [
-      { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage", icon: IconTerminal },
+      {
+        key: "annotationTemplates",
+        title: "标注模板管理",
+        path: "/annotation-templates",
+        page: "AnnotationTemplateManagementPage",
+        icon: IconConfig,
+      },
+      { key: "tasksCenterHome", title: "任务中心", path: "/tasks-center", page: "TasksCenterPage", icon: IconTerminal },
     ],
   },
   {
@@ -69,6 +77,7 @@ const getFullMenuConfig = () => [
     key: "dataAssets",
     icon: IconDatasets,
     children: [
+      { title: "业务场景管理", path: "/business-scenarios", page: "BusinessScenariosPage", icon: IconFolderOpen },
       { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage", icon: IconCloudCustom },
       // 数据集管理菜单隐藏
       // { title: "数据集管理", path: "/datasets", page: "DatasetsPage", icon: IconFolderOpen },
@@ -90,6 +99,7 @@ const getFullMenuConfig = () => [
     children: [
       { title: "角色管理", path: "/roles", page: "RoleManagementPage", icon: IconUserEdit },
       { title: "用户管理", path: "/user-management", page: "UserManagementPage", icon: IconUserAdd },
+      { title: "模型服务管理", path: "/model-services", page: "ModelServicesPage", icon: IconModels },
       { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage", icon: IconBook },
     ],
   },
@@ -120,13 +130,22 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     const full = getFullMenuConfig();
     const hasRole = user != null && user?.role_code != null && String(user.role_code).trim() !== "";
     if (!hasRole) return full;
-    return full.filter((group) => {
-      if (group.key === "tasksCenter") return menuPermissions.tasksCenter;
-      if (group.key === "dataAssets") return menuPermissions.dataAssets;
-      if (group.key === "hqDataset") return menuPermissions.hqDataset;
-      if (group.key === "systemSettings") return menuPermissions.systemSettings;
-      return false;
-    });
+    return full
+      .map((group) => {
+        const filteredChildren = group.children.filter((child) => {
+          if (child.key === "annotationTemplates") return menuPermissions.dataAssets;
+          return true;
+        });
+        return { ...group, children: filteredChildren };
+      })
+      .filter((group) => {
+        if (group.children.length === 0) return false;
+        if (group.key === "tasksCenter") return menuPermissions.tasksCenter;
+        if (group.key === "dataAssets") return menuPermissions.dataAssets;
+        if (group.key === "hqDataset") return menuPermissions.hqDataset;
+        if (group.key === "systemSettings") return menuPermissions.systemSettings;
+        return false;
+      });
   }, [user, menuPermissions.tasksCenter, menuPermissions.dataAssets, menuPermissions.hqDataset, menuPermissions.systemSettings]);
 
   const menubarClass = cn("menu-header");

@@ -18,9 +18,12 @@ type Props = {
   hideInfo: boolean;
 };
 
+const normalizeTagName = (name?: string) => (name ? name.replace(/@.*$/, "") : "");
+
 const cellFn = (control: ControlTag, render: RendererType) => (props: { row: Row<AnnotationSummary> }) => {
   const annotation = props.row.original;
-  const results = annotation.results.filter((result) => result.from_name === control.name);
+  const normalizedControlName = normalizeTagName(control.name);
+  const results = annotation.results.filter((result) => normalizeTagName(result.from_name) === normalizedControlName);
   const content = !results.length ? (
     <span className="text-neutral-content-subtler text-sm">—</span>
   ) : (

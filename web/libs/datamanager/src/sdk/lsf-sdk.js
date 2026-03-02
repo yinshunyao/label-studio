@@ -597,6 +597,10 @@ export class LSFWrapper {
         annotation = first;
       } else if (isDefined(annotationID) && selectAnnotation) {
         annotation = this.annotations.find(({ pk }) => pk === annotationID);
+      } else if (this.annotations?.length > 0 && hasAutoAnnotations) {
+        // In label stream, auto-copied pre-annotation draft should be reused directly.
+        // Creating a new blank annotation here would drop classification info in the "Info" tab.
+        annotation = first;
       } else if (
         this.annotations?.length > 0 &&
         first?.pk &&
@@ -1140,6 +1144,7 @@ export class LSFWrapper {
         annotation_pre_annotated: "submitted",
         annotation_submitted: "submitted",
         annotation_updated: "updated",
+        annotation_deleted_preannotation: "updated",
       };
 
       const currentUser = window.APP_SETTINGS?.user;
@@ -1295,6 +1300,7 @@ export class LSFWrapper {
       draft_id: annotation.draftId,
       parent_prediction: annotation.parent_prediction,
       parent_annotation: annotation.parent_annotation,
+      is_deleted: annotation.is_deleted === true,
       started_at: startedAt.toISOString(),
     };
 

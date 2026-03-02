@@ -6,10 +6,14 @@ import os
 import mimetypes
 import uuid
 import time
+import re
 from pathlib import Path
 from django.conf import settings
-from django.db import connection
+from django.db import connection, transaction
+from django.db.models.deletion import ProtectedError
 from django.db.models import Q
+from django.utils import timezone
+from datetime import timedelta
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotModified
 from django.core.files.uploadedfile import InMemoryUploadedFile, TemporaryUploadedFile
 from core.permissions import ViewClassPermission, all_permissions
@@ -21,13 +25,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated
-from .models import DataSource, DataSourceFile
+from .models import DataSource, DataSourceFile, BusinessScenario, BusinessScenarioEditLock
 from .serializers import (
     DataSourceSerializer,
     DataSourceListSerializer,
     DataSourceTestConnectionSerializer,
     DataSourcePreviewSerializer,
     DataSourceFileSerializer,
+    BusinessScenarioSerializer,
 )
 from .utils import (
     test_storage_connection,
@@ -39,6 +44,203 @@ from .utils import (
 from core.redis import start_job_async_or_sync
 
 logger = logging.getLogger(__name__)
+SCENARIO_EDIT_LOCK_TTL_SECONDS = 120
+SCENARIO_EDIT_LOCK_ROW_KEY = 'business_scenarios'
+
+
+def _check_admin_permission(user):
+    """检查用户是否有管理员或超级管理员权限"""
+    if not user or not user.is_authenticated:
+        return False
+    role = getattr(user, 'role', None)
+    role_code = getattr(role, 'code', None)
+    return role_code in ('admin', 'super_admin')
+
+
+def _build_lock_payload(user, expires_at=None, acquired_at=None):
+    return {
+        'user_id': user.id,
+        'email': getattr(user, 'email', '') or getattr(user, 'username', ''),
+        'acquired_at': int((acquired_at or timezone.now()).timestamp()),
+        'expires_at': int((expires_at or (timezone.now() + timedelta(seconds=SCENARIO_EDIT_LOCK_TTL_SECONDS))).timestamp()),
+    }
+
+
+def _is_lock_expired(lock_obj):
+    return (not lock_obj.holder_id) or (not lock_obj.expires_at) or (lock_obj.expires_at <= timezone.now())
+
+
+def _lock_obj_to_payload(lock_obj):
+    if not lock_obj or _is_lock_expired(lock_obj) or not lock_obj.holder:
+        return None
+    return _build_lock_payload(lock_obj.holder, expires_at=lock_obj.expires_at, acquired_at=lock_obj.acquired_at)
+
+
+def _get_lock_row_for_update():
+    lock_obj, _ = BusinessScenarioEditLock.objects.select_for_update().get_or_create(
+        lock_key=SCENARIO_EDIT_LOCK_ROW_KEY
+    )
+    return lock_obj
+
+
+def _clear_lock(lock_obj):
+    lock_obj.holder = None
+    lock_obj.acquired_at = None
+    lock_obj.expires_at = None
+    lock_obj.save(update_fields=['holder', 'acquired_at', 'expires_at', 'updated_at'])
+
+
+def _get_edit_lock():
+    lock_obj = BusinessScenarioEditLock.objects.filter(lock_key=SCENARIO_EDIT_LOCK_ROW_KEY).select_related('holder').first()
+    if not lock_obj:
+        return None
+    if _is_lock_expired(lock_obj):
+        # Best-effort cleanup for expired lock rows.
+        lock_obj.holder = None
+        lock_obj.acquired_at = None
+        lock_obj.expires_at = None
+        lock_obj.save(update_fields=['holder', 'acquired_at', 'expires_at', 'updated_at'])
+        return None
+    return _lock_obj_to_payload(lock_obj)
+
+
+def _serialize_lock(lock, current_user):
+    if not lock:
+        return {
+            'locked': False,
+            'owned_by_current_user': False,
+            'holder': None,
+            'ttl_seconds': SCENARIO_EDIT_LOCK_TTL_SECONDS,
+        }
+    holder_user_id = lock.get('user_id')
+    expires_at = int(lock.get('expires_at') or 0)
+    now_ts = int(time.time())
+    ttl = expires_at - now_ts if expires_at > now_ts else 0
+    return {
+        'locked': True,
+        'owned_by_current_user': bool(current_user and holder_user_id == current_user.id),
+        'holder': {
+            'user_id': holder_user_id,
+            'email': lock.get('email', ''),
+        },
+        'ttl_seconds': ttl,
+    }
+
+
+def _acquire_edit_lock(user):
+    with transaction.atomic():
+        lock_obj = _get_lock_row_for_update()
+        now = timezone.now()
+        expired = _is_lock_expired(lock_obj)
+        if expired or lock_obj.holder_id == user.id:
+            lock_obj.holder = user
+            lock_obj.acquired_at = now
+            lock_obj.expires_at = now + timedelta(seconds=SCENARIO_EDIT_LOCK_TTL_SECONDS)
+            lock_obj.save(update_fields=['holder', 'acquired_at', 'expires_at', 'updated_at'])
+            return True, _lock_obj_to_payload(lock_obj)
+        return False, _lock_obj_to_payload(lock_obj)
+
+
+def _heartbeat_edit_lock(user):
+    with transaction.atomic():
+        lock_obj = _get_lock_row_for_update()
+        now = timezone.now()
+        expired = _is_lock_expired(lock_obj)
+        if lock_obj.holder_id == user.id and not expired:
+            lock_obj.expires_at = now + timedelta(seconds=SCENARIO_EDIT_LOCK_TTL_SECONDS)
+            lock_obj.save(update_fields=['expires_at', 'updated_at'])
+            return True, _lock_obj_to_payload(lock_obj)
+        if expired:
+            _clear_lock(lock_obj)
+            return False, None
+        return False, _lock_obj_to_payload(lock_obj)
+
+
+def _release_edit_lock(user):
+    with transaction.atomic():
+        lock_obj = _get_lock_row_for_update()
+        if _is_lock_expired(lock_obj):
+            _clear_lock(lock_obj)
+            return False
+        if lock_obj.holder_id == user.id:
+            _clear_lock(lock_obj)
+            return True
+        return False
+
+
+def _scenario_json_path():
+    return Path(__file__).resolve().parent.parent / 'core' / 'scenario.json'
+
+
+def _split_tag_values(value):
+    if value is None:
+        return []
+    if isinstance(value, list):
+        source = value
+    else:
+        source = re.split(r'[,，、;；\n]', str(value))
+    normalized = []
+    for item in source:
+        text = str(item).strip()
+        if text and text not in normalized:
+            normalized.append(text)
+    return normalized
+
+
+def ensure_business_scenarios_seeded():
+    """Seed business scenarios from scenario.json when DB table is empty."""
+    if BusinessScenario.objects.exists():
+        return
+
+    scenario_path = _scenario_json_path()
+    try:
+        with open(scenario_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        logger.warning('Failed to seed business scenarios: scenario.json unavailable')
+        return
+
+    if not isinstance(data, list):
+        return
+
+    with transaction.atomic():
+        if BusinessScenario.objects.exists():
+            return
+
+        created = {}
+        for row in data:
+            if not isinstance(row, dict):
+                continue
+            sid = str(row.get('id') or '').strip()
+            if not sid:
+                continue
+            obj = BusinessScenario.objects.create(
+                scenario_id=sid,
+                code=str(row.get('code') or BusinessScenario._build_default_code(sid)).strip(),
+                name=str(row.get('name') or sid).strip(),
+                level=int(row.get('level') or 1),
+                definition=str(row.get('definition') or '').strip(),
+                server_business=_split_tag_values(row.get('server_business')),
+                data_composition=_split_tag_values(row.get('data_composition')),
+                sort_order=0,
+            )
+            created[sid] = obj
+
+        sibling_order = {}
+        for row in data:
+            if not isinstance(row, dict):
+                continue
+            sid = str(row.get('id') or '').strip()
+            obj = created.get(sid)
+            if not obj:
+                continue
+            parent_sid = str(row.get('parent_scenario') or '').strip() or None
+            parent_obj = created.get(parent_sid) if parent_sid else None
+            sibling_key = parent_sid or '__root__'
+            sibling_order[sibling_key] = sibling_order.get(sibling_key, 0) + 1
+            obj.parent = parent_obj
+            obj.sort_order = sibling_order[sibling_key]
+            obj.save(update_fields=['parent', 'sort_order'])
 
 
 def _filter_queryset_by_scenario_ids(queryset, scenario_ids):
@@ -103,13 +305,13 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             is_enabled_bool = is_enabled.lower() in ('true', '1', 'yes')
             queryset = queryset.filter(is_enabled=is_enabled_bool)
         
-        # Filter by business scenario: 二级 id 精确匹配；一级 id（如 L1-01）取该一级下所有二级 id 再过滤
-        # scenario.json 中二级 id 为 L1-01-01、L1-01-02 等（三段），一级为 L1-01（两段）。按分段数区分一级/二级
-        # PostgreSQL 支持 JSONField __contains；SQLite/MySQL 等用 Python 过滤
+        # Filter by business scenario:
+        # - 二级场景 id: 精确匹配
+        # - 一级场景 id: 匹配该一级下所有二级场景 id
+        # PostgreSQL 支持 JSONField __contains；SQLite/MySQL 等使用 Python 过滤兜底
         business_scenario = (self.request.query_params.get('business_scenario') or '').strip()
         if business_scenario:
             parts = business_scenario.split('-')
-            # 三段及以上（如 L1-01-01、L2-01-01）视为二级场景 id，精确匹配
             is_level2_id = len(parts) >= 3
             if is_level2_id:
                 if connection.vendor == 'postgresql':
@@ -117,16 +319,12 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                 else:
                     queryset = _filter_queryset_by_scenario_ids(queryset, [business_scenario])
             else:
-                # 两段（如 L1-01）视为一级场景，取该一级下所有二级 id，过滤出包含任一的数据源
-                scenario_path = Path(__file__).resolve().parent.parent / 'core' / 'scenario.json'
-                try:
-                    with open(scenario_path, 'r', encoding='utf-8') as f:
-                        scenarios = json.load(f)
-                except (FileNotFoundError, json.JSONDecodeError):
-                    scenarios = []
                 l2_ids = [
-                    s['id'] for s in scenarios
-                    if isinstance(s, dict) and s.get('level') == 2 and s.get('parent_scenario') == business_scenario
+                    sid
+                    for sid in BusinessScenario.objects.filter(
+                        level=2,
+                        parent__scenario_id=business_scenario,
+                    ).values_list('scenario_id', flat=True)
                 ]
                 if l2_ids:
                     if connection.vendor == 'postgresql':
@@ -169,35 +367,28 @@ class DataSourceViewSet(viewsets.ModelViewSet):
 
     @extend_schema(
         summary='List business scenarios',
-        description='Return business scenario tree from scenario.json (two-level: level 1 and level 2)',
+        description='Return business scenario list from database',
         responses={200: OpenApiResponse(description='Scenario list')},
     )
     @action(detail=False, methods=['get'], url_path='scenario-list')
     def scenario_list(self, request):
-        """Return business scenarios from label_studio/core/scenario.json for data source config."""
-        scenario_path = Path(__file__).resolve().parent.parent / 'core' / 'scenario.json'
-        try:
-            with open(scenario_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError) as e:
-            logger.warning(f'Failed to load scenario.json: {e}')
-            return Response([], status=status.HTTP_200_OK)
-        return Response(data)
-    
-    def _check_admin_permission(self, user):
-        """检查用户是否有管理员或超级管理员权限"""
-        if not user or not user.is_authenticated:
-            return False
-        
-        # 超级管理员有所有权限
-        if hasattr(user, 'role') and user.role and user.role.code == 'super_admin':
-            return True
-        
-        # 管理员有角色管理和用户管理权限
-        if hasattr(user, 'role') and user.role and user.role.code == 'admin':
-            return True
-        
-        return False
+        """Return business scenarios from DB for data source config."""
+        ensure_business_scenarios_seeded()
+        scenarios = BusinessScenario.objects.select_related('parent').order_by('scenario_id')
+        data = [
+            {
+                'id': item.scenario_id,
+                'code': item.code,
+                'name': item.name,
+                'level': item.level,
+                'parent_scenario': item.parent_scenario,
+                'definition': item.definition,
+                'server_business': ','.join(item.server_business or []),
+                'data_composition': ','.join(item.data_composition or []),
+            }
+            for item in scenarios
+        ]
+        return Response(data, status=status.HTTP_200_OK)
     
     @extend_schema(
         summary='Test data source connection',
@@ -253,7 +444,7 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         
         # 检查权限：创建者或管理员可以启用/停用
         is_creator = data_source.created_by == request.user
-        is_admin = self._check_admin_permission(request.user)
+        is_admin = _check_admin_permission(request.user)
         
         if not is_creator and not is_admin:
             return Response(
@@ -343,7 +534,7 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         
         # 检查权限：创建者或管理员可以启用/停用
         is_creator = data_source.created_by == request.user
-        is_admin = self._check_admin_permission(request.user)
+        is_admin = _check_admin_permission(request.user)
         
         if not is_creator and not is_admin:
             return Response(
@@ -526,6 +717,137 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             'deleted_count': deleted_count,
             'message': f'成功删除 {deleted_count} 个数据源',
         }, status=status.HTTP_200_OK)
+
+
+class BusinessScenarioViewSet(viewsets.ModelViewSet):
+    """ViewSet for business scenario tree management."""
+
+    queryset = BusinessScenario.objects.select_related('parent').all()
+    serializer_class = BusinessScenarioSerializer
+    permission_required = ViewClassPermission(
+        GET=all_permissions.projects_view,
+        POST=all_permissions.projects_change,
+        PATCH=all_permissions.projects_change,
+        PUT=all_permissions.projects_change,
+        DELETE=all_permissions.projects_delete,
+    )
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if not _check_admin_permission(request.user):
+            self.permission_denied(request, message='仅管理员可访问业务场景管理')
+
+    def get_queryset(self):
+        ensure_business_scenarios_seeded()
+        queryset = BusinessScenario.objects.select_related('parent').all().order_by('scenario_id')
+        search = (self.request.query_params.get('search') or '').strip()
+        if search:
+            queryset = queryset.filter(Q(name__icontains=search) | Q(scenario_id__icontains=search) | Q(code__icontains=search))
+        return queryset
+
+    def _ensure_lock_owned(self, user):
+        lock = _get_edit_lock()
+        if not lock:
+            return Response(
+                {
+                    'error': '业务场景当前未进入编辑模式，请先获取编辑锁',
+                    'lock': _serialize_lock(lock, user),
+                },
+                status=423,
+            )
+        if lock.get('user_id') != user.id:
+            return Response(
+                {
+                    'error': '当前有其他用户正在编辑业务场景，请稍后再试',
+                    'lock': _serialize_lock(lock, user),
+                },
+                status=423,
+            )
+        return None
+
+    def create(self, request, *args, **kwargs):
+        lock_error = self._ensure_lock_owned(request.user)
+        if lock_error:
+            return lock_error
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        lock_error = self._ensure_lock_owned(request.user)
+        if lock_error:
+            return lock_error
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        lock_error = self._ensure_lock_owned(request.user)
+        if lock_error:
+            return lock_error
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        lock_error = self._ensure_lock_owned(request.user)
+        if lock_error:
+            return lock_error
+        instance = self.get_object()
+        if instance.children.exists():
+            return Response({'error': '当前场景存在子场景，无法删除'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response({'error': '当前场景被其他数据引用，无法删除'}, status=status.HTTP_400_BAD_REQUEST)
+
+    @extend_schema(
+        summary='Get business scenario lock status',
+        responses={200: OpenApiResponse(description='Lock status')},
+    )
+    @action(detail=False, methods=['get'], url_path='lock-status')
+    def lock_status(self, request):
+        lock = _get_edit_lock()
+        return Response(_serialize_lock(lock, request.user), status=status.HTTP_200_OK)
+
+    @extend_schema(
+        summary='Acquire business scenario edit lock',
+        responses={200: OpenApiResponse(description='Lock acquired'), 423: OpenApiResponse(description='Locked by another user')},
+    )
+    @action(detail=False, methods=['post'], url_path='acquire-lock')
+    def acquire_lock(self, request):
+        success, lock = _acquire_edit_lock(request.user)
+        if success:
+            return Response({'success': True, 'lock': _serialize_lock(lock, request.user)}, status=status.HTTP_200_OK)
+        return Response(
+            {
+                'success': False,
+                'error': '当前有其他用户正在编辑业务场景，请稍后再试',
+                'lock': _serialize_lock(lock, request.user),
+            },
+            status=423,
+        )
+
+    @extend_schema(
+        summary='Heartbeat business scenario edit lock',
+        responses={200: OpenApiResponse(description='Heartbeat success'), 423: OpenApiResponse(description='No lock ownership')},
+    )
+    @action(detail=False, methods=['post'], url_path='heartbeat-lock')
+    def heartbeat_lock(self, request):
+        success, lock = _heartbeat_edit_lock(request.user)
+        if success:
+            return Response({'success': True, 'lock': _serialize_lock(lock, request.user)}, status=status.HTTP_200_OK)
+        return Response(
+            {
+                'success': False,
+                'error': '编辑锁已失效或由其他用户持有，请重新获取',
+                'lock': _serialize_lock(lock, request.user),
+            },
+            status=423,
+        )
+
+    @extend_schema(
+        summary='Release business scenario edit lock',
+        responses={200: OpenApiResponse(description='Release result')},
+    )
+    @action(detail=False, methods=['post'], url_path='release-lock')
+    def release_lock(self, request):
+        released = _release_edit_lock(request.user)
+        return Response({'success': released}, status=status.HTTP_200_OK)
 
 
 class LocalStorageBrowserAPI(APIView):

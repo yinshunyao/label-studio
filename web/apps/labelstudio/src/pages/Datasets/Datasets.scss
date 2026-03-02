@@ -2,7 +2,9 @@
   display: block !important;
   width: 100% !important;
   position: relative;
-  padding: 24px;
+  padding: 24px 32px 24px 24px;
+  margin: 0;
+  box-sizing: border-box;
   background-color: var(--color-neutral-background, #fff) !important;
   color: var(--color-neutral-content, #000) !important;
   visibility: visible !important;
@@ -43,8 +45,124 @@
     align-items: center;
     flex: 1;
     gap: 12px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     min-width: 0;
+  }
+
+  &__search-input-wrapper {
+    width: 250px;
+    flex-shrink: 0;
+  }
+
+  &__scenario-filter-wrapper {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  &__scenario-filter-trigger {
+    min-width: 124px;
+    max-width: 180px;
+    padding: 9px 12px;
+    font-size: 14px;
+    line-height: 1.5;
+    text-align: left;
+    background: #fff;
+    border: 1px solid #d9d9d9;
+    border-radius: 4px;
+    color: var(--color-neutral-content, #000);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &:hover {
+      border-color: #40a9ff;
+    }
+  }
+
+  &__scenario-dropdown-portal {
+    position: fixed;
+    z-index: 1050;
+  }
+
+  &__scenario-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 4px;
+    background: #fff;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+    min-width: 200px;
+
+    .datasets__scenario-dropdown-portal & {
+      position: relative;
+      top: 0;
+      left: 0;
+      margin-top: 0;
+    }
+  }
+
+  &__scenario-dropdown-inner {
+    display: flex;
+    min-height: 120px;
+    align-items: stretch;
+  }
+
+  &__scenario-l1-list,
+  &__scenario-l2-list {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 0;
+    min-width: 150px;
+    max-width: 180px;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  &__scenario-l2-list {
+    border-left: 1px solid #e8e8e8;
+    background: #fafafa;
+  }
+
+  &__scenario-l2-placeholder {
+    padding: 12px;
+    font-size: 12px;
+    color: #999;
+    min-width: 150px;
+    border-left: 1px solid #e8e8e8;
+    background: #fafafa;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__scenario-option {
+    display: block;
+    width: 100%;
+    min-height: 36px;
+    padding: 9px 12px;
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: left;
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--color-neutral-content, #000);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &:hover,
+    &_hover {
+      background: #f5f5f5;
+    }
+
+    &_active {
+      background: #e6f7ff;
+      color: #1890ff;
+    }
   }
 
   &__filter-select {
@@ -84,6 +202,227 @@
   // 内容区域
   &__content {
     margin-top: 16px;
+    padding-right: 8px;
+  }
+
+  &__overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgb(0 0 0 / 45%);
+  }
+
+  &__modal {
+    width: min(1100px, 92vw);
+    max-height: 88vh;
+    overflow: auto;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+    padding: 16px;
+
+    &_detail {
+      width: min(900px, 92vw);
+    }
+
+    &_import {
+      width: min(1120px, 94vw);
+    }
+
+    &_export {
+      width: min(640px, 92vw);
+    }
+  }
+
+  &__modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  &__modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    &_detail {
+      gap: 16px;
+    }
+
+    &_import,
+    &_export {
+      gap: 16px;
+    }
+  }
+
+  &__modal-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid #ebedf2;
+    border-radius: 8px;
+    background: #fff;
+
+    .hs-select {
+      min-height: 40px;
+
+      .hs-select__trigger {
+        min-height: 40px;
+        display: flex;
+        align-items: center;
+      }
+    }
+
+    .select-ls {
+      .hs-select__trigger {
+        min-height: 40px;
+      }
+    }
+  }
+
+  &__source-type-select-trigger {
+    min-height: 40px;
+    height: 40px;
+  }
+
+  &__export-format-select-trigger {
+    min-height: 44px;
+    height: 44px;
+  }
+
+  &__inline-filters {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  &__modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  &__detail-subtitle {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--color-neutral-content-subtler, #8c8c8c);
+    max-width: 520px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__modal-subtitle {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--color-neutral-content-subtler, #8c8c8c);
+    max-width: 520px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__modal-section-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-neutral-content, #1f1f1f);
+  }
+
+  &__modal-section-hint {
+    font-size: 12px;
+    color: var(--color-neutral-content-subtler, #8c8c8c);
+  }
+
+  &__table-wrap {
+    margin-top: 2px;
+
+    .input-ls {
+      width: 100%;
+    }
+  }
+
+  &__field-label {
+    font-size: 12px;
+    color: var(--color-neutral-content-subtler, #8c8c8c);
+  }
+
+  &__field-help {
+    font-size: 12px;
+    color: var(--color-neutral-content-subtler, #8c8c8c);
+  }
+
+  &__detail-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  &__detail-metric-card {
+    padding: 12px;
+    border: 1px solid #e8ecf3;
+    border-radius: 8px;
+    background: #f8fbff;
+  }
+
+  &__detail-metric-label {
+    font-size: 12px;
+    color: var(--color-neutral-content-subtler, #8c8c8c);
+    margin-bottom: 8px;
+  }
+
+  &__detail-metric-value {
+    font-size: 22px;
+    line-height: 1.2;
+    font-weight: 600;
+    color: var(--color-neutral-content, #1f1f1f);
+
+    &_highlight {
+      color: #175cd3;
+    }
+  }
+
+  &__detail-section {
+    border: 1px solid #ebedf2;
+    border-radius: 8px;
+    background: #fff;
+    padding: 12px;
+  }
+
+  &__detail-section-title {
+    margin-bottom: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-neutral-content, #1f1f1f);
+  }
+
+  &__detail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+  }
+
+  &__detail-item {
+    min-width: 0;
+  }
+
+  &__detail-item-label {
+    font-size: 12px;
+    color: var(--color-neutral-content-subtler, #8c8c8c);
+    margin-bottom: 4px;
+  }
+
+  &__detail-item-value {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--color-neutral-content, #1f1f1f);
+    word-break: break-word;
   }
 
   // 名称单元格
@@ -177,7 +516,7 @@
     color: #1890ff;
     border: 1px solid #e0e0e0;
     cursor: pointer;
-    
+
     &:hover {
       background: #e3f2fd;
       color: #40a9ff;
@@ -188,14 +527,35 @@
   &__actions-cell {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: nowrap;
     min-width: 0;
     white-space: nowrap;
   }
 
+  &__compact-number-cell {
+    display: inline-block;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  &__scenario-cell {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+
+  &__status-cell {
+    display: inline-block;
+    white-space: nowrap;
+  }
+
   &__action-sep {
-    display: none; /* 仅用 gap 分隔，不需要可见分隔符 */
+    display: none;
+    /* 仅用 gap 分隔，不需要可见分隔符 */
   }
 
   &__action-link {
@@ -209,11 +569,26 @@
     white-space: nowrap;
     flex-shrink: 0;
     display: inline-block;
-    
+
     &:hover {
       color: #40a9ff;
       text-decoration: underline;
     }
   }
-}
 
+  @media (max-width: 900px) {
+    &__inline-filters {
+      >* {
+        width: 100%;
+      }
+    }
+
+    &__detail-metrics {
+      grid-template-columns: 1fr;
+    }
+
+    &__detail-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+}

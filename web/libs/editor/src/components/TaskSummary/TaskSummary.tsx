@@ -33,8 +33,8 @@ const TaskSummary = ({ annotations: all, store: annotationStore }: TaskSummaryPr
     string,
     MSTControlTag,
   ][];
-  const controlsList: ControlTag[] = controlTags.map(([name, control]) => ({
-    name,
+  const controlsList: ControlTag[] = controlTags.map(([_, control]) => ({
+    name: control.name,
     type: control.type,
     to_name: control.toname,
     label_attrs: getLabelColors(control),

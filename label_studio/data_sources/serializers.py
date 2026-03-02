@@ -1,7 +1,8 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
+import re
 from rest_framework import serializers
-from .models import DataSource
+from .models import DataSource, BusinessScenario
 
 # Import utils functions at module level to avoid circular imports
 def _get_default_file_filter_for_category(category: str) -> str:
@@ -51,15 +52,27 @@ class DataSourceSerializer(serializers.ModelSerializer):
         return ''
     
     def validate_business_scenario_ids(self, value):
-        """Validate business_scenario_ids is a list of strings (level-2 scenario ids)."""
+        """Validate business_scenario_ids is a list of level-2 scenario ids."""
         if value is None:
             return []
         if not isinstance(value, list):
             raise serializers.ValidationError('业务场景分类必须为列表')
+        normalized = []
         for item in value:
             if not isinstance(item, str) or not item.strip():
                 raise serializers.ValidationError('业务场景ID必须为非空字符串')
-        return value
+            sid = item.strip()
+            if sid not in normalized:
+                normalized.append(sid)
+
+        if normalized:
+            existing_ids = set(
+                BusinessScenario.objects.filter(level=2, scenario_id__in=normalized).values_list('scenario_id', flat=True)
+            )
+            missing = [sid for sid in normalized if sid not in existing_ids]
+            if missing:
+                raise serializers.ValidationError(f'业务场景不存在或不是二级场景: {", ".join(missing)}')
+        return normalized
     
     def validate_code(self, value):
         """Validate that code is unique"""
@@ -248,4 +261,69 @@ class DataSourceFileSerializer(serializers.Serializer):
     last_modified = serializers.FloatField()
     # 标准本地文件路径，供预览/下载使用：local-storage:// 或 data-sources/{id}/xxx 等相对路径
     relative_path = serializers.CharField(required=False, allow_blank=True)
+
+
+class BusinessScenarioSerializer(serializers.ModelSerializer):
+    """Serializer for business scenario management."""
+
+    parent_id = serializers.PrimaryKeyRelatedField(
+        queryset=BusinessScenario.objects.all(),
+        source='parent',
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    parent_scenario = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = BusinessScenario
+        fields = [
+            'id',
+            'scenario_id',
+            'code',
+            'name',
+            'level',
+            'parent',
+            'parent_id',
+            'parent_scenario',
+            'definition',
+            'server_business',
+            'data_composition',
+            'sort_order',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'scenario_id', 'code', 'level', 'parent', 'parent_scenario', 'sort_order', 'created_at', 'updated_at']
+
+    def _normalize_tags(self, value, field_name):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise serializers.ValidationError({field_name: '必须为字符串列表'})
+        normalized = []
+        for item in value:
+            for text in re.split(r'[,，、;；\n]', str(item)):
+                text = text.strip()
+                if text and text not in normalized:
+                    normalized.append(text)
+        return normalized
+
+    def validate_server_business(self, value):
+        return self._normalize_tags(value, 'server_business')
+
+    def validate_data_composition(self, value):
+        return self._normalize_tags(value, 'data_composition')
+
+    def create(self, validated_data):
+        request = self.context.get('request')
+        if request and request.user and request.user.is_authenticated:
+            validated_data['created_by'] = request.user
+            validated_data['updated_by'] = request.user
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        request = self.context.get('request')
+        if request and request.user and request.user.is_authenticated:
+            validated_data['updated_by'] = request.user
+        return super().update(instance, validated_data)
 

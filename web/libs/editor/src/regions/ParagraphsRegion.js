@@ -8,14 +8,15 @@ import { ParagraphLabelsModel } from "../tags/control/ParagraphLabels";
 import { TextAreaModel } from "../tags/control/TextArea/TextArea";
 import { ChoicesModel } from "../tags/control/Choices";
 import { RatingModel } from "../tags/control/Rating";
-import { ParagraphsModel } from "../tags/object/Paragraphs";
 import { AreaMixin } from "../mixins/AreaMixin";
 import Registry from "../core/Registry";
 
 const Model = types
   .model("ParagraphsRegionModel", {
     type: "textrange",
-    object: types.late(() => types.reference(ParagraphsModel)),
+    // Chat reuses Paragraphs runtime with a wrapped model; accept any registered object
+    // to avoid reference mismatch between equivalent runtime model variants.
+    object: types.late(() => types.reference(types.union(...Registry.objectTypes()))),
 
     startOffset: types.integer,
     start: types.string,

@@ -1,6 +1,7 @@
 import { AudioModel } from "./Audio";
 import { ImageModel } from "./Image";
 import { ParagraphsModel } from "./Paragraphs";
+import { ChatModel } from "./Chat";
 import { PdfModel } from "./Pdf";
 import { RichTextModel } from "./RichText";
 import { TableModel } from "./Table";
@@ -15,6 +16,7 @@ import "./Text";
 
 export {
   AudioModel,
+  ChatModel,
   ImageModel,
   ParagraphsModel,
   TimeSeriesModel,

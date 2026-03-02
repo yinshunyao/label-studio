@@ -301,7 +301,27 @@ def get_not_solved_tasks_qs(
         else:
             # ignore tasks that are already labeled when GT-first is NOT allowed
             if not allow_gt_first:
-                not_solved_tasks = not_solved_tasks.filter(is_labeled=False)
+                # 2026030101:
+                # Keep "pre-annotated only" tasks eligible for annotators who haven't submitted yet.
+                # Otherwise `is_labeled=True` (set by pre-annotation) would block "annotate all tasks".
+                pre_annotated_subquery = Annotation.objects.filter(
+                    task=OuterRef('pk'),
+                    was_cancelled=False,
+                    completed_by__email__iendswith='@system.local',
+                ).filter(
+                    Q(completed_by__first_name='预标注员') | Q(completed_by__username='预标注员')
+                )
+                user_annotation_subquery = Annotation.objects.filter(
+                    task=OuterRef('pk'),
+                    was_cancelled=False,
+                    completed_by=user,
+                )
+                not_solved_tasks = not_solved_tasks.annotate(
+                    _has_pre_annotation=Exists(pre_annotated_subquery),
+                    _has_user_annotation=Exists(user_annotation_subquery),
+                ).filter(
+                    Q(is_labeled=False) | Q(_has_pre_annotation=True, _has_user_annotation=False)
+                )
 
     if not flag_set('fflag_fix_back_lsdv_4523_show_overlap_first_order_27022023_short'):
         # show tasks with overlap > 1 first (unless tasks are already prioritized on agreement)

@@ -7,16 +7,66 @@ from django.utils import timezone
 
 class Dataset(models.Model):
     """Dataset Model - stores dataset definitions"""
-    
+
     class DataGroup(models.TextChoices):
         BIM = 'bim', _('BIM类数据集')
         CONSTRUCTION_SAFETY = 'construction_safety', _('施工安全类')
         GENERAL = 'general', _('通用类')
-    
+
+    class SourceType(models.TextChoices):
+        ANNOTATION_TASK = 'annotation_task', _('从标注任务')
+        DATA_PLATFORM = 'data_platform', _('从数据平台')
+
+    class GenerateStatus(models.TextChoices):
+        DRAFT = 'draft', _('草稿')
+        PUBLISHED = 'published', _('已发布')
+
     # Basic Information
     name = models.CharField(_('数据集名称'), max_length=255, help_text='数据集名称')
     quality_score = models.IntegerField(_('质量评分'), default=0, help_text='质量评分（0-100）')
-    
+
+    # High-quality dataset source metadata
+    source_type = models.CharField(
+        _('导入方式'),
+        max_length=50,
+        choices=SourceType.choices,
+        default=SourceType.ANNOTATION_TASK,
+        help_text='数据集导入方式',
+    )
+    protocol_type = models.CharField(
+        _('协议'),
+        max_length=50,
+        default='label_studio',
+        help_text='数据集来源协议/平台类型',
+    )
+    source_project = models.ForeignKey(
+        'projects.Project',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='imported_datasets',
+        help_text='来源标注任务（Project）',
+    )
+    business_scenario_ids = models.JSONField(
+        _('业务场景ID列表'),
+        default=list,
+        blank=True,
+        help_text='关联业务场景ID列表',
+    )
+    accuracy_score = models.FloatField(
+        _('准确率'),
+        null=True,
+        blank=True,
+        help_text='准确率（百分比）',
+    )
+    status = models.CharField(
+        _('生成状态'),
+        max_length=20,
+        choices=GenerateStatus.choices,
+        default=GenerateStatus.PUBLISHED,
+        help_text='数据集生成状态',
+    )
+
     # Foreign Keys
     data_source = models.ForeignKey(
         'data_sources.DataSource',
@@ -41,7 +91,7 @@ class Dataset(models.Model):
     
     # Selected Data Items
     selected_data_items = models.JSONField(_('选中的数据条目'), default=list, blank=True, help_text='从数据源中选择的数据条目（相对路径等信息）')
-    
+
     # Metadata
     created_at = models.DateTimeField(_('创建时间'), auto_now_add=True, help_text='创建时间')
     updated_at = models.DateTimeField(_('更新时间'), auto_now=True, help_text='更新时间')
@@ -52,30 +102,46 @@ class Dataset(models.Model):
         related_name='created_datasets',
         help_text='创建人'
     )
-    
+    is_deleted = models.BooleanField(_('是否删除'), default=False, help_text='逻辑删除标记')
+    deleted_at = models.DateTimeField(_('删除时间'), null=True, blank=True, help_text='逻辑删除时间')
+    deleted_by = models.ForeignKey(
+        'users.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='deleted_datasets',
+        help_text='删除人',
+    )
+
     class Meta:
         db_table = 'datasets'
         verbose_name = _('数据集')
         verbose_name_plural = _('数据集')
         ordering = ['-created_at']
-    
+
     def __str__(self):
         return f'{self.name} (质量: {self.quality_score}分)'
-    
+
     def save(self, *args, **kwargs):
         # 如果关联了数据源，从数据源继承分组
         if self.data_source and self.data_source.group:
             self.group = self.data_source.group
         super().save(*args, **kwargs)
-    
+
+    def soft_delete(self, user=None):
+        self.is_deleted = True
+        self.deleted_at = timezone.now()
+        self.deleted_by = user if user and getattr(user, 'id', None) else None
+        self.save(update_fields=['is_deleted', 'deleted_at', 'deleted_by', 'updated_at'])
+
     def has_permission(self, user):
         """Check if user has permission to access this dataset"""
         from organizations.models import OrganizationMember
-        
+
         # If user is the creator, allow access
         if self.created_by and self.created_by.id == user.id:
             return True
-        
+
         # If user is a member of the active organization, allow access
         # (Datasets are typically organization-level resources)
         if user.active_organization:
@@ -84,7 +150,7 @@ class Dataset(models.Model):
                 organization=user.active_organization,
                 deleted_at__isnull=True
             ).exists()
-        
+
         return False
 
 

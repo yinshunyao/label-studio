@@ -2,35 +2,13 @@ title: 光学字符识别
 type: community
 group: Computer Vision
 image: /static/templates/optical-character-recognition.png
-details: |
-  <h1>在区域周围绘制边界框或多边形，并写下其中找到的文本</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>document digitization, invoice processing, receipt scanning, license plate recognition, banking automation, insurance claims, form processing, passport scanning, historical document preservation, library digitization, legal discovery, medical records</dd>
-    <dt>相关模型</dt>
-    <dd>Tesseract, PaddleOCR, EasyOCR, TrOCR, CRAFT, DBNet</dd>
-    <dt>领域术语</dt>
-    <dd>text detection, text recognition, handwriting recognition, document understanding</dd>
-  </dl>
-config: |
-  <View>
-    <Image name="image" value="$ocr"/>
-
-    <Labels name="label" toName="image">
-      <Label value="文本" background="green"/>
-      <Label value="手写" background="blue"/>
-    </Labels>
-
-    <Rectangle name="bbox" toName="image" strokeWidth="3"/>
-    <Polygon name="poly" toName="image" strokeWidth="3"/>
-
-    <TextArea name="transcription" toName="image"
-              editable="true"
-              perRegion="true"
-              required="true"
-              maxSubmissions="1"
-              rows="5"
-              placeholder="识别的文本"
-              displayMode="region-list"
-              />
-  </View>
+details: "<h1>在区域周围绘制边界框或多边形，并写下其中找到的文本</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>document\
+  \ digitization, invoice processing, receipt scanning, license plate recognition,\
+  \ banking automation, insurance claims, form processing, passport scanning, historical\
+  \ document preservation, library digitization, legal discovery, medical records</dd>\n\
+  \  <dt>相关模型</dt>\n  <dd>Tesseract, PaddleOCR, EasyOCR, TrOCR, CRAFT, DBNet</dd>\n\
+  \  <dt>领域术语</dt>\n  <dd>text detection, text recognition, handwriting recognition,\
+  \ document understanding</dd>\n</dl>\n"
+config: "<View>\n  <KeyPointLabels name=\"kp-1\" toName=\"img-1\">\n    \n    \n \
+  \ <Label value=\"头头是道\" background=\"#FFA39E\"/><Label value=\"娓娓道来\" background=\"\
+  #D4380D\"/></KeyPointLabels>\n  <Image name=\"img-1\" value=\"$img\"/>\n</View>"

@@ -219,6 +219,12 @@ const AnnotationStoreModel = types
     }
 
     function deleteAnnotation(annotation) {
+      // 2026030101: If this is a pre-annotation backed draft, mark as is_deleted instead of completely destroying
+      if (annotation.fromPreAnnotation) {
+        annotation.deletePreAnnotation();
+        return;
+      }
+
       getEnv(self).events.invoke("deleteAnnotation", self.store, annotation);
 
       /**

@@ -208,8 +208,11 @@ def next_task(project, queryset, **kwargs):
                 result['quality_score'] = quality_score
             return result
 
-    # serialize task；质检模式和整改模式需返回 annotations，供前端加载已有标注结果
-    include_annotations = quality_check or correction_mode
+    # serialize task
+    # 标注模式也需要返回 annotations：
+    # - 用于首屏加载预标注（当前用户无提交时）
+    # - 用于优先命中当前用户最后提交结果（当前用户已有提交时）
+    include_annotations = True
     context = {
         'request': request,
         'project': project,

@@ -783,9 +783,7 @@ class HtxParagraphsView extends Component {
       item.seekToPhrase(0);
     }
 
-    if (isFF(FF_NER_SELECT_ALL)) {
-      item.setViewRef(this);
-    }
+    item.setViewRef(this);
   }
 
   componentWillUnmount() {
@@ -793,9 +791,7 @@ class HtxParagraphsView extends Component {
 
     if (target) this._resizeObserver?.unobserve(target);
     this._resizeObserver?.disconnect();
-    if (isFF(FF_NER_SELECT_ALL)) {
-      this.props.item.setViewRef(null);
-    }
+    this.props.item.setViewRef(null);
   }
 
   // Check if any labels are selected for the current annotation (reactive to MobX changes)
@@ -862,6 +858,65 @@ class HtxParagraphsView extends Component {
     }
   };
 
+  isChatLikeParagraphs = () => {
+    const item = this.props.item;
+    if (!item?._value?.length) return false;
+    const sample = item._value[0];
+    const roleKey = item.namekey ?? "role";
+    const textKey = item.textkey ?? "content";
+    return typeof sample?.[roleKey] === "string" && typeof sample?.[textKey] === "string";
+  };
+
+  ensurePerRegionAreaForPhrase = (phraseIdx) => {
+    const item = this.props.item;
+    if (!item || !item.annotation) return;
+    if (!this.isChatLikeParagraphs()) return;
+
+    const regions = this.getRegionsForPhrase(phraseIdx);
+    let targetRegion = regions[0];
+
+    if (!targetRegion) {
+      const message = item._value?.[phraseIdx] || {};
+      const text = String(message[item.textkey ?? "content"] ?? "");
+      const perRegionControl = (item.states?.() || []).find((state) => state?.perregion);
+      if (!perRegionControl) return;
+      const initialValue = perRegionControl.selectedValues?.();
+      const resultValue =
+        initialValue === undefined || initialValue === null ? {} : { [perRegionControl.valueType]: initialValue };
+
+      try {
+        targetRegion = item.annotation.createResult(
+          {
+            startOffset: 0,
+            start: String(phraseIdx),
+            endOffset: text.length,
+            end: String(phraseIdx),
+            text,
+          },
+          resultValue,
+          perRegionControl,
+          item,
+          true,
+        );
+      } catch (error) {
+        console.error("[Chat perRegion] Failed to create phrase area", error);
+        return;
+      }
+    }
+
+    if (targetRegion) {
+      // 显式选中，确保 perRegion 控件可见并可操作
+      item.annotation.selectArea(targetRegion);
+    }
+  };
+
+  handlePhraseClickForPerRegion = (phraseIdx) => {
+    const item = this.props.item;
+    if (!item) return;
+    item.seekToPhrase(phraseIdx);
+    this.ensurePerRegionAreaForPhrase(phraseIdx);
+  };
+
   // Move to the next phrase
   handleNextPhrase = () => {
     const item = this.props.item;
@@ -887,7 +942,7 @@ class HtxParagraphsView extends Component {
 
   // Get all regions for the current phrase
   getRegionsForPhrase = (phraseIdx) => {
-    if (!isFF(FF_NER_SELECT_ALL)) return [];
+    if (!isFF(FF_NER_SELECT_ALL) && !this.isChatLikeParagraphs()) return [];
 
     const item = this.props.item;
     if (!item || !item.annotation) return [];
@@ -902,7 +957,7 @@ class HtxParagraphsView extends Component {
 
   // Helper to select a region using the proper MobX-State-Tree action
   selectRegion = (region) => {
-    if (!isFF(FF_NER_SELECT_ALL)) return false;
+    if (!isFF(FF_NER_SELECT_ALL) && !this.isChatLikeParagraphs()) return false;
 
     const item = this.props.item;
 

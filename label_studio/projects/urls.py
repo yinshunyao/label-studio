@@ -59,9 +59,27 @@ _api_urlpatterns = [
 # 任务中心API路由
 _api_urlpatterns_tasks_center = [
     path('', tasks_center_api.TasksCenterListAPI.as_view(), name='tasks-center-list'),
+    path('system-templates/', tasks_center_api.SystemTemplateListAPI.as_view(), name='system-template-list'),
+    path(
+        'system-templates/config/',
+        tasks_center_api.SystemTemplateConfigUpdateAPI.as_view(),
+        name='system-template-config-update',
+    ),
+    path('system-templates/export/', tasks_center_api.SystemTemplateExportAPI.as_view(), name='system-template-export'),
+    path('system-templates/import/', tasks_center_api.SystemTemplateImportAPI.as_view(), name='system-template-import'),
     path('config/', tasks_center_api.TaskConfigCreateAPI.as_view(), name='task-config-create'),
     path('config/<int:pk>/', tasks_center_api.TaskConfigUpdateAPI.as_view(), name='task-config-update'),
     path('config/<int:pk>/retrieve/', tasks_center_api.TaskConfigRetrieveAPI.as_view(), name='task-config-retrieve'),
+    path(
+        'config/<int:pk>/preannotation-prompt/generate/',
+        tasks_center_api.TaskPreAnnotatePromptGenerateAPI.as_view(),
+        name='task-preannotation-prompt-generate',
+    ),
+    path(
+        'config/<int:pk>/preannotation-prompt/',
+        tasks_center_api.TaskPreAnnotatePromptRetrieveAPI.as_view(),
+        name='task-preannotation-prompt-retrieve',
+    ),
     path('<int:pk>/start/', tasks_center_api.TaskStartAPI.as_view(), name='task-start'),
     path('<int:pk>/reset/', tasks_center_api.TaskResetAPI.as_view(), name='task-reset'),
     path('<int:pk>/delete/', tasks_center_api.TaskDeleteAPI.as_view(), name='task-delete'),
