@@ -86,8 +86,8 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
           <span>{taskType}</span>
         </div>
         <div className={cn("task-card").elem("info-item").toClassName()}>
-          <span className={cn("task-card").elem("label").toClassName()}>关联数据集：</span>
-          <span>{task.dataset_name || "未关联"}</span>
+          <span className={cn("task-card").elem("label").toClassName()}>关联数据源：</span>
+          <span>{task.data_source_name || task.dataset_name || "未关联"}</span>
         </div>
         <div className={cn("task-card").elem("info-item").toClassName()}>
           <span className={cn("task-card").elem("label").toClassName()}>标注进度：</span>

@@ -218,8 +218,8 @@ const InfoTab: FC<any> = inject("store")(
             ) : nothingSelected ? (
               <EmptyState
                 icon={<IconCursor width={24} height={24} />}
-                header="No Region Selected"
-                description={<>Select a region to view details.</>}
+                header="未选择区域"
+                description={<>请选择一个区域以查看详情。</>}
               />
             ) : (
               <>

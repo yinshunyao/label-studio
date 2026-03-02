@@ -299,6 +299,71 @@ def _request_without_proxy(method: str, url: str, **kwargs):
         return session.request(method=method, url=url, **kwargs)
 
 
+def _extract_model_class_names(service: ModelService) -> dict:
+    """
+    解析模型能力信息，优先返回 class_name 列表。
+    当前先覆盖 YOLO；其他模型返回兼容提示，避免误报。
+    """
+    result = {
+        'supported': False,
+        'model_type': service.model_type,
+        'class_names': [],
+        'class_count': 0,
+        'source_model_file': None,
+        'message': '',
+    }
+
+    if service.model_type != 'yolo':
+        result['message'] = '当前模型类型暂不支持自动解析 class_name'
+        return result
+
+    runtime_model_dir = service.get_runtime_dir() / 'models'
+    runtime_model_dir.mkdir(parents=True, exist_ok=True)
+
+    model_filename = None
+    if service.model_file:
+        try:
+            model_filename = Path(service.model_file.path).name
+        except OSError:
+            model_filename = None
+    if not model_filename:
+        selected_model_name = (service.model_name or '').strip().lower()
+        if selected_model_name not in {'all', '*', 'custom'}:
+            model_filename = _resolve_yolo_model_filename(service.model_name or 'yolov8n', service.inference_task or '')
+
+    if not model_filename:
+        result['message'] = '当前配置未定位到可解析的模型文件'
+        return result
+
+    model_path = runtime_model_dir / model_filename
+    result['source_model_file'] = model_filename
+    if not model_path.exists():
+        result['message'] = f'模型文件不存在: {model_filename}'
+        return result
+
+    try:
+        # 按需导入，避免非 YOLO 场景引入额外依赖负担
+        from ultralytics import YOLO
+
+        model = YOLO(str(model_path))
+        names = getattr(model, 'names', None)
+        if isinstance(names, dict):
+            class_names = [str(v) for _k, v in sorted(names.items(), key=lambda item: item[0])]
+        elif isinstance(names, list):
+            class_names = [str(v) for v in names]
+        else:
+            class_names = []
+
+        result['supported'] = True
+        result['class_names'] = class_names
+        result['class_count'] = len(class_names)
+        result['message'] = '解析成功' if class_names else '模型已加载，但未解析到 class_name'
+        return result
+    except Exception as exc:
+        result['message'] = f'class_name 解析失败: {exc}'
+        return result
+
+
 def _is_service_healthy(api_url: str) -> bool:
     try:
         resp = _request_without_proxy('GET', f'{api_url}/health', timeout=1.0)
@@ -352,12 +417,22 @@ def _sync_downloaded_weights_to_cache(service: ModelService, model_dir: Path, lo
 
 
 def _get_model_preload_timeout_sec() -> float:
-    raw = os.environ.get('MODEL_SERVICE_PRELOAD_TIMEOUT_SEC', '180')
+    # 默认给更长等待时间，覆盖首次下载预训练权重较慢的场景（例如 5 分钟）
+    raw = os.environ.get('MODEL_SERVICE_PRELOAD_TIMEOUT_SEC', '300')
     try:
         value = float(raw)
     except (TypeError, ValueError):
-        value = 180.0
+        value = 300.0
     return min(max(value, 10.0), 900.0)
+
+
+def _get_model_health_startup_timeout_sec() -> float:
+    raw = os.environ.get('MODEL_SERVICE_HEALTH_STARTUP_TIMEOUT_SEC', '30')
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = 30.0
+    return min(max(value, 5.0), 900.0)
 
 
 def _preload_model_for_start(service: ModelService, model_dir: Path, env: dict, log_path: Path):
@@ -390,9 +465,14 @@ def _preload_model_for_start(service: ModelService, model_dir: Path, env: dict, 
         ),
         model_filename,
     ]
+    preload_begin = time.time()
     _append_service_log(
         log_path,
-        f'开始模型预加载: model={model_filename}, timeout={timeout_sec}s, cwd={model_dir}',
+        (
+            f'开始模型预加载: model={model_filename}, timeout={timeout_sec}s, cwd={model_dir}, '
+            f'model_type={service.model_type}, model_name={service.model_name}, '
+            f'inference_task={service.inference_task}'
+        ),
     )
 
     try:
@@ -407,14 +487,31 @@ def _preload_model_for_start(service: ModelService, model_dir: Path, env: dict, 
                 check=False,
             )
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f'模型预加载超时（{timeout_sec}s）: {model_filename}') from exc
+        elapsed = time.time() - preload_begin
+        log_tail = _read_log_tail(log_path)
+        reason_hint = '可能原因：首次下载预训练权重较慢、网络受限、模型源不可达'
+        details = f'模型预加载超时（{timeout_sec}s）: {model_filename}，已等待 {elapsed:.1f}s。{reason_hint}'
+        if log_tail:
+            details = f'{details}；日志尾部: {log_tail}'
+        raise RuntimeError(details) from exc
     except Exception as exc:
-        raise RuntimeError(f'模型预加载执行异常: {exc}') from exc
+        elapsed = time.time() - preload_begin
+        log_tail = _read_log_tail(log_path)
+        details = f'模型预加载执行异常: {exc}（elapsed={elapsed:.1f}s）'
+        if log_tail:
+            details = f'{details}；日志尾部: {log_tail}'
+        raise RuntimeError(details) from exc
 
     if completed.returncode != 0:
-        raise RuntimeError(f'模型预加载失败，退出码 {completed.returncode}: {model_filename}')
+        elapsed = time.time() - preload_begin
+        log_tail = _read_log_tail(log_path)
+        details = f'模型预加载失败，退出码 {completed.returncode}: {model_filename}（elapsed={elapsed:.1f}s）'
+        if log_tail:
+            details = f'{details}；日志尾部: {log_tail}'
+        raise RuntimeError(details)
 
-    _append_service_log(log_path, f'模型预加载成功: model={model_filename}')
+    preload_elapsed = time.time() - preload_begin
+    _append_service_log(log_path, f'模型预加载成功: model={model_filename}, elapsed={preload_elapsed:.1f}s')
 
 
 def _is_service_dir_current(service: ModelService) -> bool:
@@ -535,7 +632,10 @@ class ModelServiceDetailAPI(ModelServiceQuerysetMixin, generics.RetrieveUpdateDe
             return admin_resp
         instance = self.get_object()
         instance.refresh_runtime_status()
-        return super().retrieve(request, *args, **kwargs)
+        serializer = self.get_serializer(instance)
+        payload = dict(serializer.data)
+        payload['capabilities'] = _extract_model_class_names(instance)
+        return Response(payload)
 
     def update(self, request, *args, **kwargs):
         if admin_resp := self._check_admin(request):
@@ -615,8 +715,16 @@ class ModelServiceStartAPI(ModelServiceQuerysetMixin, APIView):
         env = os.environ.copy()
         env['MODEL_DIR'] = str(model_dir)
         env['MODEL_ROOT'] = str(model_dir)
+        _append_service_log(log_path, f'准备启动环境变量: MODEL_DIR={model_dir}, MODEL_ROOT={model_dir}')
         _warmup_model_cache_for_start(service, model_dir, log_path)
         _inject_model_env(service, env)
+        _append_service_log(
+            log_path,
+            (
+                f'注入模型启动变量完成: model_type={service.model_type}, model_name={service.model_name}, '
+                f'inference_task={service.inference_task}'
+            ),
+        )
         current_pythonpath = env.get('PYTHONPATH', '')
         env['PYTHONPATH'] = f"{ML_BACKEND_ROOT}:{current_pythonpath}" if current_pythonpath else str(ML_BACKEND_ROOT)
         cmd = [sys.executable, str(wsgi_path), '-p', str(port)]
@@ -625,10 +733,12 @@ class ModelServiceStartAPI(ModelServiceQuerysetMixin, APIView):
             _preload_model_for_start(service, model_dir, env, log_path)
         except RuntimeError as exc:
             message = str(exc)
-            _append_service_log(log_path, f'启动失败: {message}')
-            service.mark_error(message)
-            logger.warning('模型服务启动失败，预加载异常: id=%s, error=%s', service.id, message)
-            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+            log_tail = _read_log_tail(log_path)
+            full_message = message if not log_tail else f'{message}；日志尾部: {log_tail}'
+            _append_service_log(log_path, f'启动失败（预加载阶段）: {full_message}')
+            service.mark_error(full_message)
+            logger.warning('模型服务启动失败，预加载异常: id=%s, error=%s', service.id, full_message)
+            return Response({'error': full_message}, status=status.HTTP_400_BAD_REQUEST)
 
         _append_service_log(
             log_path,
@@ -662,8 +772,10 @@ class ModelServiceStartAPI(ModelServiceQuerysetMixin, APIView):
 
         service.mark_starting(pid=process.pid, port=port, api_url=api_url, message='服务初始化中，请稍后')
         ready = False
-        startup_timeout_sec = 12.0
+        startup_timeout_sec = _get_model_health_startup_timeout_sec()
         check_interval_sec = 0.5
+        progress_log_interval_sec = 5.0
+        next_progress_log_ts = time.time() + progress_log_interval_sec
         deadline = time.time() + startup_timeout_sec
 
         while time.time() < deadline:
@@ -681,6 +793,14 @@ class ModelServiceStartAPI(ModelServiceQuerysetMixin, APIView):
             if _is_service_healthy(api_url):
                 ready = True
                 break
+            now_ts = time.time()
+            if now_ts >= next_progress_log_ts:
+                elapsed = startup_timeout_sec - max(0.0, deadline - now_ts)
+                _append_service_log(
+                    log_path,
+                    f'健康检查等待中: api_url={api_url}, pid={process.pid}, elapsed={elapsed:.1f}s/{startup_timeout_sec:.1f}s',
+                )
+                next_progress_log_ts = now_ts + progress_log_interval_sec
             time.sleep(check_interval_sec)
 
         if not ready:

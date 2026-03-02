@@ -69,6 +69,13 @@ const getFullMenuConfig = () => [
         page: "AnnotationTemplateManagementPage",
         icon: IconConfig,
       },
+      {
+        key: "modelServices",
+        title: "模型服务管理",
+        path: "/model-services",
+        page: "ModelServicesPage",
+        icon: IconModels,
+      },
       { key: "tasksCenterHome", title: "任务中心", path: "/tasks-center", page: "TasksCenterPage", icon: IconTerminal },
     ],
   },
@@ -99,7 +106,6 @@ const getFullMenuConfig = () => [
     children: [
       { title: "角色管理", path: "/roles", page: "RoleManagementPage", icon: IconUserEdit },
       { title: "用户管理", path: "/user-management", page: "UserManagementPage", icon: IconUserAdd },
-      { title: "模型服务管理", path: "/model-services", page: "ModelServicesPage", icon: IconModels },
       { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage", icon: IconBook },
     ],
   },
@@ -134,6 +140,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
       .map((group) => {
         const filteredChildren = group.children.filter((child) => {
           if (child.key === "annotationTemplates") return menuPermissions.dataAssets;
+          if (child.key === "modelServices") return menuPermissions.systemSettings;
           return true;
         });
         return { ...group, children: filteredChildren };

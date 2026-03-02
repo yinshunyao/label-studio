@@ -12,6 +12,7 @@ const getMenuConfig = () => [
     title: "任务管理",
     children: [
       { title: "标注模板管理", path: "/annotation-templates", page: "AnnotationTemplateManagementPage" },
+      { title: "模型服务管理", path: "/model-services", page: "ModelServicesPage" },
       { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" },
     ],
   },
@@ -36,7 +37,6 @@ const getMenuConfig = () => [
     children: [
       { title: "角色管理", path: "/roles", page: "RoleManagementPage" },
       { title: "用户管理", path: "/user-management", page: "UserManagementPage" },
-      { title: "模型服务管理", path: "/model-services", page: "ModelServicesPage" },
       { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage" },
     ],
   },

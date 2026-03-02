@@ -1283,20 +1283,44 @@ class TasksCenterListAPI(generics.ListAPIView):
         
         page = self.paginate_queryset(queryset)
         
-        # 预先获取所有数据集信息，避免N+1查询
+        # 预先获取所有数据源/数据集信息，避免 N+1 查询
+        # 说明：任务中心展示口径统一为“数据源名称”；
+        # 对历史配置中仅有 dataset_id 的任务，回退到 dataset 关联的数据源名称（再回退 dataset 名称）。
+        from data_sources.models import DataSource
         from datasets.models import Dataset
-        dataset_ids = set()
+
+        def normalize_related_id(raw_id):
+            if raw_id in (None, ''):
+                return None
+            try:
+                return int(raw_id)
+            except (TypeError, ValueError):
+                return None
+
+        related_ids = set()
         instances_list = list(page if page is not None else queryset)
         for instance in instances_list:
             config = instance.task_config or instance.task_config_draft or {}
-            dataset_id = config.get('dataset_id') or config.get('data_source_id')
+            data_source_id = normalize_related_id(config.get('data_source_id'))
+            dataset_id = normalize_related_id(config.get('dataset_id'))
+            if data_source_id:
+                related_ids.add(data_source_id)
             if dataset_id:
-                dataset_ids.add(dataset_id)
-        
+                related_ids.add(dataset_id)
+
+        data_sources_dict = {}
         datasets_dict = {}
-        if dataset_ids:
-            datasets = Dataset.objects.filter(id__in=dataset_ids).values('id', 'name')
-            datasets_dict = {d['id']: d['name'] for d in datasets}
+        if related_ids:
+            data_sources = DataSource.objects.filter(id__in=related_ids).values('id', 'name')
+            data_sources_dict = {d['id']: d['name'] for d in data_sources}
+            datasets = Dataset.objects.filter(id__in=related_ids).values('id', 'name', 'data_source__name')
+            datasets_dict = {
+                d['id']: {
+                    'dataset_name': d.get('name'),
+                    'data_source_name': d.get('data_source__name'),
+                }
+                for d in datasets
+            }
         
         if page is not None:
             serializer = self.get_serializer(page, many=True)
@@ -1330,9 +1354,24 @@ class TasksCenterListAPI(generics.ListAPIView):
                         # 如果不是创建者且不是管理员，跳过这个任务
                         continue
                 
-                # 获取数据集名称
-                dataset_id = config.get('dataset_id') or config.get('data_source_id')
-                dataset_name = datasets_dict.get(dataset_id, '未关联') if dataset_id else '未关联'
+                # 获取数据源名称（展示口径统一为数据源）
+                data_source_name = '未关联'
+                data_source_id = normalize_related_id(config.get('data_source_id'))
+                dataset_id = normalize_related_id(config.get('dataset_id'))
+                for related_id in (data_source_id, dataset_id):
+                    if related_id and related_id in data_sources_dict:
+                        data_source_name = data_sources_dict[related_id]
+                        break
+                if data_source_name == '未关联':
+                    for related_id in (dataset_id, data_source_id):
+                        dataset_info = datasets_dict.get(related_id) if related_id else None
+                        if dataset_info:
+                            data_source_name = (
+                                dataset_info.get('data_source_name')
+                                or dataset_info.get('dataset_name')
+                                or '未关联'
+                            )
+                            break
                 
                 # 获取任务类型（从模板分类或模板ID推断）
                 task_type_raw = config.get('template_category') or config.get('template_id') or '标注任务'
@@ -1399,7 +1438,8 @@ class TasksCenterListAPI(generics.ListAPIView):
                 }
                 item['task_members'] = task_members
                 item['task_managers'] = task_managers
-                item['dataset_name'] = dataset_name
+                item['data_source_name'] = data_source_name
+                item['dataset_name'] = data_source_name
                 item['task_type'] = task_type
                 item['project_status'] = project_status
                 item['annotation_progress'] = annotated_count  # 已标注的子任务数
@@ -1447,9 +1487,24 @@ class TasksCenterListAPI(generics.ListAPIView):
                     # 如果不是创建者且不是管理员，跳过这个任务
                     continue
             
-            # 获取数据集名称
-            dataset_id = config.get('dataset_id') or config.get('data_source_id')
-            dataset_name = datasets_dict.get(dataset_id, '未关联') if dataset_id else '未关联'
+            # 获取数据源名称（展示口径统一为数据源）
+            data_source_name = '未关联'
+            data_source_id = normalize_related_id(config.get('data_source_id'))
+            dataset_id = normalize_related_id(config.get('dataset_id'))
+            for related_id in (data_source_id, dataset_id):
+                if related_id and related_id in data_sources_dict:
+                    data_source_name = data_sources_dict[related_id]
+                    break
+            if data_source_name == '未关联':
+                for related_id in (dataset_id, data_source_id):
+                    dataset_info = datasets_dict.get(related_id) if related_id else None
+                    if dataset_info:
+                        data_source_name = (
+                            dataset_info.get('data_source_name')
+                            or dataset_info.get('dataset_name')
+                            or '未关联'
+                        )
+                        break
             
             # 获取任务类型
             task_type_raw = config.get('template_category') or config.get('template_id') or '标注任务'
@@ -1513,7 +1568,8 @@ class TasksCenterListAPI(generics.ListAPIView):
             item['task_config'] = config
             item['task_members'] = task_members
             item['task_managers'] = task_managers
-            item['dataset_name'] = dataset_name
+            item['data_source_name'] = data_source_name
+            item['dataset_name'] = data_source_name
             item['task_type'] = task_type
             item['project_status'] = project_status
             item['annotation_progress'] = annotated_count  # 已标注的子任务数

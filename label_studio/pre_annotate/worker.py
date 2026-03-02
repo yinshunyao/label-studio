@@ -15,10 +15,12 @@
 """
 
 import copy
+import random
 import logging
 import os
 import time
 import traceback
+import threading
 from io import BytesIO
 from typing import Optional
 import re
@@ -26,6 +28,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import quote
 import hashlib
+from contextlib import nullcontext
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,45 @@ DEFAULT_MAX_RETRIES = 3
 RETRY_DELAY = 2
 DEFAULT_SMALL_MODEL_TIMEOUT_SEC = 60
 _SMALL_MODEL_PREDICT_URL_HINTS: dict[str, str] = {}
+_SQLITE_WRITE_LOCK = threading.Lock()
+
+
+def _is_sqlite_backend() -> bool:
+    try:
+        from django.db import connection
+        return connection.vendor == 'sqlite'
+    except Exception:
+        return False
+
+
+def _sqlite_write_context():
+    return _SQLITE_WRITE_LOCK if _is_sqlite_backend() else nullcontext()
+
+
+def _configure_sqlite_busy_timeout():
+    """
+    SQLite 写锁等待时间（毫秒），减少瞬时并发写触发 database is locked。
+    可通过 PRE_ANNOTATE_SQLITE_BUSY_TIMEOUT_MS 覆盖，默认 15000ms。
+    """
+    if not _is_sqlite_backend():
+        return
+    try:
+        from django.db import connection
+        raw = os.environ.get('PRE_ANNOTATE_SQLITE_BUSY_TIMEOUT_MS', '15000')
+        timeout_ms = int(raw)
+        timeout_ms = max(1000, min(timeout_ms, 120000))
+        with connection.cursor() as cursor:
+            cursor.execute(f'PRAGMA busy_timeout = {timeout_ms}')
+        logger.info(f"[预标注] SQLite busy_timeout 已设置: {timeout_ms}ms")
+    except Exception as exc:
+        logger.warning(f"[预标注] 设置 SQLite busy_timeout 失败: {exc}")
+
+
+def _is_database_locked_error(exc: Exception) -> bool:
+    if exc is None:
+        return False
+    msg = str(exc).lower()
+    return 'database is locked' in msg or 'database table is locked' in msg
 
 
 def _get_small_model_timeout_sec(task_config: Optional[dict] = None) -> float:
@@ -77,6 +119,7 @@ def process_pre_annotation_for_project(project_id: int):
     """
     import django
     django.setup()
+    _configure_sqlite_busy_timeout()
 
     from django.conf import settings
     from projects.models import Project
@@ -335,12 +378,13 @@ def _process_single_task(
         return False
 
     # 原子抢占：仅允许 pending -> processing，避免并发/多进程重复处理同一子任务
-    claimed = Task.objects.filter(
-        pk=task.pk,
-        pre_annotate_status=PreAnnotateStatusChoices.PENDING,
-    ).update(
-        pre_annotate_status=PreAnnotateStatusChoices.PROCESSING,
-    )
+    with _sqlite_write_context():
+        claimed = Task.objects.filter(
+            pk=task.pk,
+            pre_annotate_status=PreAnnotateStatusChoices.PENDING,
+        ).update(
+            pre_annotate_status=PreAnnotateStatusChoices.PROCESSING,
+        )
     if claimed == 0:
         logger.info(
             f"[预标注] 任务 {task.id} 已被其他线程处理或状态已变更，跳过本次执行"
@@ -351,10 +395,11 @@ def _process_single_task(
     image_input = _extract_image_from_task(task)
     if not image_input:
         logger.warning(f"[预标注] 任务 {task.id} 无法提取图片路径")
-        Task.objects.filter(pk=task.pk).update(
-            pre_annotate_status=PreAnnotateStatusChoices.FAILED,
-            pre_annotate_error="无法从任务数据中提取图片路径",
-        )
+        with _sqlite_write_context():
+            Task.objects.filter(pk=task.pk).update(
+                pre_annotate_status=PreAnnotateStatusChoices.FAILED,
+                pre_annotate_error="无法从任务数据中提取图片路径",
+            )
         return False
 
     # 重试调用大模型
@@ -425,33 +470,36 @@ def _process_single_task(
 
             if not result:
                 # 无推理框时也创建空 Annotation；与任务状态更新使用同一事务，避免重试造成重复写入
-                with transaction.atomic():
-                    _save_pre_annotation_result(task, [], pre_annotate_user, project)
-                    Task.objects.filter(pk=task.pk).update(
-                        pre_annotate_status=PreAnnotateStatusChoices.SUCCESS,
-                        pre_annotate_result=[],
-                        pre_annotate_error=None,
-                    )
+                with _sqlite_write_context():
+                    with transaction.atomic():
+                        _save_pre_annotation_result(task, [], pre_annotate_user, project)
+                        Task.objects.filter(pk=task.pk).update(
+                            pre_annotate_status=PreAnnotateStatusChoices.SUCCESS,
+                            pre_annotate_result=[],
+                            pre_annotate_error=None,
+                        )
                 logger.info(f"[预标注] 任务 {task.id} 推理无标注框，已保存空 Annotation")
                 return True
 
             # 写入预标注结果到数据库
             # Annotation/审计/操作记录/任务状态在同一事务提交，避免“保存成功+状态失败”触发重复预标注
-            with transaction.atomic():
-                _save_pre_annotation_result(task, result, pre_annotate_user, project)
+            with _sqlite_write_context():
+                with transaction.atomic():
+                    _save_pre_annotation_result(task, result, pre_annotate_user, project)
 
-                # 更新子任务状态
-                Task.objects.filter(pk=task.pk).update(
-                    pre_annotate_status=PreAnnotateStatusChoices.SUCCESS,
-                    pre_annotate_result=result,
-                    pre_annotate_error=None,
-                )
+                    # 更新子任务状态
+                    Task.objects.filter(pk=task.pk).update(
+                        pre_annotate_status=PreAnnotateStatusChoices.SUCCESS,
+                        pre_annotate_result=result,
+                        pre_annotate_error=None,
+                    )
 
             logger.info(f"[预标注] 任务 {task.id} 成功，结果数: {len(result)}")
             return True
 
         except Exception as e:
             last_error = str(e)
+            is_db_locked = _is_database_locked_error(e)
             logger.warning(
                 f"[预标注] 任务 {task.id} 第 {attempt}/{max_retries} 次尝试失败: {e}"
             )
@@ -462,14 +510,24 @@ def _process_single_task(
                 )
                 return False
             if attempt < max_retries:
-                time.sleep(RETRY_DELAY * attempt)
+                # 数据库锁冲突采用更长退避并加入抖动，降低并发写重试碰撞概率
+                if is_db_locked:
+                    sleep_sec = (RETRY_DELAY * attempt) + random.uniform(0.3, 1.2)
+                    logger.warning(
+                        f"[预标注] 任务 {task.id} 遇到数据库锁冲突，"
+                        f"将在 {sleep_sec:.2f}s 后重试"
+                    )
+                else:
+                    sleep_sec = RETRY_DELAY * attempt
+                time.sleep(sleep_sec)
 
     # 重试全部失败
     logger.error(f"[预标注] 任务 {task.id} 重试 {max_retries} 次后失败: {last_error}")
-    Task.objects.filter(pk=task.pk).update(
-        pre_annotate_status=PreAnnotateStatusChoices.FAILED,
-        pre_annotate_error=f"重试 {max_retries} 次后失败: {last_error}",
-    )
+    with _sqlite_write_context():
+        Task.objects.filter(pk=task.pk).update(
+            pre_annotate_status=PreAnnotateStatusChoices.FAILED,
+            pre_annotate_error=f"重试 {max_retries} 次后失败: {last_error}",
+        )
     return False
 
 

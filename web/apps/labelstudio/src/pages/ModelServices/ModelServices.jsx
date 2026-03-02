@@ -93,6 +93,9 @@ export const ModelServicesPage = () => {
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(false);
   const [showFormModal, setShowFormModal] = useState(false);
+  const [showDetailModal, setShowDetailModal] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailData, setDetailData] = useState(null);
   const [editingService, setEditingService] = useState(null);
   const [creating, setCreating] = useState(false);
   const [removeExistingModelFile, setRemoveExistingModelFile] = useState(false);
@@ -267,6 +270,27 @@ export const ModelServicesPage = () => {
     }
   };
 
+  const handleViewDetail = async (item) => {
+    if (!item?.id) return;
+    setShowDetailModal(true);
+    setDetailLoading(true);
+    setDetailData(null);
+    try {
+      const response = await api.callApi("model-services-detail", { params: { pk: item.id }, suppressError: true });
+      const data = response?.response || response || null;
+      setDetailData(data);
+    } catch (error) {
+      console.error("Failed to fetch model service detail:", error);
+      setDetailData({
+        id: item.id,
+        name: item.name,
+        error: "获取详情失败",
+      });
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
   const handleEdit = (item) => {
     const currentDataType = Array.isArray(item?.data_types) && item.data_types.length > 0 ? item.data_types[0] : "image";
     setEditingService(item);
@@ -430,6 +454,9 @@ export const ModelServicesPage = () => {
                 </Button>
               </span>
             </Tooltip>
+            <Button size="small" variant="secondary" onClick={() => handleViewDetail(item)}>
+              详情
+            </Button>
             <Button size="small" variant="negative" onClick={() => handleDelete(item)}>
               删除
             </Button>
@@ -454,6 +481,8 @@ export const ModelServicesPage = () => {
     }));
   const allowedDataTypeValues = MODEL_TYPE_ALLOWED_DATA_TYPES[createForm.model_type] || DATA_TYPE_OPTIONS.map((item) => item.value);
   const allowedDataTypeOptions = DATA_TYPE_OPTIONS.filter((item) => allowedDataTypeValues.includes(item.value));
+  const detailClassNames = Array.isArray(detailData?.capabilities?.class_names) ? detailData.capabilities.class_names : [];
+  const detailClassMessage = detailData?.capabilities?.message || "暂无 class_name 信息";
 
   return (
     <div className={rootClass.toClassName()}>
@@ -617,6 +646,92 @@ export const ModelServicesPage = () => {
               </Button>
               <Button onClick={editingService ? handleUpdate : handleCreate} disabled={creating}>
                 {creating ? (editingService ? "保存中..." : "创建中...") : (editingService ? "保存" : "创建")}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDetailModal && (
+        <div className={rootClass.elem("modal-overlay").toClassName()} onClick={() => setShowDetailModal(false)}>
+          <div className={rootClass.elem("modal").mod({ detail: true }).toClassName()} onClick={(e) => e.stopPropagation()}>
+            <div className={rootClass.elem("detail-header").toClassName()}>
+              <Typography variant="h3">模型服务详情</Typography>
+            </div>
+            {detailLoading ? (
+              <Typography>加载中...</Typography>
+            ) : (
+              <div className={rootClass.elem("detail").toClassName()}>
+                <div className={rootClass.elem("detail-row").toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>模型名称</div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>{detailData?.name || "-"}</div>
+                </div>
+                <div className={rootClass.elem("detail-row").toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>模型类型</div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>{detailData?.model_type || "-"}</div>
+                </div>
+                <div className={rootClass.elem("detail-row").toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>推理任务</div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>
+                    {INFERENCE_TASK_LABELS[detailData?.inference_task] || detailData?.inference_task || "-"}
+                  </div>
+                </div>
+                <div className={rootClass.elem("detail-row").toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>具体模型</div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>{detailData?.model_name || "-"}</div>
+                </div>
+                <div className={rootClass.elem("detail-row").toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>数据类型</div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>
+                    {Array.isArray(detailData?.data_types) && detailData.data_types.length > 0
+                      ? detailData.data_types.map((item) => DATA_TYPE_OPTIONS.find((x) => x.value === item)?.label || item).join("、")
+                      : "-"}
+                  </div>
+                </div>
+                <div className={rootClass.elem("detail-row").toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>服务状态</div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>
+                    <span className={rootClass.elem("status-chip").toClassName()}>
+                      {SERVICE_STATUS_LABELS[detailData?.service_status] || detailData?.service_status || "-"}
+                    </span>
+                  </div>
+                </div>
+                <div className={rootClass.elem("detail-row").toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>API地址</div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>{detailData?.api_url || "-"}</div>
+                </div>
+                <div className={rootClass.elem("detail-row").toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>进程PID</div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>{detailData?.process_pid || "-"}</div>
+                </div>
+                <div className={rootClass.elem("detail-row").toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>最近错误</div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>{detailData?.last_error || detailData?.error || "-"}</div>
+                </div>
+                <div className={rootClass.elem("detail-row").mod({ block: true }).toClassName()}>
+                  <div className={rootClass.elem("detail-label").toClassName()}>
+                    class_name（模型能力）
+                    {detailClassNames.length > 0 ? `（${detailClassNames.length}）` : ""}
+                  </div>
+                  <div className={rootClass.elem("detail-value").toClassName()}>
+                    {detailClassNames.length > 0 ? (
+                      <div className={rootClass.elem("class-list").toClassName()}>
+                        {detailClassNames.map((name) => (
+                          <span key={name} className={rootClass.elem("class-chip").toClassName()}>
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className={rootClass.elem("detail-muted").toClassName()}>{detailClassMessage}</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className={rootClass.elem("modal-actions").toClassName()}>
+              <Button variant="secondary" onClick={() => setShowDetailModal(false)}>
+                关闭
               </Button>
             </div>
           </div>
