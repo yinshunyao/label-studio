@@ -155,6 +155,30 @@ export const resolveImagePreviewURL = (value: string): string | null => {
 
   return absoluteURL(trimmed);
 };
+type ImageMode = "original" | "preview" | "minimal";
+
+const applyImageMode = (url: string, imageMode?: ImageMode): string => {
+  if (!imageMode || imageMode === "original") return url;
+  try {
+    const u = new URL(url, window.location.origin);
+    if (u.pathname.includes("/api/data-sources/local-storage/preview")) {
+      u.searchParams.set("image_mode", imageMode);
+      return u.toString();
+    }
+  } catch {
+    return url;
+  }
+  return url;
+};
+
+export const resolveImagePreviewURLWithMode = (
+  value: string,
+  options?: { imageMode?: ImageMode },
+): string | null => {
+  const base = resolveImagePreviewURL(value);
+  if (!base) return null;
+  return applyImageMode(base, options?.imageMode);
+};
 
 export const isEmptyString = (value: any) => {
   return typeof value === "string" && value.trim().length === 0;

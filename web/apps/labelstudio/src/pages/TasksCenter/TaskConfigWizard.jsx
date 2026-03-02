@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { Button, Select } from "@humansignal/ui";
+import { Button, Select, useToast, ToastType } from "@humansignal/ui";
 import { Input, TextArea } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
 import { cn } from "../../utils/bem";
@@ -40,6 +40,7 @@ const SMALL_MODEL_MANUAL_VALUE = "__manual_input__";
 
 export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, readOnly: externalReadOnly = false }) => {
   const api = React.useContext(ApiContext);
+  const toast = useToast();
   const [currentStep, setCurrentStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [annotators, setAnnotators] = useState([]);
@@ -365,7 +366,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
       onClose();
     } catch (error) {
       console.error("Failed to save draft:", error);
-      alert("保存草稿失败，请重试");
+      toast?.show({ message: "保存草稿失败，请重试", type: ToastType.error });
     } finally {
       setLoading(false);
     }
@@ -395,7 +396,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
       onClose();
     } catch (error) {
       console.error("Failed to submit:", error);
-      alert("提交失败，请检查必填项");
+      toast?.show({ message: "提交失败，请检查必填项", type: ToastType.error });
     } finally {
       setLoading(false);
     }
@@ -406,51 +407,54 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
 
     if (step === 1) {
       if (!formData.task_name) {
-        alert("请填写任务名称");
+        toast?.show({ message: "请填写任务名称", type: ToastType.warning });
         return false;
       }
       // 判断任务负责人至少要选择1个
       if (!formData.task_managers || formData.task_managers.length === 0) {
-        alert("请至少选择一个任务负责人");
+        toast?.show({ message: "请至少选择一个任务负责人", type: ToastType.warning });
         return false;
       }
     } else if (step === 2) {
       if (!formData.data_source_id) {
-        alert("请选择数据源");
+        toast?.show({ message: "请选择数据源", type: ToastType.warning });
         return false;
       }
       const annotatorCount = (formData.task_members || []).filter((m) => m.role === "标注员").length;
       const maxAllowed = Math.min(3, Math.max(1, annotatorCount));
       const currentCount = formData.annotator_count_per_task ?? 1;
       if (annotatorCount > 0 && currentCount > maxAllowed) {
-        alert(`单个任务分配标注员数量不能大于任务成员中的标注员数量（当前标注员 ${annotatorCount} 人，请选择不超过 ${maxAllowed} 人）`);
+        toast?.show({
+          message: `单个任务分配标注员数量不能大于任务成员中的标注员数量（当前标注员 ${annotatorCount} 人，请选择不超过 ${maxAllowed} 人）`,
+          type: ToastType.warning,
+        });
         return false;
       }
     } else if (step === 3) {
       // 标注配置验证（包含模板选择和标注配置）
       if (!formData.template_id) {
-        alert("请选择模板");
+        toast?.show({ message: "请选择模板", type: ToastType.warning });
         return false;
       }
       if (formData.preannotation_enabled) {
         const llmEnabled = formData.preannotation_llm_enabled !== false;
         const smallEnabled = !!formData.preannotation_small_model_enabled;
         if (!llmEnabled && !smallEnabled) {
-          alert("开启预标注时，至少启用一种模型来源（大模型或小模型）");
+          toast?.show({ message: "开启预标注时，至少启用一种模型来源（大模型或小模型）", type: ToastType.warning });
           return false;
         }
         if (llmEnabled && !formData.preannotation_model) {
-          alert("启用大模型时，必须选择预标注模型");
+          toast?.show({ message: "启用大模型时，必须选择预标注模型", type: ToastType.warning });
           return false;
         }
         if (smallEnabled && !(formData.preannotation_small_model_api_url || "").trim()) {
-          alert("启用小模型时，必须配置 API 地址");
+          toast?.show({ message: "启用小模型时，必须配置 API 地址", type: ToastType.warning });
           return false;
         }
         const rawThreshold = formData.confidence_threshold;
         const threshold = Number(rawThreshold);
         if (rawThreshold === "" || rawThreshold === null || rawThreshold === undefined || Number.isNaN(threshold) || threshold < 0 || threshold > 100) {
-          alert("请配置有效的置信度阈值（0-100）");
+          toast?.show({ message: "请配置有效的置信度阈值（0-100）", type: ToastType.warning });
           return false;
         }
       }
@@ -646,6 +650,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
 
 // 步骤1: 基本信息
 const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators, readOnly = false }) => {
+  const toast = useToast();
   const taskNameInputRef = useRef(null);
 
   // 根据任务名称自动生成任务编号
@@ -777,7 +782,7 @@ const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators, rea
                       : formData.planned_end_time.substring(0, 10);
                     if (dateValue > endDateStr) {
                       shouldClearEndTime = true;
-                      alert("计划完成时间不能早于计划启动时间，已清空完成时间");
+                      toast?.show({ message: "计划完成时间不能早于计划启动时间，已清空完成时间", type: ToastType.warning });
                     }
                   }
 
@@ -820,7 +825,7 @@ const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators, rea
                       ? formData.planned_start_time.split("T")[0]
                       : formData.planned_start_time.substring(0, 10);
                     if (dateValue < startDateStr) {
-                      alert("计划完成时间不能早于计划启动时间");
+                      toast?.show({ message: "计划完成时间不能早于计划启动时间", type: ToastType.warning });
                       return; // 阻止设置
                     }
                   }
@@ -885,6 +890,7 @@ const Step2DataSource = ({
   selectedDataSource,
   onSelectDataSource,
 }) => {
+  const toast = useToast();
   const [dataSourceModalOpen, setDataSourceModalOpen] = useState(false);
   const [dataSourceList, setDataSourceList] = useState([]);
   const [dataSourceSearchName, setDataSourceSearchName] = useState("");
@@ -1034,12 +1040,12 @@ const Step2DataSource = ({
   const handleSelectDataSource = (ds) => {
     const enabled = (ds?.enable_status || "") === "enabled";
     if (!enabled) {
-      window.alert("不能选择状态不为「已启用」的数据源，请选择已启用的数据源。");
+      toast?.show({ message: "不能选择状态不为「已启用」的数据源，请选择已启用的数据源。", type: ToastType.warning });
       setSelectedDataSourceId(null);
       return;
     }
     if (!ds?.data_count || ds.data_count <= 0) {
-      window.alert("\u8be5\u6570\u636e\u6e90\u6682\u65e0\u6570\u636e\uff0c\u8bf7\u5148\u5728\u6570\u636e\u8d44\u4ea7\u4e2d\u914d\u7f6e\u6570\u636e\u540e\u518d\u9009\u62e9\u3002");
+      toast?.show({ message: "该数据源暂无数据，请先在数据资产中配置数据后再选择。", type: ToastType.warning });
       setSelectedDataSourceId(null);
       return;
     }
@@ -1240,7 +1246,7 @@ const Step2DataSource = ({
       if (quality_inspectors.length === 0) emptyRoleNames.push("质检员");
       if (reviewers.length === 0) emptyRoleNames.push("审核员");
       if (emptyRoleNames.length > 0) {
-        window.alert(`以下角色未找到合适成员：${emptyRoleNames.join("、")}`);
+        toast?.show({ message: `以下角色未找到合适成员：${emptyRoleNames.join("、")}`, type: ToastType.warning });
       }
     } catch (err) {
       console.error("Smart recommend failed:", err);
@@ -1637,12 +1643,12 @@ const Step2DataSource = ({
           selectedDataSourceId={selectedDataSourceId}
           onSelect={(ds) => {
             if ((ds?.enable_status || "") !== "enabled") {
-              window.alert("不能选择状态不为「已启用」的数据源，请选择已启用的数据源。");
+              toast?.show({ message: "不能选择状态不为「已启用」的数据源，请选择已启用的数据源。", type: ToastType.warning });
               setSelectedDataSourceId(null);
               return;
             }
             if (!ds?.data_count || ds.data_count <= 0) {
-              window.alert("该数据源暂无数据，请先在数据资产中配置数据后再选择。");
+              toast?.show({ message: "该数据源暂无数据，请先在数据资产中配置数据后再选择。", type: ToastType.warning });
               setSelectedDataSourceId(null);
               return;
             }
@@ -1706,6 +1712,7 @@ const Step3Annotation = ({
   taskId = null,
 }) => {
   const api = React.useContext(ApiContext);
+  const toast = useToast();
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [modalCategory, setModalCategory] = useState(null);
   const [templateConfigModalOpen, setTemplateConfigModalOpen] = useState(false);
@@ -2184,7 +2191,7 @@ const Step3Annotation = ({
   const handleTestSmallModelApi = async () => {
     const apiUrl = (formData.preannotation_small_model_api_url || "").trim();
     if (!apiUrl) {
-      alert("请先填写小模型 API 地址");
+      toast?.show({ message: "请先填写小模型 API 地址", type: ToastType.warning });
       return;
     }
     setTestingSmallModelApi(true);
@@ -2195,13 +2202,13 @@ const Step3Annotation = ({
       });
       const data = response?.response || response || {};
       if (data.ok) {
-        alert(data.message || "接口可访问");
+        toast?.show({ message: data.message || "接口可访问", type: ToastType.success });
       } else {
-        alert(data.message || "接口不可访问");
+        toast?.show({ message: data.message || "接口不可访问", type: ToastType.warning });
       }
     } catch (error) {
       console.error("Failed to test small model api:", error);
-      alert("接口测试失败");
+      toast?.show({ message: "接口测试失败", type: ToastType.error });
     } finally {
       setTestingSmallModelApi(false);
     }
@@ -2266,7 +2273,7 @@ const Step3Annotation = ({
 
   const handleOpenGeneratePromptModal = async () => {
     if (!taskId) {
-      alert("请先保存任务后再生成提示词");
+      toast?.show({ message: "请先保存任务后再生成提示词", type: ToastType.warning });
       return;
     }
     setPromptLoading(true);
@@ -2309,7 +2316,7 @@ const Step3Annotation = ({
 
   const handleSavePreAnnotatePrompt = async (newPromptText) => {
     if (!taskId) {
-      alert("请先保存任务后再保存提示词");
+      toast?.show({ message: "请先保存任务后再保存提示词", type: ToastType.warning });
       return false;
     }
     try {
@@ -2319,7 +2326,8 @@ const Step3Annotation = ({
       });
       const data = response?.response || response || {};
       setPreAnnotatePrompt(data.pre_annotate_system_prompt || newPromptText || "");
-      alert(data.message || "预标注提示词保存成功");
+      toast?.show({ message: data.message || "预标注提示词保存成功", type: ToastType.success });
+      setPromptModalOpen(false);
       return true;
     } catch (error) {
       console.error("Failed to save pre-annotate prompt:", error);
@@ -2580,6 +2588,7 @@ const LOW_QUALITY_REASSIGN_VISIBLE = false;
 // 临时设计：隐藏「质检辅助参考 - 显示数据标准参考示例」选项
 const STANDARD_REF_VISIBLE = false;
 const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly = false }) => {
+  const toast = useToast();
   // 标注重叠配置：可选标注员数量上限
   const annotatorCount = (formData.task_members || []).filter(
     (m) => m.role === "标注员" || m.role === "annotator"
@@ -2684,7 +2693,7 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
     const existing = formData.expert_quality_config || [];
     const toAdd = expertSelectedUsersDisplay.filter((u) => !existing.some((e) => e.expert_id === u.id));
     if (toAdd.length === 0 && expertSelectedUsersDisplay.length > 0) {
-      alert("所选专家均已添加，请勿重复添加");
+      toast?.show({ message: "所选专家均已添加，请勿重复添加", type: ToastType.warning });
       return;
     }
     const newEntries = toAdd.map((u) => ({

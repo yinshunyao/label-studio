@@ -13,6 +13,8 @@ import logging
 import re
 from typing import Optional
 
+from pre_annotate.config_utils import normalize_bool
+
 logger = logging.getLogger(__name__)
 
 # 系统提示词模板
@@ -383,7 +385,7 @@ def _extract_control_tag_types(label_config: str) -> set[str]:
 
 
 def _validate_small_model_service_compatibility(project, task_config) -> Optional[str]:
-    if not bool(task_config.get('preannotation_small_model_enabled')):
+    if not normalize_bool(task_config.get('preannotation_small_model_enabled'), default=False):
         return None
 
     service_id = task_config.get('preannotation_small_model_service_id')
@@ -430,13 +432,11 @@ def validate_pre_annotate_config(project) -> Optional[str]:
     """
     # 检查是否开启预标注
     task_config = project.task_config or {}
-    if not task_config.get('preannotation_enabled'):
+    if not normalize_bool(task_config.get('preannotation_enabled'), default=False):
         return None  # 未开启预标注，无需验证
     
-    llm_enabled = task_config.get('preannotation_llm_enabled')
-    if llm_enabled is None:
-        llm_enabled = True  # 兼容历史配置：默认启用大模型
-    small_enabled = bool(task_config.get('preannotation_small_model_enabled'))
+    llm_enabled = normalize_bool(task_config.get('preannotation_llm_enabled'), default=True)
+    small_enabled = normalize_bool(task_config.get('preannotation_small_model_enabled'), default=False)
 
     # 至少启用一种模型来源
     if not llm_enabled and not small_enabled:

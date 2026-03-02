@@ -1005,6 +1005,16 @@ const ExportFormatModal = ({ api, dataset, onClose }) => {
   const sourceProjectTitle = dataset?.source_project?.title || "-";
   const sourceTemplateName = dataset?.source_project?.template_id || "-";
   const sourceTemplateType = dataset?.source_project?.template_category || "-";
+  const templateTypeToChinese = {
+    "Computer Vision": "计算机视觉",
+    "Natural Language Processing": "自然语言处理",
+    "Conversational AI": "对话式AI",
+    Audio: "音频",
+    TimeSeries: "时序",
+  };
+  const sourceTemplateTypeLabel =
+    sourceTemplateType === "-" ? "-" : templateTypeToChinese[sourceTemplateType] || sourceTemplateType;
+  const dataSourceCategory = String(dataset?.data_source_category || "").toLowerCase();
   const [formats, setFormats] = useState([]);
   const [selectedFormat, setSelectedFormat] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -1068,20 +1078,54 @@ const ExportFormatModal = ({ api, dataset, onClose }) => {
     [getPreferredFormatKeywords, sourceTemplateName, sourceTemplateType],
   );
 
+  const filterFormatsByCompatibility = useCallback(
+    (formatList) => {
+      const list = Array.isArray(formatList) ? formatList : [];
+      if (list.length === 0) return [];
+
+      const templateTypeText = String(sourceTemplateType || "").toLowerCase();
+      const templateNameText = String(sourceTemplateName || "").toLowerCase();
+      const isLikelyImageTask =
+        dataSourceCategory.includes("图像") ||
+        dataSourceCategory.includes("image") ||
+        templateTypeText.includes("computer vision") ||
+        templateTypeText.includes("视觉") ||
+        templateTypeText.includes("image") ||
+        templateNameText.includes("bbox") ||
+        templateNameText.includes("polygon") ||
+        templateNameText.includes("object detection");
+
+      if (isLikelyImageTask) return list;
+
+      const imageOnlyKeywords = ["yolo", "coco", "voc", "pascal", "brush", "png"];
+      const filtered = list.filter((item) => {
+        const text = `${item?.name || ""} ${item?.title || ""}`.toLowerCase();
+        return !imageOnlyKeywords.some((kw) => text.includes(kw));
+      });
+
+      return filtered.length > 0 ? filtered : list;
+    },
+    [dataSourceCategory, sourceTemplateName, sourceTemplateType],
+  );
+
   useEffect(() => {
     if (!sourceProjectId) return;
     api
       .callApi("exportFormats", { params: { pk: sourceProjectId } })
       .then((data) => {
         const list = Array.isArray(data) ? data : [];
-        const sorted = sortFormatsByTemplate(list);
+        const compatible = filterFormatsByCompatibility(list);
+        const sorted = sortFormatsByTemplate(compatible);
         setFormats(sorted);
-        setSelectedFormat(sorted[0]?.name || "");
+        setSelectedFormat((prev) => {
+          if (prev && sorted.some((item) => item?.name === prev)) return prev;
+          return sorted[0]?.name || "";
+        });
       })
       .catch(() => {
         setFormats([]);
       });
-  }, [api, sourceProjectId, sortFormatsByTemplate]);
+  }, [api, sourceProjectId, sortFormatsByTemplate, filterFormatsByCompatibility]);
 
   const downloadBlob = (blob, filename) => {
     const link = document.createElement("a");
@@ -1099,6 +1143,9 @@ const ExportFormatModal = ({ api, dataset, onClose }) => {
         exportType: selectedFormat,
         full: "1",
       });
+      if (String(selectedFormat || "").toUpperCase().endsWith("_WITH_IMAGES")) {
+        query.set("download_resources", "true");
+      }
       const response = await fetch(`${window.APP_SETTINGS.hostname}/api/projects/${sourceProjectId}/export?${query}`, {
         credentials: "include",
       });
@@ -1147,7 +1194,7 @@ const ExportFormatModal = ({ api, dataset, onClose }) => {
               </div>
               <div className={rootClass.elem("detail-item")}>
                 <div className={rootClass.elem("detail-item-label")}>标注模板类型</div>
-                <div className={rootClass.elem("detail-item-value")}>{sourceTemplateType}</div>
+                <div className={rootClass.elem("detail-item-value")}>{sourceTemplateTypeLabel}</div>
               </div>
             </div>
           </div>

@@ -3,7 +3,7 @@ import { AnnotationPreview } from "../Common/AnnotationPreview/AnnotationPreview
 import { AnnotationOverlay } from "./AnnotationOverlay";
 import { cn } from "../../utils/bem";
 import { useState, useEffect } from "react";
-import { resolveImagePreviewURL } from "../../utils/helpers";
+import { resolveImagePreviewURLWithMode } from "../../utils/helpers";
 
 export const IMAGE_SIZE_COEFFICIENT = 8;
 
@@ -78,7 +78,7 @@ export const ImageDataGroup = (column) => {
   if (!imgSrc && original?.data) {
     imgSrc = original.data.data_file || null;
   }
-  imgSrc = resolveImagePreviewURL(imgSrc) ?? imgSrc;
+  imgSrc = resolveImagePreviewURLWithMode(imgSrc, { imageMode: "preview" }) ?? imgSrc;
 
   return <ImageDataGroupComponent value={imgSrc} original={original} alias={alias} columnCount={columnCount} />;
 };

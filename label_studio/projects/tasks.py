@@ -13,6 +13,7 @@ from fsm.state_manager import StateManager
 from fsm.state_choices import ProjectStateChoices
 from fsm.state_models import ProjectState
 from core.current_request import CurrentContext
+from pre_annotate.config_utils import normalize_bool
 from users.models import User
 
 logger = logging.getLogger(__name__)
@@ -482,7 +483,7 @@ def _transition_to_annotating(project: Project, user: User):
 def _should_pre_annotate(project: Project) -> bool:
     """判断项目是否需要进行预标注"""
     task_config = project.task_config or {}
-    return bool(task_config.get('preannotation_enabled'))
+    return normalize_bool(task_config.get('preannotation_enabled'), default=False)
 
 
 def _transition_to_pre_annotating(project: Project, user: User):
@@ -509,9 +510,7 @@ def _transition_to_pre_annotating(project: Project, user: User):
         
         # 2. 启动阶段不再生成提示词；仅在启用大模型时要求已保存提示词
         task_config = project.task_config or {}
-        llm_enabled = task_config.get('preannotation_llm_enabled')
-        if llm_enabled is None:
-            llm_enabled = True  # 兼容历史配置：默认启用大模型
+        llm_enabled = normalize_bool(task_config.get('preannotation_llm_enabled'), default=True)
         if llm_enabled and not (project.pre_annotate_system_prompt or '').strip():
             logger.error(f"[预标注] 项目 {project.id} 启用了大模型但未找到已保存的系统提示词，回退到标注中状态")
             _transition_to_annotating(project, user)

@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, type CSSProperties, useCallback } from "re
 import { observer } from "mobx-react";
 import styles from "./GridPreview.module.scss";
 import { cn } from "@humansignal/ui";
-import { resolveImagePreviewURL } from "../../../utils/helpers";
+import { resolveImagePreviewURLWithMode } from "../../../utils/helpers";
 
 const MAX_ZOOM = 20;
 const ZOOM_FACTOR = 0.01;
@@ -20,7 +20,7 @@ type ImagePreviewProps = {
 // @todo constrain the position of the image to the container
 const ImagePreview = observer(({ task, field }: ImagePreviewProps) => {
   const rawSrc = task.data?.[field] || task.data?.data_file || "";
-  const src = resolveImagePreviewURL(rawSrc) ?? rawSrc;
+  const src = resolveImagePreviewURLWithMode(rawSrc, { imageMode: "preview" }) ?? rawSrc;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);

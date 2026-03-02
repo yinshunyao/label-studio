@@ -31,6 +31,7 @@ from core.utils.io import find_dir, read_yaml
 from projects.api import ProjectListPagination, read_templates_and_groups
 from projects.models import Project, ProjectMember
 from projects.serializers import ProjectSerializer, TaskConfigSerializer
+from pre_annotate.config_utils import normalize_bool
 from users.models import User
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ def _sync_small_model_api_url(organization_id: int, task_config: dict, strict: b
     """
     if not isinstance(task_config, dict):
         return task_config
-    if not bool(task_config.get('preannotation_small_model_enabled')):
+    if not normalize_bool(task_config.get('preannotation_small_model_enabled'), default=False):
         return task_config
 
     service_id = task_config.get('preannotation_small_model_service_id')
@@ -2188,13 +2189,22 @@ class TaskPreAnnotatePromptGenerateAPI(generics.GenericAPIView):
 
         # 允许前端传入当前编辑态配置，避免用户“未保存配置”时生成失败
         if 'preannotation_enabled' in request.data:
-            temp_task_config['preannotation_enabled'] = bool(request.data.get('preannotation_enabled'))
+            temp_task_config['preannotation_enabled'] = normalize_bool(
+                request.data.get('preannotation_enabled'),
+                default=False,
+            )
         if 'preannotation_model' in request.data:
             temp_task_config['preannotation_model'] = request.data.get('preannotation_model')
         if 'preannotation_llm_enabled' in request.data:
-            temp_task_config['preannotation_llm_enabled'] = bool(request.data.get('preannotation_llm_enabled'))
+            temp_task_config['preannotation_llm_enabled'] = normalize_bool(
+                request.data.get('preannotation_llm_enabled'),
+                default=True,
+            )
         if 'preannotation_small_model_enabled' in request.data:
-            temp_task_config['preannotation_small_model_enabled'] = bool(request.data.get('preannotation_small_model_enabled'))
+            temp_task_config['preannotation_small_model_enabled'] = normalize_bool(
+                request.data.get('preannotation_small_model_enabled'),
+                default=False,
+            )
         if 'preannotation_small_model_service_id' in request.data:
             temp_task_config['preannotation_small_model_service_id'] = request.data.get('preannotation_small_model_service_id')
         if 'preannotation_small_model_api_url' in request.data:
@@ -2571,17 +2581,21 @@ class TaskStartAPI(generics.GenericAPIView):
         
         # 预标注配置验证：如果开启了预标注，需要在启动时同步验证配置
         # 系统提示词的实际生成延迟到子任务创建完成后（在 _transition_to_pre_annotating 中）
-        if task_config.get('preannotation_enabled'):
+        if normalize_bool(task_config.get('preannotation_enabled'), default=False):
             from pre_annotate.prompt_generator import validate_pre_annotate_config
-            pre_annotate_error = validate_pre_annotate_config(project)
+            # 预标注校验必须使用当前生效配置（与本次启动一致）
+            original_task_config = project.task_config
+            try:
+                project.task_config = task_config
+                pre_annotate_error = validate_pre_annotate_config(project)
+            finally:
+                project.task_config = original_task_config
             if pre_annotate_error:
                 return Response(
                     {'error': f'预标注配置验证失败: {pre_annotate_error}'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            llm_enabled = task_config.get('preannotation_llm_enabled')
-            if llm_enabled is None:
-                llm_enabled = True  # 兼容历史配置：默认启用大模型
+            llm_enabled = normalize_bool(task_config.get('preannotation_llm_enabled'), default=True)
             if llm_enabled and not (project.pre_annotate_system_prompt or '').strip():
                 return Response(
                     {'error': '预标注配置验证失败: 尚未生成预标注提示词，请先在任务配置中点击“生成提示词”'},

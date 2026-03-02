@@ -19,17 +19,54 @@ import json
 import logging
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
+_DASHSCOPE_LOG_FILTER_LOCK = threading.Lock()
+_DASHSCOPE_LOG_FILTER_INSTALLED = False
+_DASHSCOPE_IMAGE_BASE64_PATTERN = re.compile(
+    r"""(['"]image['"]\s*:\s*['"])data:image/[^;]+;base64,([A-Za-z0-9+/=]+)(['"])"""
+)
+
+
+class _DashScopeRequestLogFilter(logging.Filter):
+    """缩短 dashscope Request body 中 image base64 日志。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        if "Request body:" not in message or "data:image/" not in message:
+            return True
+
+        def _replace(match: re.Match[str]) -> str:
+            base64_length = len(match.group(2))
+            return f"{match.group(1)}<base64_length={base64_length}>{match.group(3)}"
+
+        sanitized = _DASHSCOPE_IMAGE_BASE64_PATTERN.sub(_replace, message)
+        if sanitized != message:
+            record.msg = sanitized
+            record.args = ()
+        return True
+
+
+def _install_dashscope_request_log_filter() -> None:
+    global _DASHSCOPE_LOG_FILTER_INSTALLED
+    if _DASHSCOPE_LOG_FILTER_INSTALLED:
+        return
+    with _DASHSCOPE_LOG_FILTER_LOCK:
+        if _DASHSCOPE_LOG_FILTER_INSTALLED:
+            return
+        logging.getLogger("dashscope").addFilter(_DashScopeRequestLogFilter())
+        _DASHSCOPE_LOG_FILTER_INSTALLED = True
 
 
 def _resolve_image_to_url(
     image_input: str,
     host_url: str | None = None,
     data_root_dir: str | None = None,
+    image_mode: str = "original",
 ) -> str:
     """
     将多样化的图片输入解析为可用于大模型 API 的 image_url。
@@ -53,6 +90,12 @@ def _resolve_image_to_url(
             from data_sources.local_storage_access import resolve_local_storage_path
             local_path = resolve_local_storage_path(image_input)
             if local_path.exists() and local_path.is_file():
+                if image_mode != "original":
+                    try:
+                        from data_sources.image_variants import resolve_image_path_for_mode
+                        local_path = resolve_image_path_for_mode(local_path, image_mode)
+                    except Exception:
+                        pass
                 logger.debug(f"local-storage:// 本地文件读取: {local_path}")
                 return _file_to_base64_url(local_path)
         except Exception as e:
@@ -63,6 +106,12 @@ def _resolve_image_to_url(
         if data_root:
             local_path = Path(data_root).resolve() / relative_path
             if local_path.exists() and local_path.is_file():
+                if image_mode != "original":
+                    try:
+                        from data_sources.image_variants import resolve_image_path_for_mode
+                        local_path = resolve_image_path_for_mode(local_path, image_mode)
+                    except Exception:
+                        pass
                 logger.debug(f"local-storage:// data_root 文件读取: {local_path}")
                 return _file_to_base64_url(local_path)
 
@@ -76,7 +125,7 @@ def _resolve_image_to_url(
             f"local-storage:// 本地文件不存在，回退为 preview URL: {relative_path}。"
             f"注意：如果使用云端 LLM，preview 接口需要认证，可能导致下载失败。"
         )
-        return _build_preview_url(host_url, relative_path)
+        return _build_preview_url(host_url, relative_path, image_mode=image_mode)
 
     # 3. 本地文件系统路径
     path = Path(image_input).resolve()
@@ -85,10 +134,12 @@ def _resolve_image_to_url(
     return _file_to_base64_url(path)
 
 
-def _build_preview_url(host_url: str, relative_path: str) -> str:
+def _build_preview_url(host_url: str, relative_path: str, image_mode: str = "original") -> str:
     """拼接文件 preview URL"""
     host = host_url.rstrip("/")
     encoded_path = quote(relative_path, safe="/")
+    if image_mode and image_mode != "original":
+        return f"{host}/api/data-sources/local-storage/preview/?path={encoded_path}&image_mode={image_mode}"
     return f"{host}/api/data-sources/local-storage/preview/?path={encoded_path}"
 
 
@@ -131,12 +182,18 @@ class PreAnnotatePredictor:
             self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
         self.base_url = base_url
         self.data_root_dir = data_root_dir
+        self.image_mode = "preview"
 
     def predict(self, image_input: str) -> list[dict[str, Any]]:
         """
         传入图片，调用大模型进行检测，返回 Label Studio 格式的标注结果 JSON 列表。
         """
-        image_url = _resolve_image_to_url(image_input, self.host_url, self.data_root_dir)
+        image_url = _resolve_image_to_url(
+            image_input,
+            self.host_url,
+            self.data_root_dir,
+            image_mode=self.image_mode,
+        )
         user_text = "请分析该图片，按照系统提示词要求进行检测标注，严格按要求返回 JSON。"
 
         if self.model.startswith("dashscope/"):
@@ -159,6 +216,8 @@ class PreAnnotatePredictor:
         api_key = self.api_key
         if not api_key:
             raise ValueError("dashscope 模型需要配置 api_key 或环境变量 DASHSCOPE_API_KEY")
+
+        _install_dashscope_request_log_filter()
 
         model_name = self.model.replace("dashscope/", "")
         messages = [

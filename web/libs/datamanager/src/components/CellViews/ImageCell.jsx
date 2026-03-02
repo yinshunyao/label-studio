@@ -1,6 +1,6 @@
 import { getRoot } from "mobx-state-tree";
 import { AnnotationPreview } from "../Common/AnnotationPreview/AnnotationPreview";
-import { resolveImagePreviewURL } from "../../utils/helpers";
+import { resolveImagePreviewURLWithMode } from "../../utils/helpers";
 
 const imgDefaultProps = { crossOrigin: "anonymous" };
 
@@ -21,7 +21,7 @@ export const ImageCell = (column) => {
   if (!imgSrc && original.data) {
     imgSrc = original.data.data_file || null;
   }
-  imgSrc = resolveImagePreviewURL(imgSrc) ?? imgSrc;
+  imgSrc = resolveImagePreviewURLWithMode(imgSrc, { imageMode: "minimal" }) ?? imgSrc;
 
   if (!imgSrc) return null;
 

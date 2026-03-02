@@ -41,6 +41,7 @@ from .utils import (
     scan_data_source_files_async,
     apply_selected_files_async,
 )
+from .image_variants import IMAGE_MODE_ORIGINAL, normalize_image_mode, resolve_image_path_for_mode
 from core.redis import start_job_async_or_sync
 
 logger = logging.getLogger(__name__)
@@ -1103,6 +1104,13 @@ class DataSourceFilePreviewAPI(APIView):
                 description='Download file instead of preview',
                 required=False
             ),
+            OpenApiParameter(
+                name='image_mode',
+                type=str,
+                location='query',
+                description='Image mode: original, preview, minimal. Only applies to large image previews.',
+                required=False
+            ),
         ],
         responses={
             200: OpenApiResponse(description='File content'),
@@ -1122,6 +1130,7 @@ class DataSourceFilePreviewAPI(APIView):
         file_path = request.query_params.get('path', '')
         storage_type = request.query_params.get('storage_type', 'local')
         download = request.query_params.get('download', 'false').lower() == 'true'
+        image_mode = normalize_image_mode(request.query_params.get('image_mode'))
         data_source_id = request.query_params.get('data_source_id')
         
         # Validate path parameter
@@ -1153,9 +1162,14 @@ class DataSourceFilePreviewAPI(APIView):
                     'success': False,
                     'error': '路径不是文件',
                 }, status=status.HTTP_400_BAD_REQUEST)
+
+            # In download mode always keep original bytes.
+            served_path = abs_path
+            if not download:
+                served_path = resolve_image_path_for_mode(abs_path, image_mode)
             
             # Get file stats for ETag and size check
-            stat_result = abs_path.stat()
+            stat_result = served_path.stat()
             file_size = stat_result.st_size
             
             # Build ETag for caching
@@ -1168,8 +1182,8 @@ class DataSourceFilePreviewAPI(APIView):
                 return response
             
             # Determine content type
-            content_type = self._get_content_type(abs_path)
-            is_image = self._is_image_file(abs_path)
+            content_type = self._get_content_type(served_path)
+            is_image = self._is_image_file(served_path)
             
             # For images, always use FileResponse for better performance
             # For large files (>10MB) or download requests, force download
@@ -1178,21 +1192,21 @@ class DataSourceFilePreviewAPI(APIView):
             if download:
                 # Force download
                 response = FileResponse(
-                    open(abs_path, 'rb'),
+                    open(served_path, 'rb'),
                     as_attachment=True,
-                    filename=abs_path.name,
+                    filename=served_path.name,
                     content_type=content_type,
                 )
             elif is_image or file_size > max_preview_size:
                 # For images or large files, use FileResponse (streaming)
                 response = FileResponse(
-                    open(abs_path, 'rb'),
+                    open(served_path, 'rb'),
                     content_type=content_type,
                 )
-                response['Content-Disposition'] = f'inline; filename="{abs_path.name}"'
+                response['Content-Disposition'] = f'inline; filename="{served_path.name}"'
             else:
                 # For small text files, read into memory
-                with open(abs_path, 'rb') as f:
+                with open(served_path, 'rb') as f:
                     content = f.read()
                 
                 # Try to decode text files as UTF-8

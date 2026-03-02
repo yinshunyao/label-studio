@@ -231,9 +231,12 @@ class ExportAPI(generics.RetrieveAPIView):
             ).data
         logger.debug('Prepare export files')
 
-        export_file, content_type, filename = DataExport.generate_export_file(
-            project, tasks, export_type, download_resources, request.GET, hostname=request.build_absolute_uri('/')
-        )
+        try:
+            export_file, content_type, filename = DataExport.generate_export_file(
+                project, tasks, export_type, download_resources, request.GET, hostname=request.build_absolute_uri('/')
+            )
+        except ValueError as e:
+            raise ValidationError(str(e))
 
         r = FileResponse(export_file, as_attachment=True, content_type=content_type, filename=filename)
         r['filename'] = filename

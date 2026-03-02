@@ -30,6 +30,8 @@ from urllib.parse import quote
 import hashlib
 from contextlib import nullcontext
 
+from pre_annotate.config_utils import normalize_bool
+
 logger = logging.getLogger(__name__)
 
 # 每批处理的子任务数量
@@ -39,6 +41,7 @@ DEFAULT_MAX_RETRIES = 3
 # 重试间隔（秒）
 RETRY_DELAY = 2
 DEFAULT_SMALL_MODEL_TIMEOUT_SEC = 60
+PRE_ANNOTATE_IMAGE_MODE = 'preview'
 _SMALL_MODEL_PREDICT_URL_HINTS: dict[str, str] = {}
 _SQLITE_WRITE_LOCK = threading.Lock()
 
@@ -143,10 +146,8 @@ def process_pre_annotation_for_project(project_id: int):
 
     task_config = project.task_config or {}
 
-    llm_enabled = task_config.get('preannotation_llm_enabled')
-    if llm_enabled is None:
-        llm_enabled = True  # 历史配置默认使用大模型
-    small_model_enabled = bool(task_config.get('preannotation_small_model_enabled'))
+    llm_enabled = normalize_bool(task_config.get('preannotation_llm_enabled'), default=True)
+    small_model_enabled = normalize_bool(task_config.get('preannotation_small_model_enabled'), default=False)
 
     if not llm_enabled and not small_model_enabled:
         logger.error(f"[预标注] 项目 {project_id} 未启用任何模型来源")
@@ -462,6 +463,13 @@ def _process_single_task(
                 host_url=host_url,
                 data_root_dir=data_root_dir,
             )
+            result = _restore_prediction_to_original_image_coords(
+                result=result,
+                image_input=image_input,
+                host_url=host_url,
+                data_root_dir=data_root_dir,
+                inference_image_mode=PRE_ANNOTATE_IMAGE_MODE,
+            )
 
             # 推理后、回写前再次检查，防止重置后继续落库
             if not _is_project_pre_annotating(project):
@@ -733,10 +741,15 @@ def _normalize_task_data_for_small_model(task_data: dict, label_config: str) -> 
     return normalized
 
 
-def _resolve_small_model_media_value(value: str, host_url: Optional[str], data_root_dir: Optional[str]) -> str:
+def _resolve_small_model_media_value(
+    value: str,
+    host_url: Optional[str],
+    data_root_dir: Optional[str],
+    image_mode: str = PRE_ANNOTATE_IMAGE_MODE,
+) -> str:
     """
     小模型服务媒体路径归一化：
-    - local-storage:// -> 本地绝对路径（优先）
+    - local-storage:// -> 本地绝对路径（优先，按 image_mode 解析变体）
     - 解析失败时回退 preview URL（若 host_url 可用）
     """
     if not isinstance(value, str):
@@ -752,8 +765,10 @@ def _resolve_small_model_media_value(value: str, host_url: Optional[str], data_r
     # 1) 尝试 data source 解析
     try:
         from data_sources.local_storage_access import resolve_local_storage_path
+        from data_sources.image_variants import resolve_image_path_for_mode
         local_path = resolve_local_storage_path(raw)
         if local_path.exists() and local_path.is_file():
+            local_path = resolve_image_path_for_mode(local_path, image_mode)
             return str(local_path)
     except Exception:
         pass
@@ -762,12 +777,20 @@ def _resolve_small_model_media_value(value: str, host_url: Optional[str], data_r
     if data_root_dir:
         local_path = Path(data_root_dir).resolve() / relative_path
         if local_path.exists() and local_path.is_file():
+            try:
+                from data_sources.image_variants import resolve_image_path_for_mode
+                local_path = resolve_image_path_for_mode(local_path, image_mode)
+            except Exception:
+                pass
             return str(local_path)
 
     # 3) 回退 preview URL
     if host_url:
         host = host_url.rstrip('/')
-        return f"{host}/api/data-sources/local-storage/preview/?path={quote(relative_path, safe='/')}"
+        encoded_path = quote(relative_path, safe='/')
+        if image_mode and image_mode != 'original':
+            return f"{host}/api/data-sources/local-storage/preview/?path={encoded_path}&image_mode={image_mode}"
+        return f"{host}/api/data-sources/local-storage/preview/?path={encoded_path}"
     return raw
 
 
@@ -952,6 +975,7 @@ def _predict_with_small_model(
                 value=value,
                 host_url=host_url,
                 data_root_dir=data_root_dir,
+                image_mode=PRE_ANNOTATE_IMAGE_MODE,
             )
 
     payload = {
@@ -1156,6 +1180,108 @@ def _sanitize_prediction_results(
     return sanitized
 
 
+def _restore_prediction_to_original_image_coords(
+    result: list,
+    image_input: Optional[str],
+    host_url: Optional[str],
+    data_root_dir: Optional[str],
+    inference_image_mode: str = PRE_ANNOTATE_IMAGE_MODE,
+) -> list:
+    """
+    预标注使用 preview 图推理时，将结果尺寸元数据还原到原图。
+    对像素坐标结果按比例恢复；百分比坐标仅同步 original_* 元数据。
+    """
+    if not isinstance(result, list) or not result or not image_input:
+        return result
+
+    original_size = _get_image_size(
+        image_input=image_input,
+        host_url=host_url,
+        data_root_dir=data_root_dir,
+        image_mode='original',
+    )
+    inferred_size = _get_image_size(
+        image_input=image_input,
+        host_url=host_url,
+        data_root_dir=data_root_dir,
+        image_mode=inference_image_mode,
+    )
+    if not original_size or not inferred_size:
+        return result
+
+    original_width, original_height = original_size
+    inferred_width, inferred_height = inferred_size
+    if min(original_width, original_height, inferred_width, inferred_height) <= 0:
+        return result
+
+    ratio_x = float(original_width) / float(inferred_width)
+    ratio_y = float(original_height) / float(inferred_height)
+
+    def _is_percentage_number(value) -> bool:
+        if not isinstance(value, (int, float)):
+            return False
+        return 0.0 <= float(value) <= 100.0
+
+    def _looks_like_percentage_points(points: list) -> bool:
+        try:
+            for p in points:
+                if not isinstance(p, (list, tuple)) or len(p) < 2:
+                    return False
+                if not _is_percentage_number(p[0]) or not _is_percentage_number(p[1]):
+                    return False
+            return True
+        except Exception:
+            return False
+
+    def _scale_value(value, ratio: float):
+        try:
+            return float(value) * ratio
+        except (TypeError, ValueError):
+            return value
+
+    for item in result:
+        if not isinstance(item, dict):
+            continue
+
+        # 统一还原尺寸元数据，确保前端按原图维度解释结果。
+        item['original_width'] = int(original_width)
+        item['original_height'] = int(original_height)
+
+        value = item.get('value')
+        if not isinstance(value, dict):
+            continue
+
+        coord_keys = ('x', 'y', 'width', 'height')
+        present_keys = [k for k in coord_keys if k in value]
+        if present_keys:
+            as_percent = all(_is_percentage_number(value.get(k)) for k in present_keys)
+            if not as_percent:
+                if 'x' in value:
+                    value['x'] = _scale_value(value['x'], ratio_x)
+                if 'width' in value:
+                    value['width'] = _scale_value(value['width'], ratio_x)
+                if 'y' in value:
+                    value['y'] = _scale_value(value['y'], ratio_y)
+                if 'height' in value:
+                    value['height'] = _scale_value(value['height'], ratio_y)
+
+        points = value.get('points')
+        if isinstance(points, list) and points:
+            if not _looks_like_percentage_points(points):
+                scaled_points = []
+                for p in points:
+                    if not isinstance(p, (list, tuple)) or len(p) < 2:
+                        scaled_points.append(p)
+                        continue
+                    scaled = [_scale_value(p[0], ratio_x), _scale_value(p[1], ratio_y)]
+                    if len(p) > 2:
+                        scaled.extend(list(p[2:]))
+                    scaled_points.append(scaled)
+                value['points'] = scaled_points
+
+    return result
+
+
 def _build_mask_data_url_from_points(
     points: list,
     image_input: Optional[str],
@@ -1209,7 +1335,12 @@ def _build_mask_data_url_from_points(
     return f"data:image/png;base64,{b64}"
 
 
-def _get_image_size(image_input: str, host_url: Optional[str], data_root_dir: Optional[str]) -> Optional[tuple[int, int]]:
+def _get_image_size(
+    image_input: str,
+    host_url: Optional[str],
+    data_root_dir: Optional[str],
+    image_mode: str = 'original',
+) -> Optional[tuple[int, int]]:
     """
     解析图片尺寸（宽,高）。
     """
@@ -1226,7 +1357,12 @@ def _get_image_size(image_input: str, host_url: Optional[str], data_root_dir: Op
         return None
 
     try:
-        resolved = _resolve_image_to_url(image_input, host_url=host_url, data_root_dir=data_root_dir)
+        resolved = _resolve_image_to_url(
+            image_input,
+            host_url=host_url,
+            data_root_dir=data_root_dir,
+            image_mode=image_mode,
+        )
     except Exception:
         return None
 

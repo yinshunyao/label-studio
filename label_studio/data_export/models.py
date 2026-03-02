@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import os
+import re
 import shutil
 from copy import deepcopy
 from datetime import datetime
@@ -92,6 +93,313 @@ def set_export_default_name(sender, instance, created, **kwargs):
 
 
 class DataExport(object):
+    @staticmethod
+    def _extract_expected_input_specs(parsed_config):
+        # return: {expected_key: set(object_types)}
+        expected_specs = {}
+        if not isinstance(parsed_config, dict):
+            return expected_specs
+
+        for config_item in parsed_config.values():
+            inputs = config_item.get('inputs') if isinstance(config_item, dict) else None
+            if not isinstance(inputs, list):
+                continue
+            for input_item in inputs:
+                if not isinstance(input_item, dict):
+                    continue
+                value = input_item.get('value')
+                if isinstance(value, str) and value.strip():
+                    raw_value = value.strip()
+                    key = raw_value[1:] if raw_value.startswith('$') else raw_value
+                    if not key:
+                        continue
+                    object_type = str(input_item.get('type') or '').lower()
+                    expected_specs.setdefault(key, set())
+                    if object_type:
+                        expected_specs[key].add(object_type)
+        return expected_specs
+
+    @staticmethod
+    def _looks_like_media_value(value):
+        if isinstance(value, str):
+            lower = value.lower()
+            if lower.startswith(
+                ('http://', 'https://', 's3://', 'gs://', 'oss://', 'minio://', 'local-storage://', '/data/', '/files/')
+            ):
+                return True
+            if '://' in lower or '/data/' in lower or '/files/' in lower:
+                return True
+            if re.search(r'\.(jpg|jpeg|png|bmp|webp|gif|tif|tiff|mp4|avi|mov|wav|mp3|flac)(\?.*)?$', lower):
+                return True
+        if isinstance(value, list) and value:
+            first = value[0]
+            return isinstance(first, str) and DataExport._looks_like_media_value(first)
+        return False
+
+    @staticmethod
+    def _rewrite_local_storage_uri(value):
+        if not isinstance(value, str):
+            return value
+        if not value.startswith('local-storage://'):
+            return value
+        try:
+            from data_sources.local_storage_access import resolve_local_storage_path
+
+            local_path = resolve_local_storage_path(value)
+            if local_path and local_path.exists():
+                return str(local_path)
+        except Exception:
+            logger.debug(f'Failed to resolve local-storage path for export: {value}', exc_info=True)
+            return value
+        return value
+
+    @staticmethod
+    def _normalize_local_storage_values(task):
+        if not isinstance(task, dict):
+            return
+        for field in ('data', 'input'):
+            data_map = task.get(field)
+            if not isinstance(data_map, dict):
+                continue
+            for key, value in list(data_map.items()):
+                if isinstance(value, list):
+                    data_map[key] = [DataExport._rewrite_local_storage_uri(v) for v in value]
+                else:
+                    data_map[key] = DataExport._rewrite_local_storage_uri(value)
+
+    @staticmethod
+    def _pick_task_media_path(task):
+        if not isinstance(task, dict):
+            return None
+        input_data = task.get('input') if isinstance(task.get('input'), dict) else {}
+        data_data = task.get('data') if isinstance(task.get('data'), dict) else {}
+        merged = dict(data_data)
+        merged.update(input_data)
+
+        preferred_keys = ('image', 'img', 'data_file', 'audio', 'video')
+        for key in preferred_keys:
+            value = merged.get(key)
+            if isinstance(value, list) and value:
+                value = value[0]
+            if isinstance(value, str) and value:
+                return value
+
+        for value in merged.values():
+            if isinstance(value, list) and value:
+                value = value[0]
+            if isinstance(value, str) and DataExport._looks_like_media_value(value):
+                return value
+        return None
+
+    @staticmethod
+    def _resolve_local_file_path_for_size(path_value):
+        if not isinstance(path_value, str) or not path_value:
+            return None
+        if os.path.exists(path_value):
+            return path_value
+        if path_value.startswith('local-storage://'):
+            try:
+                from data_sources.local_storage_access import resolve_local_storage_path
+
+                local_path = resolve_local_storage_path(path_value)
+                if local_path and local_path.exists():
+                    return str(local_path)
+            except Exception:
+                return None
+        return None
+
+    @staticmethod
+    def _normalize_annotation_result_dimensions(tasks):
+        from PIL import Image
+
+        image_size_cache = {}
+        for task in tasks:
+            if not isinstance(task, dict):
+                continue
+            media_value = DataExport._pick_task_media_path(task)
+            media_path = DataExport._resolve_local_file_path_for_size(media_value)
+            size = None
+            if media_path:
+                if media_path not in image_size_cache:
+                    try:
+                        with Image.open(media_path) as img:
+                            image_size_cache[media_path] = (int(img.width), int(img.height))
+                    except Exception:
+                        image_size_cache[media_path] = None
+                size = image_size_cache.get(media_path)
+
+            annotations = task.get('annotations')
+            if not isinstance(annotations, list):
+                continue
+            for ann in annotations:
+                if not isinstance(ann, dict):
+                    continue
+                results = ann.get('result')
+                if not isinstance(results, list):
+                    continue
+                for result in results:
+                    if not isinstance(result, dict):
+                        continue
+                    value = result.get('value') if isinstance(result.get('value'), dict) else None
+
+                    if 'original_width' not in result:
+                        if value and value.get('original_width') is not None:
+                            result['original_width'] = value.get('original_width')
+                        elif size:
+                            result['original_width'] = size[0]
+                    if 'original_height' not in result:
+                        if value and value.get('original_height') is not None:
+                            result['original_height'] = value.get('original_height')
+                        elif size:
+                            result['original_height'] = size[1]
+
+                    # Keep value and top-level dimensions aligned for converters.
+                    if value is not None:
+                        if value.get('original_width') is None and result.get('original_width') is not None:
+                            value['original_width'] = result.get('original_width')
+                        if value.get('original_height') is None and result.get('original_height') is not None:
+                            value['original_height'] = result.get('original_height')
+
+        return tasks
+
+    @staticmethod
+    def _materialize_with_images_resources(tasks, output_dir):
+        images_dir = os.path.join(output_dir, 'images')
+        os.makedirs(images_dir, exist_ok=True)
+
+        copied = 0
+        skipped = 0
+        name_conflicts = {}
+        for task in tasks:
+            media_value = DataExport._pick_task_media_path(task)
+            local_path = DataExport._resolve_local_file_path_for_size(media_value)
+            if not local_path or not os.path.exists(local_path):
+                skipped += 1
+                continue
+
+            base_name = os.path.basename(local_path)
+            if not base_name:
+                skipped += 1
+                continue
+            src_ext = os.path.splitext(base_name)[1]
+            if not src_ext:
+                src_ext = '.bin'
+
+            # Avoid collisions for files sharing the same basename.
+            if base_name in name_conflicts:
+                name_conflicts[base_name] += 1
+                task_id = task.get('id', 'unknown') if isinstance(task, dict) else 'unknown'
+                target_name = f'{os.path.splitext(base_name)[0]}__{task_id}_{name_conflicts[base_name]}{src_ext}'
+            else:
+                name_conflicts[base_name] = 0
+                target_name = base_name
+
+            target_path = os.path.join(images_dir, target_name)
+            try:
+                shutil.copy2(local_path, target_path)
+                copied += 1
+            except Exception:
+                logger.debug(f'Failed to copy image for export: {local_path}', exc_info=True)
+                skipped += 1
+
+        logger.debug(
+            f'WITH_IMAGES resource materialization finished: copied={copied}, skipped={skipped}, images_dir={images_dir}'
+        )
+
+    @staticmethod
+    def _select_best_candidate(input_data, expected_key, object_types):
+        key_type = 'image'
+        if any('audio' in t for t in object_types):
+            key_type = 'audio'
+        elif any('video' in t for t in object_types):
+            key_type = 'video'
+
+        type_keywords = {
+            'image': ['image', 'img', 'photo', 'pic', 'picture'],
+            'audio': ['audio', 'wav', 'mp3', 'voice', 'sound'],
+            'video': ['video', 'mp4', 'movie', 'clip'],
+        }
+
+        scored = []
+        for k, v in input_data.items():
+            if not isinstance(k, str):
+                continue
+            lk = k.lower()
+            score = 0
+            if lk == expected_key.lower():
+                score += 100
+            if lk.endswith(expected_key.lower()):
+                score += 80
+            if expected_key.lower() in lk:
+                score += 70
+            if any(kw in lk for kw in type_keywords.get(key_type, [])):
+                score += 60
+            if DataExport._looks_like_media_value(v):
+                score += 50
+            if isinstance(v, (str, list)) and v:
+                score += 10
+            if score > 0:
+                scored.append((score, k))
+
+        if not scored and len(input_data) == 1:
+            only_key = next(iter(input_data.keys()))
+            return only_key if isinstance(only_key, str) else None
+
+        if not scored:
+            return None
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+        top_score, top_key = scored[0]
+        if top_score < 50:
+            return None
+        if len(scored) > 1 and scored[1][0] == top_score and top_score < 80:
+            return None
+        return top_key
+
+    @staticmethod
+    def _normalize_task_input_keys(tasks, parsed_config, hostname=None):
+        expected_specs = DataExport._extract_expected_input_specs(parsed_config)
+        if not expected_specs:
+            for task in tasks:
+                DataExport._normalize_local_storage_values(task)
+            return tasks
+
+        for task in tasks:
+            if not isinstance(task, dict):
+                continue
+            DataExport._normalize_local_storage_values(task)
+
+            input_data = task.get('input')
+            if not isinstance(input_data, dict):
+                data = task.get('data')
+                if isinstance(data, dict):
+                    input_data = dict(data)
+                    task['input'] = input_data
+                else:
+                    continue
+
+            task_data = task.get('data') if isinstance(task.get('data'), dict) else {}
+            merged = dict(task_data)
+            merged.update(input_data)
+
+            for expected_key, object_types in expected_specs.items():
+                if expected_key in input_data:
+                    continue
+                if expected_key in merged:
+                    input_data[expected_key] = merged[expected_key]
+                    continue
+
+                candidate_key = DataExport._select_best_candidate(merged, expected_key, object_types)
+                if candidate_key and candidate_key in merged:
+                    input_data[expected_key] = merged[candidate_key]
+                    if isinstance(task_data, dict) and expected_key not in task_data:
+                        task_data[expected_key] = merged[candidate_key]
+                    logger.debug(
+                        f'Export key normalized for task {task.get("id", "-")}: {candidate_key} -> {expected_key}'
+                    )
+
+        return tasks
+
     # TODO: deprecated
     @staticmethod
     def save_export_files(project, now, get_args, data, md5, name):
@@ -148,6 +456,13 @@ class DataExport(object):
         Be sure to close the file after using it, to avoid wasting disk space.
         """
 
+        parsed_config = project.get_parsed_config()
+        tasks = DataExport._normalize_task_input_keys(tasks, parsed_config, hostname=hostname)
+        tasks = DataExport._normalize_annotation_result_dimensions(tasks)
+        output_format_upper = str(output_format or '').upper()
+        if output_format_upper.endswith('_WITH_IMAGES'):
+            download_resources = True
+
         # prepare for saving
         now = datetime.now()
         data = json.dumps(tasks, ensure_ascii=False)
@@ -157,7 +472,7 @@ class DataExport(object):
         input_json = DataExport.save_export_files(project, now, get_args, data, md5, name)
 
         converter = Converter(
-            config=project.get_parsed_config(),
+            config=parsed_config,
             project_dir=None,
             upload_dir=os.path.join(settings.MEDIA_ROOT, settings.UPLOAD_DIR),
             download_resources=download_resources,
@@ -165,7 +480,21 @@ class DataExport(object):
             hostname=hostname,
         )
         with get_temp_dir() as tmp_dir:
-            converter.convert(input_json, tmp_dir, output_format, is_dir=False)
+            try:
+                converter.convert(input_json, tmp_dir, output_format, is_dir=False)
+            except KeyError as e:
+                key_name = str(e).strip("'")
+                if key_name in {'image', 'audio', 'video'}:
+                    raise ValueError(
+                        f'导出失败：任务输入字段缺失 `{key_name}`，请检查标注模板对象字段与数据键是否一致'
+                    ) from e
+                raise
+            if output_format_upper.endswith('_WITH_IMAGES'):
+                images_dir = os.path.join(tmp_dir, 'images')
+                images_exists = os.path.isdir(images_dir)
+                images_count = len(os.listdir(images_dir)) if images_exists else 0
+                if images_count == 0:
+                    DataExport._materialize_with_images_resources(tasks, tmp_dir)
             files = get_all_files_from_dir(tmp_dir)
             # if only one file is exported - no need to create archive
             if len(os.listdir(tmp_dir)) == 1:
