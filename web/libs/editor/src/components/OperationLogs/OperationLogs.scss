@@ -1,0 +1,85 @@
+.operation-logs {
+  margin: var(--spacing-tighter) 0;
+
+  &_inline {
+    padding: 0 var(--spacing-tighter);
+  }
+
+  &__loading,
+  &__error {
+    padding: 16px;
+    text-align: center;
+    color: var(--color-neutral-content-subtler);
+    font-size: 14px;
+  }
+
+  &__error {
+    color: #dd0000;
+  }
+}
+
+.operation-log-item {
+  margin: 0;
+  padding: 8px;
+  border-radius: 5px;
+
+  &:hover {
+    background-color: var(--color-neutral-surface);
+  }
+
+  & + & {
+    border-top: 1px solid var(--color-neutral-border);
+  }
+
+  &__userpic {
+    width: 24px;
+    height: 24px;
+  }
+
+  &__name {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__date {
+    font-size: 14px;
+    color: var(--color-neutral-content-subtler);
+  }
+
+  &__action {
+    padding-top: 4px;
+    align-items: center;
+    grid-template-columns: 20px 1fr;
+  }
+
+  &__icon {
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__action-tag {
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  &__reason {
+    margin-top: 4px;
+    padding: 6px 8px;
+    font-size: 13px;
+    color: var(--color-neutral-content);
+    background-color: var(--color-neutral-surface);
+    border-radius: 4px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  &__reason-label {
+    font-weight: 500;
+    color: #dd0000;
+  }
+}

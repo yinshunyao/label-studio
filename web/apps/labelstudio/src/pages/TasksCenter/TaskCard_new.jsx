@@ -1,0 +1,452 @@
+import React, { useState } from "react";
+import { NavLink } from "react-router-dom";
+import { Button, useToast, ToastType } from "@humansignal/ui";
+import { confirm } from "@humansignal/ui/lib/modal";
+import { cn } from "../../utils/bem";
+import { ApiContext } from "../../providers/ApiProvider";
+
+/**
+ * 任务卡片组件
+ * 根据不同用户角色显示不同的任务信息和操作按钮
+ */
+export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart }) => {
+  const api = React.useContext(ApiContext);
+  const toast = useToast();
+  const [starting, setStarting] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  // 获取任务状态
+  const taskState = task.project_status || task.state || "草稿";
+  const isDraft = taskState === "草稿" || taskState === "CREATED";
+
+  // 判断是否为管理员或超级管理员
+  const isAdmin = userRole === "admin" || userRole === "super_admin";
+
+  // 任务类型显示
+  const taskType = task.task_type || "标注任务";
+
+  // 进度信息
+  const annotationProgress = task.annotation_progress || 0; // 已标注的子任务数
+  const qualityProgress = task.quality_progress || 0; // 已质检的子任务数
+  const totalTasks = task.total_tasks || task.task_number || 0; // 总子任务数
+
+  // 渲染配置按钮（非草稿状态在右上角）
+  const renderConfigButton = () => {
+    if (isDraft) return null;
+    return (
+      <Button
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onConfigTask?.(task.id, true);
+        }}
+        size="small"
+        look="outlined"
+        className={cn("task-card").elem("config-btn").toClassName()}
+        style={{
+          position: "absolute",
+          top: "12px",
+          right: "12px",
+          backgroundColor: "transparent",
+          color: "#1890ff",
+          border: "1px solid #1890ff",
+        }}
+      >
+        配置
+      </Button>
+    );
+  };
+
+  // 通用任务信息展示
+  const renderTaskInfo = () => {
+    return (
+      <div className={cn("task-card").elem("body").toClassName()}>
+        <div className={cn("task-card").elem("info-item").toClassName()}>
+          <span className={cn("task-card").elem("label").toClassName()}>任务名称：</span>
+          <span>{task.title || "未命名任务"}</span>
+        </div>
+        <div className={cn("task-card").elem("info-item").toClassName()}>
+          <span className={cn("task-card").elem("label").toClassName()}>任务类型：</span>
+          <span>{taskType}</span>
+        </div>
+        <div className={cn("task-card").elem("info-item").toClassName()}>
+          <span className={cn("task-card").elem("label").toClassName()}>关联数据集：</span>
+          <span>{task.dataset_name || "未关联"}</span>
+        </div>
+        <div className={cn("task-card").elem("info-item").toClassName()}>
+          <span className={cn("task-card").elem("label").toClassName()}>标注进度：</span>
+          <span>
+            {annotationProgress} / {totalTasks}
+          </span>
+        </div>
+        <div className={cn("task-card").elem("info-item").toClassName()}>
+          <span className={cn("task-card").elem("label").toClassName()}>质检进度：</span>
+          <span>
+            {qualityProgress} / {totalTasks}
+          </span>
+        </div>
+        <div className={cn("task-card").elem("info-item").toClassName()}>
+          <span className={cn("task-card").elem("label").toClassName()}>状态：</span>
+          <span className={cn("task-card").elem("status").toClassName()}>{taskState}</span>
+        </div>
+      </div>
+    );
+  };
+
+  // 管理员/超级管理员操作栏
+  const renderAdminActions = () => {
+    // 报告按钮显示条件：审核中、复核中、已完成
+    const canShowReport =
+      taskState === "审核中" ||
+      taskState === "复核中" ||
+      taskState === "已完成" ||
+      taskState === "REVIEWING" ||
+      taskState === "RECHECKING" ||
+      taskState === "COMPLETED";
+
+    return (
+      <div className={cn("task-card").elem("actions").toClassName()}>
+        {/* 启动/重置按钮 */}
+        {isDraft ? (
+          <Button
+            onClick={async (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (starting) return;
+              setStarting(true);
+              try {
+                const result = await api.callApi("tasks-center-start", {
+                  params: { pk: task.id },
+                  suppressError: true,
+                });
+                if (result?.error) {
+                  const errorMessage = result?.response?.error || result?.error || "启动任务失败，请稍后重试";
+                  toast?.show({
+                    message: errorMessage,
+                    type: ToastType.error,
+                    duration: 5000,
+                  });
+                } else if (result) {
+                  if (onTaskStart) {
+                    onTaskStart(task.id);
+                  }
+                }
+              } catch (error) {
+                console.error("启动任务失败:", error);
+                const errorMessage = error?.response?.error || error?.error || "启动任务失败，请稍后重试";
+                toast?.show({
+                  message: errorMessage,
+                  type: ToastType.error,
+                  duration: 5000,
+                });
+              } finally {
+                setStarting(false);
+              }
+            }}
+            size="small"
+            variant="primary"
+            className={cn("task-card").elem("action-btn").toClassName()}
+            disabled={starting}
+          >
+            {starting ? "启动中..." : "启动"}
+          </Button>
+        ) : (
+          <>
+            <Button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (resetting) return;
+                confirm({
+                  title: "确认重置任务",
+                  body: "确定要将任务状态重置为草稿吗？此操作会将任务状态切换回草稿状态。",
+                  okText: "确认重置",
+                  cancelText: "取消",
+                  onOk: async () => {
+                    setResetting(true);
+                    try {
+                      const result = await api.callApi("tasks-center-reset", {
+                        params: { pk: task.id },
+                        suppressError: true,
+                      });
+                      if (result?.error) {
+                        const errorMessage = result?.response?.error || result?.error || "重置任务失败，请稍后重试";
+                        toast?.show({
+                          message: errorMessage,
+                          type: ToastType.error,
+                          duration: 5000,
+                        });
+                      } else if (result) {
+                        if (onTaskStart) {
+                          onTaskStart(task.id);
+                        }
+                      }
+                    } catch (error) {
+                      console.error("重置任务失败:", error);
+                      const errorMessage = error?.response?.error || error?.error || "重置任务失败，请稍后重试";
+                      toast?.show({
+                        message: errorMessage,
+                        type: ToastType.error,
+                        duration: 5000,
+                      });
+                    } finally {
+                      setResetting(false);
+                    }
+                  },
+                });
+              }}
+              size="small"
+              variant="primary"
+              className={cn("task-card").elem("action-btn").toClassName()}
+              disabled={resetting}
+            >
+              {resetting ? "重置中..." : "重置"}
+            </Button>
+            {/* 查看按钮 */}
+            <Button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.open(`/projects/${task.id}/data?view=1`, "_blank");
+              }}
+              size="small"
+              look="outlined"
+              className={cn("task-card").elem("action-btn").toClassName()}
+            >
+              查看
+            </Button>
+            {/* 报告按钮 */}
+            {canShowReport && (
+              <Button
+                as={NavLink}
+                to={`/projects/${task.id}/quality-report`}
+                size="small"
+                look="outlined"
+                className={cn("task-card").elem("action-btn").toClassName()}
+              >
+                报告
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  // 标注员操作栏
+  const renderAnnotatorActions = () => {
+    const isAnnotating = taskState === "标注中" || taskState === "ANNOTATING";
+    const canSubmit = isAnnotating; // 标注中状态可以提交
+
+    // 报告按钮显示条件：审核中、复核中、已完成
+    const canShowReport =
+      taskState === "审核中" ||
+      taskState === "复核中" ||
+      taskState === "已完成" ||
+      taskState === "REVIEWING" ||
+      taskState === "RECHECKING" ||
+      taskState === "COMPLETED";
+
+    return (
+      <div className={cn("task-card").elem("actions").toClassName()}>
+        {/* 标注/查看按钮 */}
+        {isAnnotating ? (
+          <Button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.open(`/projects/${task.id}/data`, "_blank");
+            }}
+            size="small"
+            variant="primary"
+            className={cn("task-card").elem("action-btn").toClassName()}
+          >
+            标注
+          </Button>
+        ) : (
+          <Button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.open(`/projects/${task.id}/data?view=1`, "_blank");
+            }}
+            size="small"
+            look="outlined"
+            className={cn("task-card").elem("action-btn").toClassName()}
+          >
+            查看
+          </Button>
+        )}
+        {/* 提交按钮 */}
+        {canSubmit && (
+          <Button
+            onClick={async (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (submitting || !canSubmit) return;
+              setSubmitting(true);
+              try {
+                const result = await api.callApi("tasks-center-submit", {
+                  params: { pk: task.id },
+                  suppressError: true,
+                });
+                if (result?.error) {
+                  const errorMessage = result?.response?.error || result?.error || "提交任务失败，请稍后重试";
+                  toast?.show({
+                    message: errorMessage,
+                    type: ToastType.error,
+                    duration: 5000,
+                  });
+                } else if (result) {
+                  toast?.show({
+                    message: "任务已提交，状态已切换为质检中",
+                    type: ToastType.success,
+                    duration: 3000,
+                  });
+                  if (onTaskStart) {
+                    onTaskStart(task.id);
+                  }
+                }
+              } catch (error) {
+                console.error("提交任务失败:", error);
+                const errorMessage = error?.response?.error || error?.error || "提交任务失败，请稍后重试";
+                toast?.show({
+                  message: errorMessage,
+                  type: ToastType.error,
+                  duration: 5000,
+                });
+              } finally {
+                setSubmitting(false);
+              }
+            }}
+            size="small"
+            variant="primary"
+            className={cn("task-card").elem("action-btn").toClassName()}
+            disabled={submitting || !canSubmit}
+          >
+            {submitting ? "提交中..." : "提交"}
+          </Button>
+        )}
+        {/* 报告按钮 */}
+        {canShowReport && (
+          <Button
+            as={NavLink}
+            to={`/projects/${task.id}/quality-report`}
+            size="small"
+            variant="primary"
+            className={cn("task-card").elem("action-btn").toClassName()}
+          >
+            报告
+          </Button>
+        )}
+      </div>
+    );
+  };
+
+  // 质检员操作栏
+  const renderQualityInspectorActions = () => {
+    const isQualityChecking = taskState === "质检中" || taskState === "QUALITY_CHECKING";
+    const isRechecking = taskState === "复检中" || taskState === "RECHECK";
+    const canQualityCheck = isQualityChecking || isRechecking;
+
+    return (
+      <div className={cn("task-card").elem("actions").toClassName()}>
+        {/* 质检/复检/查看按钮 */}
+        {canQualityCheck ? (
+          <Button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.open(`/projects/${task.id}/data?quality_check=1`, "_blank");
+            }}
+            size="small"
+            variant="primary"
+            className={cn("task-card").elem("action-btn").toClassName()}
+          >
+            {isQualityChecking ? "质检" : "复检"}
+          </Button>
+        ) : (
+          <Button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.open(`/projects/${task.id}/data?view=1`, "_blank");
+            }}
+            size="small"
+            look="outlined"
+            className={cn("task-card").elem("action-btn").toClassName()}
+          >
+            查看
+          </Button>
+        )}
+        {/* 报告按钮 */}
+        <Button
+          as={NavLink}
+          to={`/projects/${task.id}/quality-report`}
+          size="small"
+          variant="primary"
+          className={cn("task-card").elem("action-btn").toClassName()}
+        >
+          报告
+        </Button>
+      </div>
+    );
+  };
+
+  // 审核员操作栏
+  const renderReviewerActions = () => {
+    return (
+      <div className={cn("task-card").elem("actions").toClassName()}>
+        {/* 查看按钮 */}
+        <Button
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            window.open(`/projects/${task.id}/data?view=1`, "_blank");
+          }}
+          size="small"
+          look="outlined"
+          className={cn("task-card").elem("action-btn").toClassName()}
+        >
+          查看
+        </Button>
+        {/* 报告按钮 */}
+        <Button
+          as={NavLink}
+          to={`/projects/${task.id}/quality-report`}
+          size="small"
+          variant="primary"
+          className={cn("task-card").elem("action-btn").toClassName()}
+        >
+          报告
+        </Button>
+      </div>
+    );
+  };
+
+  // 根据角色渲染操作栏
+  const renderActions = () => {
+    if (isAdmin) {
+      return renderAdminActions();
+    } else if (userRole === "annotator") {
+      return renderAnnotatorActions();
+    } else if (userRole === "quality_inspector" || userRole === "quality_checker" || userRole === "qc") {
+      return renderQualityInspectorActions();
+    } else if (userRole === "reviewer") {
+      return renderReviewerActions();
+    }
+    return null;
+  };
+
+  return (
+    <div className={cn("task-card").toClassName()} style={{ position: "relative" }}>
+      {renderConfigButton()}
+      <div className={cn("task-card").elem("header").toClassName()}>
+        <div className={cn("task-card").elem("id").toClassName()}>任务ID：{task.id}</div>
+      </div>
+      {renderTaskInfo()}
+      {renderActions()}
+    </div>
+  );
+};

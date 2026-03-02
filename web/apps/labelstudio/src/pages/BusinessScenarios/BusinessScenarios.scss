@@ -1,0 +1,230 @@
+.business-scenarios {
+  padding: 16px;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    margin-bottom: 12px;
+  }
+
+  &__actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  &__lock-tip {
+    margin-bottom: 12px;
+    padding: 8px 10px;
+    background: #fff6e5;
+    border: 1px solid #ffd591;
+    border-radius: 6px;
+    color: #ad6800;
+    font-size: 12px;
+  }
+
+  &__table-wrap {
+    background: #fff;
+    border: 1px solid #edf0f7;
+    border-radius: 8px;
+    overflow: auto;
+  }
+
+  &__empty {
+    padding: 24px;
+    text-align: center;
+    color: #8a8f99;
+  }
+
+  &__table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+
+    th,
+    td {
+      border-bottom: 1px solid #f0f2f5;
+      padding: 10px 12px;
+      font-size: 13px;
+      vertical-align: middle;
+      text-align: left;
+    }
+
+    th {
+      background: #fafbfc;
+      color: #5f6673;
+      font-weight: 600;
+    }
+
+    th:nth-child(1) {
+      width: 84px;
+    }
+    th:nth-child(2) {
+      width: 150px;
+    }
+    th:nth-child(3) {
+      width: 210px;
+    }
+    th:nth-child(4) {
+      width: 170px;
+    }
+    th:nth-child(5) {
+      width: 170px;
+    }
+    th:nth-child(6) {
+      width: 190px;
+    }
+  }
+
+  &__name-cell {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+  }
+
+  &__toggle {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    color: #5f6673;
+    width: 18px;
+    padding: 0;
+  }
+
+  &__op-cell {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+
+    button {
+      border: none;
+      background: transparent;
+      color: #1f6feb;
+      cursor: pointer;
+      padding: 0;
+      font-size: 12px;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+  }
+
+  &__cell-ellipsis {
+    display: inline-block;
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 20px;
+  }
+
+  &__danger {
+    color: #cf1322 !important;
+  }
+
+  &__modal-mask {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1100;
+  }
+
+  &__modal {
+    width: 680px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+    background: #fff;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  &__modal-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid #eef1f6;
+  }
+
+  &__modal-body {
+    padding: 12px 16px;
+    overflow: auto;
+
+    // Make single-line editors visually consistent and compact.
+    .input-ls {
+      width: 100%;
+      --input-size: 36px;
+      font-size: 14px;
+      line-height: 20px;
+      padding: 0 12px;
+    }
+
+    // Keep textarea full-width and larger for long content editing.
+    .textarea-ls {
+      width: 100%;
+      font-size: 14px;
+      line-height: 20px;
+      padding: 10px 12px;
+      min-height: 110px;
+    }
+  }
+
+  &__modal-footer {
+    padding: 12px 16px;
+    border-top: 1px solid #eef1f6;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  &__form-group {
+    margin-bottom: 12px;
+  }
+
+  &__form-label {
+    display: inline-block;
+    margin-bottom: 6px;
+    font-size: 13px;
+    color: #3b4252;
+  }
+
+  &__tag-input-wrap {
+    width: 100%;
+  }
+
+  &__long-textarea {
+    min-height: 140px !important;
+  }
+
+  &__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  &__tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #f0f5ff;
+    color: #1d39c4;
+    border: 1px solid #d6e4ff;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 12px;
+
+    button {
+      border: none;
+      background: transparent;
+      color: #1d39c4;
+      cursor: pointer;
+      padding: 0;
+      line-height: 1;
+    }
+  }
+}

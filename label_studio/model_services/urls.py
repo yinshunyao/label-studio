@@ -1,0 +1,15 @@
+from django.urls import path
+
+from . import api
+
+app_name = 'model_services'
+
+urlpatterns = [
+    path('api/model-services/', api.ModelServiceListCreateAPI.as_view(), name='list-create'),
+    path('api/model-services/discover/', api.ModelServiceDiscoverBuiltinAPI.as_view(), name='discover-builtin'),
+    path('api/model-services/<int:pk>/', api.ModelServiceDetailAPI.as_view(), name='detail'),
+    path('api/model-services/<int:pk>/start/', api.ModelServiceStartAPI.as_view(), name='start'),
+    path('api/model-services/<int:pk>/stop/', api.ModelServiceStopAPI.as_view(), name='stop'),
+    path('api/model-services/test-connection/', api.ModelServiceTestConnectionAPI.as_view(), name='test-connection'),
+    path('api/model-services/running/', api.ModelServiceRunningListAPI.as_view(), name='running-list'),
+]

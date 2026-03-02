@@ -1,0 +1,110 @@
+.model-services {
+  margin: 16px;
+  padding: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+
+  &__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+
+  &__actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  &__action-wrap {
+    display: inline-flex;
+
+    &--disabled {
+      cursor: not-allowed;
+    }
+  }
+
+  &__modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+
+  &__modal {
+    width: 520px;
+    background: #fff;
+    border-radius: 8px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  &__form-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  &__form-item input,
+  &__form-item select {
+    border: 1px solid #d9d9d9;
+    border-radius: 4px;
+    padding: 8px;
+  }
+
+  &__existing-file {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 6px 24px 6px 10px;
+    border-radius: 12px;
+    background: #eef4ff;
+    border: 1px solid #c9d9ff;
+    color: #1f2d3d;
+  }
+
+  &__existing-file-name {
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  &__existing-file-delete {
+    position: absolute;
+    right: 6px;
+    top: 2px;
+    border: none;
+    background: transparent;
+    color: #5a6270;
+    font-size: 14px;
+    line-height: 14px;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  &__existing-file-delete:hover {
+    color: #cf1322;
+  }
+
+  &__existing-file-removed {
+    font-size: 12px;
+    color: #cf1322;
+  }
+
+  &__modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+  }
+}
