@@ -910,7 +910,6 @@ class Annotation(AnnotationMixin, FsmHistoryStateModel):
     bulk_created = models.BooleanField(
         _('bulk created'),
         default=False,
-        db_default=False,
         null=True,
         help_text='Annotation was created in bulk mode',
     )

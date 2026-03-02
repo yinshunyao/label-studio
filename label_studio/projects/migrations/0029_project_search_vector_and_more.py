@@ -2,9 +2,25 @@
 
 import django.contrib.postgres.indexes
 import django.contrib.postgres.search
+import django
 from django.conf import settings
 from django.db import migrations, models
 from django.db import connection
+
+
+def _build_search_vector_field():
+    # GeneratedField is unavailable in older Django versions.
+    if connection.vendor == 'postgresql' and django.VERSION >= (5, 0):
+        return models.GeneratedField(
+            db_persist=True,
+            expression=django.db.models.expressions.RawSQL(
+                "setweight(to_tsvector('english', COALESCE(CAST(id AS TEXT), '')), 'A') || setweight(to_tsvector('english', COALESCE(title, '')), 'B') || setweight(to_tsvector('english', COALESCE(SUBSTRING(description, 1, 250000), '')), 'C')",
+                output_field=django.contrib.postgres.search.SearchVectorField(),
+                params=[],
+            ),
+            output_field=django.contrib.postgres.search.SearchVectorField(),
+        )
+    return models.TextField(blank=True, null=True)
 
 class Migration(migrations.Migration):
 
@@ -14,27 +30,10 @@ class Migration(migrations.Migration):
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
-    if connection.vendor == 'postgresql':
-        operations = [
-            migrations.AddField(
-                model_name="project",
-                name="search_vector",
-                field=models.GeneratedField(
-                    db_persist=True,
-                    expression=django.db.models.expressions.RawSQL(
-                        "setweight(to_tsvector('english', COALESCE(CAST(id AS TEXT), '')), 'A') || setweight(to_tsvector('english', COALESCE(title, '')), 'B') || setweight(to_tsvector('english', COALESCE(SUBSTRING(description, 1, 250000), '')), 'C')",
-                        output_field=django.contrib.postgres.search.SearchVectorField(),
-                        params=[],
-                    ),
-                    output_field=django.contrib.postgres.search.SearchVectorField(),
-                ),
-            )
-        ]
-    else:
-        operations = [
-            migrations.AddField(
-                model_name='project',
-                name='search_vector',
-                field=models.TextField(blank=True, null=True),
-            ),
-        ]
+    operations = [
+        migrations.AddField(
+            model_name='project',
+            name='search_vector',
+            field=_build_search_vector_field(),
+        ),
+    ]

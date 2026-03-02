@@ -27,11 +27,9 @@ from core.utils.common import (
 )
 from core.utils.db import batch_update_with_retry, fast_first, has_column_cached
 from django.conf import settings
-from django.contrib.postgres.search import SearchVectorField
 from django.core.validators import MaxLengthValidator, MinLengthValidator
 from django.db import connection, models, transaction
-from django.db.models import Avg, BooleanField, Case, Count, GeneratedField, JSONField, Max, Q, Sum, Value, When
-from django.db.models.expressions import RawSQL
+from django.db.models import Avg, BooleanField, Case, Count, JSONField, Max, Q, Sum, Value, When
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 from fsm.models import FsmHistoryStateModel
@@ -1367,20 +1365,9 @@ class Project(ProjectMixin, FsmHistoryStateModel):
     def __str__(self):
         return f'{self.title} (id={self.id})' or _('Business number %d') % self.pk
 
-    if connection.vendor == 'postgresql':
-        search_vector = GeneratedField(
-            expression=RawSQL(
-                "setweight(to_tsvector('english', COALESCE(CAST(id AS TEXT), '')), 'A') || "
-                "setweight(to_tsvector('english', COALESCE(title, '')), 'B') || "
-                "setweight(to_tsvector('english', COALESCE(SUBSTRING(description, 1, 250000), '')), 'C')",
-                params=[],
-                output_field=SearchVectorField(),
-            ),
-            output_field=SearchVectorField(),
-            db_persist=True,
-        )
-    else:
-        search_vector = models.TextField(null=True, blank=True)
+    # Keep this as a plain field for Django compatibility.
+    # Search endpoints currently use title__icontains, so this won't affect behavior.
+    search_vector = models.TextField(null=True, blank=True)
 
     class Meta:
         db_table = 'project'

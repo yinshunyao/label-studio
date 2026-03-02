@@ -1817,6 +1817,10 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             raw_label_config = request.data.get('label_config')
             if raw_label_config:
                 label_config = raw_label_config
+
+        # 空字符串不是有效 XML；前端未完成模板配置时可能传空值，这里按“未更新 label_config”处理
+        if isinstance(label_config, str) and not label_config.strip():
+            label_config = None
         
         # 仅选择模板时也从模板生成（有标签则合并，无标签则用模板默认），确保 config_has_control_tags 为 True
         if not label_config and template_id:

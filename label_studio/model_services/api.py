@@ -351,6 +351,72 @@ def _sync_downloaded_weights_to_cache(service: ModelService, model_dir: Path, lo
             logger.warning('同步模型缓存失败: %s', weight_file, exc_info=True)
 
 
+def _get_model_preload_timeout_sec() -> float:
+    raw = os.environ.get('MODEL_SERVICE_PRELOAD_TIMEOUT_SEC', '180')
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = 180.0
+    return min(max(value, 10.0), 900.0)
+
+
+def _preload_model_for_start(service: ModelService, model_dir: Path, env: dict, log_path: Path):
+    """
+    预加载模型权重，避免首次 predict 时才触发下载/初始化。
+    目前主要覆盖 YOLO 的预训练模型场景。
+    """
+    if service.model_type != 'yolo':
+        return
+    if service.model_file:
+        _append_service_log(log_path, '检测到上传模型文件，跳过预训练模型预加载')
+        return
+
+    selected_model_name = (service.model_name or '').strip().lower()
+    if selected_model_name in {'all', '*', 'custom'}:
+        _append_service_log(log_path, f'模型选择为 {selected_model_name}，跳过启动阶段预加载')
+        return
+
+    model_filename = _resolve_yolo_model_filename(service.model_name or 'yolov8n', service.inference_task or '')
+    timeout_sec = _get_model_preload_timeout_sec()
+    preload_cmd = [
+        sys.executable,
+        '-c',
+        (
+            'from ultralytics import YOLO;'
+            'import sys;'
+            'model_name=sys.argv[1];'
+            'YOLO(model_name);'
+            'print(f"model preload ok: {model_name}")'
+        ),
+        model_filename,
+    ]
+    _append_service_log(
+        log_path,
+        f'开始模型预加载: model={model_filename}, timeout={timeout_sec}s, cwd={model_dir}',
+    )
+
+    try:
+        with open(log_path, 'ab') as logf:
+            completed = subprocess.run(
+                preload_cmd,
+                cwd=str(model_dir),
+                env=env,
+                stdout=logf,
+                stderr=logf,
+                timeout=timeout_sec,
+                check=False,
+            )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f'模型预加载超时（{timeout_sec}s）: {model_filename}') from exc
+    except Exception as exc:
+        raise RuntimeError(f'模型预加载执行异常: {exc}') from exc
+
+    if completed.returncode != 0:
+        raise RuntimeError(f'模型预加载失败，退出码 {completed.returncode}: {model_filename}')
+
+    _append_service_log(log_path, f'模型预加载成功: model={model_filename}')
+
+
 def _is_service_dir_current(service: ModelService) -> bool:
     if not service.service_dir:
         return False
@@ -554,6 +620,15 @@ class ModelServiceStartAPI(ModelServiceQuerysetMixin, APIView):
         current_pythonpath = env.get('PYTHONPATH', '')
         env['PYTHONPATH'] = f"{ML_BACKEND_ROOT}:{current_pythonpath}" if current_pythonpath else str(ML_BACKEND_ROOT)
         cmd = [sys.executable, str(wsgi_path), '-p', str(port)]
+
+        try:
+            _preload_model_for_start(service, model_dir, env, log_path)
+        except RuntimeError as exc:
+            message = str(exc)
+            _append_service_log(log_path, f'启动失败: {message}')
+            service.mark_error(message)
+            logger.warning('模型服务启动失败，预加载异常: id=%s, error=%s', service.id, message)
+            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
 
         _append_service_log(
             log_path,

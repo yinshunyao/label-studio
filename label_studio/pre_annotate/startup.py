@@ -30,7 +30,9 @@ def _run_service_process():
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings.label_studio')
     
     import django
-    django.setup()
+    from django.apps import apps
+    if not apps.ready:
+        django.setup()
     
     from pre_annotate.service import start_service
     start_service()
@@ -87,7 +89,11 @@ def start_pre_annotate_service():
                     _service_thread.name,
                 )
             else:
-                _service_process = multiprocessing.Process(
+                # Linux 下默认 fork 可能复制到 Django apps.populate() 中间态，
+                # 子进程再次 django.setup() 会触发 "populate() isn't reentrant"。
+                # 统一使用 spawn 以获得干净子解释器。
+                mp_ctx = multiprocessing.get_context('spawn')
+                _service_process = mp_ctx.Process(
                     target=_run_service_process,
                     name='pre_annotate_service',
                     daemon=True,
