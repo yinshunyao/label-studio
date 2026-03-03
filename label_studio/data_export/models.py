@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import shutil
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
 
@@ -93,6 +94,23 @@ def set_export_default_name(sender, instance, created, **kwargs):
 
 
 class DataExport(object):
+    @staticmethod
+    @contextmanager
+    def _suppress_expected_converter_warnings():
+        converter_logger = logging.getLogger('label_studio_sdk.converter.converter')
+
+        class _ExpectedWarningFilter(logging.Filter):
+            def filter(self, record):
+                message = record.getMessage() if record else ''
+                return 'No annotations found for item #' not in message
+
+        warning_filter = _ExpectedWarningFilter()
+        converter_logger.addFilter(warning_filter)
+        try:
+            yield
+        finally:
+            converter_logger.removeFilter(warning_filter)
+
     @staticmethod
     def _extract_expected_input_specs(parsed_config):
         # return: {expected_key: set(object_types)}
@@ -268,8 +286,10 @@ class DataExport(object):
         os.makedirs(images_dir, exist_ok=True)
 
         copied = 0
+        existed = 0
         skipped = 0
         name_conflicts = {}
+        existing_files = set(os.listdir(images_dir))
         for task in tasks:
             media_value = DataExport._pick_task_media_path(task)
             local_path = DataExport._resolve_local_file_path_for_size(media_value)
@@ -295,15 +315,19 @@ class DataExport(object):
                 target_name = base_name
 
             target_path = os.path.join(images_dir, target_name)
+            if target_name in existing_files and os.path.exists(target_path):
+                existed += 1
+                continue
             try:
                 shutil.copy2(local_path, target_path)
                 copied += 1
+                existing_files.add(target_name)
             except Exception:
                 logger.debug(f'Failed to copy image for export: {local_path}', exc_info=True)
                 skipped += 1
 
         logger.debug(
-            f'WITH_IMAGES resource materialization finished: copied={copied}, skipped={skipped}, images_dir={images_dir}'
+            f'WITH_IMAGES resource materialization finished: copied={copied}, existed={existed}, skipped={skipped}, images_dir={images_dir}'
         )
 
     @staticmethod
@@ -481,7 +505,8 @@ class DataExport(object):
         )
         with get_temp_dir() as tmp_dir:
             try:
-                converter.convert(input_json, tmp_dir, output_format, is_dir=False)
+                with DataExport._suppress_expected_converter_warnings():
+                    converter.convert(input_json, tmp_dir, output_format, is_dir=False)
             except KeyError as e:
                 key_name = str(e).strip("'")
                 if key_name in {'image', 'audio', 'video'}:
@@ -490,11 +515,7 @@ class DataExport(object):
                     ) from e
                 raise
             if output_format_upper.endswith('_WITH_IMAGES'):
-                images_dir = os.path.join(tmp_dir, 'images')
-                images_exists = os.path.isdir(images_dir)
-                images_count = len(os.listdir(images_dir)) if images_exists else 0
-                if images_count == 0:
-                    DataExport._materialize_with_images_resources(tasks, tmp_dir)
+                DataExport._materialize_with_images_resources(tasks, tmp_dir)
             files = get_all_files_from_dir(tmp_dir)
             # if only one file is exported - no need to create archive
             if len(os.listdir(tmp_dir)) == 1:

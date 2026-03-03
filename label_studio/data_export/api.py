@@ -204,7 +204,11 @@ class ExportAPI(generics.RetrieveAPIView):
         export_type = (
             query_serializer.validated_data.get('exportType') or query_serializer.validated_data['export_type']
         )
+        export_type_upper = str(export_type or '').upper()
         only_finished = not query_serializer.validated_data['download_all_tasks']
+        if export_type_upper.endswith('_WITH_IMAGES'):
+            # WITH_IMAGES should keep sample tasks even when they have no annotation results.
+            only_finished = False
         download_resources = query_serializer.validated_data['download_resources']
         interpolate_key_frames = query_serializer.validated_data['interpolate_key_frames']
 
