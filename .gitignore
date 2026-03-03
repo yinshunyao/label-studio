@@ -85,3 +85,4 @@ docker-compose.override.yml
 CLAUDE.local.md
 web/libs/editor/tests/coverage
 .cache
+/model_services_runtime/
