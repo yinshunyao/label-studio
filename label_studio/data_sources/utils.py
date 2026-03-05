@@ -2,11 +2,18 @@
 """
 import logging
 import os
+import json
 from pathlib import Path
 from typing import Dict, List, Any
+from datetime import date, timedelta, datetime
+from urllib.parse import urlparse
+
+import requests
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
+DEFAULT_GOVERNANCE_API_URL = 'http://203.83.234.27:8098/data-service/api/zlyj'
+MAX_GOVERNANCE_PAGE_SIZE = 100
 
 
 def get_data_root_dir():
@@ -49,6 +56,8 @@ def test_storage_connection(data_source) -> Dict[str, Any]:
             return test_sftp_storage(config)
         elif storage_type == 'client':
             return {'success': True, 'message': '客户端上传无需连接测试'}
+        elif storage_type == 'governance_platform':
+            return test_governance_platform(config)
         else:
             return {'success': False, 'error': f'不支持的存储类型: {storage_type}'}
     except Exception as e:
@@ -184,6 +193,150 @@ def test_sftp_storage(config: Dict) -> Dict[str, Any]:
         return {'success': False, 'error': f'连接失败: {str(e)}'}
 
 
+def _normalize_governance_date(raw_value: Any, default_value: str) -> str:
+    text = str(raw_value or '').strip()
+    if not text:
+        return default_value
+    try:
+        parsed = datetime.strptime(text, '%Y-%m-%d').date()
+        return parsed.strftime('%Y-%m-%d')
+    except ValueError:
+        return default_value
+
+
+def _governance_default_dates() -> Dict[str, str]:
+    today = date.today()
+    last_time = today - timedelta(days=1)
+    start_time = last_time - timedelta(days=30)
+    return {
+        'start_time': start_time.strftime('%Y-%m-%d'),
+        'last_time': last_time.strftime('%Y-%m-%d'),
+    }
+
+
+def _parse_governance_image_url(raw_value: Any) -> str:
+    if isinstance(raw_value, list):
+        first = raw_value[0] if raw_value else {}
+    elif isinstance(raw_value, str):
+        try:
+            parsed = json.loads(raw_value)
+            first = parsed[0] if isinstance(parsed, list) and parsed else {}
+        except Exception:
+            return raw_value if raw_value.startswith('http') else ''
+    else:
+        first = {}
+
+    if isinstance(first, dict):
+        value = str(first.get('url') or '').strip()
+        return value if value.startswith('http') else ''
+    return ''
+
+
+def _build_governance_name(image_url: str, row_index: int) -> str:
+    if image_url:
+        try:
+            path = urlparse(image_url).path or ''
+            name = os.path.basename(path)
+            if name:
+                return name
+        except Exception:
+            pass
+    return f'governance_item_{row_index}'
+
+
+def normalize_governance_config(config: Dict[str, Any]) -> Dict[str, Any]:
+    defaults = _governance_default_dates()
+    api_url = str((config or {}).get('api_url') or DEFAULT_GOVERNANCE_API_URL).strip() or DEFAULT_GOVERNANCE_API_URL
+    size_raw = (config or {}).get('size', MAX_GOVERNANCE_PAGE_SIZE)
+    try:
+        size = int(size_raw)
+    except (TypeError, ValueError):
+        size = MAX_GOVERNANCE_PAGE_SIZE
+    size = max(1, min(MAX_GOVERNANCE_PAGE_SIZE, size))
+
+    start_time = _normalize_governance_date((config or {}).get('start_time'), defaults['start_time'])
+    last_time = _normalize_governance_date((config or {}).get('last_time'), defaults['last_time'])
+    if start_time > last_time:
+        start_time = last_time
+
+    return {
+        'api_url': api_url,
+        'start_time': start_time,
+        'last_time': last_time,
+        'size': size,
+    }
+
+
+def fetch_governance_page(config: Dict[str, Any], page: int, size: int = None, timeout_seconds: int = 20) -> Dict[str, Any]:
+    normalized = normalize_governance_config(config)
+    page_size = max(1, min(MAX_GOVERNANCE_PAGE_SIZE, int(size or normalized['size'])))
+    params = {
+        'start_time': normalized['start_time'],
+        'last_time': normalized['last_time'],
+        'page': max(1, int(page)),
+        'size': page_size,
+    }
+    response = requests.get(normalized['api_url'], params=params, timeout=timeout_seconds)
+    response.raise_for_status()
+    payload = response.json()
+    data = payload.get('data') if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return {'rows': [], 'total': 0}
+
+    rows = data.get('rowData') if isinstance(data.get('rowData'), list) else []
+    return {
+        'rows': rows,
+        'total': int(data.get('total') or 0),
+        'params': params,
+    }
+
+
+def _governance_rows_to_files(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    files = []
+    for idx, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            continue
+        image_url = _parse_governance_image_url(row.get('image_url'))
+        if not image_url:
+            continue
+        file_name = _build_governance_name(image_url, idx)
+        file_ext = Path(urlparse(image_url).path or '').suffix.lstrip('.').lower() or 'jpg'
+        files.append({
+            'name': file_name,
+            'type': 'file',
+            'file_type': file_ext,
+            'size': 0,
+            'last_modified': 0,
+            'relative_path': image_url,
+            'risk_desc': str(row.get('risk_desc') or '').strip(),
+            'create_time': str(row.get('create_time') or '').strip(),
+            'isDirectory': False,
+        })
+    return files
+
+
+def test_governance_platform(config: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        result = fetch_governance_page(config, page=1, size=1)
+        return {
+            'success': True,
+            'message': f'连接成功，预览到 {len(result.get("rows", []))} 条数据',
+        }
+    except Exception as e:
+        return {'success': False, 'error': f'数据治理平台连接失败: {str(e)}'}
+
+
+def preview_governance_files(config: Dict[str, Any], limit: int = 10) -> Dict[str, Any]:
+    preview_size = max(1, min(int(limit or 10), MAX_GOVERNANCE_PAGE_SIZE))
+    result = fetch_governance_page(config, page=1, size=preview_size)
+    files = _governance_rows_to_files(result.get('rows') or [])
+    return {
+        'files': files[:preview_size],
+        'total': result.get('total') or len(files),
+        'config': normalize_governance_config(config),
+    }
+
+
 def list_storage_files(data_source, limit: int = 100, recursive: bool = False) -> Dict[str, Any]:
     """List files from a data source. When recursive=True (local only), list files in all subdirectories."""
     storage_type = data_source.storage_type
@@ -256,6 +409,15 @@ def list_storage_files(data_source, limit: int = 100, recursive: bool = False) -
                 'success': True,
                 'files': files,
                 'total': len(uploaded_files),
+            }
+        elif storage_type == 'governance_platform':
+            preview_size = max(1, min(10 if limit <= 10 else limit, MAX_GOVERNANCE_PAGE_SIZE))
+            result = fetch_governance_page(config, page=1, size=preview_size)
+            files = _governance_rows_to_files(result.get('rows') or [])
+            return {
+                'success': True,
+                'files': files[:limit],
+                'total': result.get('total') or len(files),
             }
         else:
             return {'success': False, 'error': f'不支持的存储类型: {storage_type}', 'files': []}
@@ -847,10 +1009,10 @@ def scan_data_source_files(data_source) -> Dict[str, Any]:
                 f'file_filter: {config.get("file_filter", "")}')
     
     # Check if storage type is supported
-    if storage_type not in ['local', 'minio', 'client']:
+    if storage_type not in ['local', 'minio', 'client', 'governance_platform']:
         return {
             'success': False,
-            'error': f'不支持的存储类型: {storage_type}。目前仅支持服务器文件存储、MinIO分布式存储和客户端上传',
+            'error': f'不支持的存储类型: {storage_type}。目前仅支持服务器文件存储、MinIO分布式存储、客户端上传和数据治理平台',
             'files': []
         }
     
@@ -861,6 +1023,26 @@ def scan_data_source_files(data_source) -> Dict[str, Any]:
             files = scan_minio_files_recursive(config, category)
         elif storage_type == 'client':
             files = scan_client_files_recursive(config, category, data_source)
+        elif storage_type == 'governance_platform':
+            files = []
+            normalized = normalize_governance_config(config)
+            page = 1
+            seen_relative_paths = set()
+            while True:
+                result = fetch_governance_page(normalized, page=page, size=normalized['size'])
+                page_files = _governance_rows_to_files(result.get('rows') or [])
+                if not page_files:
+                    break
+                for item in page_files:
+                    relative_path = item.get('relative_path') or ''
+                    if not relative_path or relative_path in seen_relative_paths:
+                        continue
+                    seen_relative_paths.add(relative_path)
+                    files.append({
+                        'file_type': item.get('file_type') or 'jpg',
+                        'relative_path': relative_path,
+                    })
+                page += 1
         else:
             return {
                 'success': False,
@@ -949,6 +1131,7 @@ def scan_data_source_files_async(data_source_id: int):
             # Bulk create file records
             if files:
                 file_objects = []
+                seen_formatted_paths = set()
                 
                 for file_info in files:
                     original_path = file_info.get('relative_path', '')
@@ -989,6 +1172,11 @@ def scan_data_source_files_async(data_source_id: int):
                     else:
                         # For other storage types (e.g., minio), keep original path
                         formatted_path = original_path
+
+                    # 防止上游返回重复路径触发唯一索引冲突
+                    if not formatted_path or formatted_path in seen_formatted_paths:
+                        continue
+                    seen_formatted_paths.add(formatted_path)
                     
                     file_objects.append(
                         DataSourceFile(
@@ -1000,6 +1188,7 @@ def scan_data_source_files_async(data_source_id: int):
                 
                 # Use bulk_create with batch_size for better performance
                 DataSourceFile.objects.bulk_create(file_objects, batch_size=1000)
+                file_count = len(file_objects)
                 logger.info(f'Successfully created {file_count} file records for data source {data_source_id}')
             
             # Update data source status and data count

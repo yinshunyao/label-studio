@@ -29,7 +29,8 @@ const getMenuConfig = () => [
     title: "高质量数据集",
     children: [
       { title: "数据集库", path: "/hq-dataset" },
-      { title: "数据使用申请管理", path: "/data-usage-requests" },
+      // 临时隐藏“数据使用申请管理”菜单
+      // { title: "数据使用申请管理", path: "/data-usage-requests" },
     ],
   },
   {

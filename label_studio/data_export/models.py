@@ -95,6 +95,16 @@ def set_export_default_name(sender, instance, created, **kwargs):
 
 class DataExport(object):
     @staticmethod
+    def _normalize_export_format_for_filename(output_format):
+        format_name = str(output_format or '').strip().lower()
+        if not format_name:
+            return 'unknown'
+        # Keep filename-friendly chars only and normalize separators.
+        format_name = re.sub(r'[^a-z0-9]+', '_', format_name)
+        format_name = re.sub(r'_+', '_', format_name).strip('_')
+        return format_name or 'unknown'
+
+    @staticmethod
     @contextmanager
     def _suppress_expected_converter_warnings():
         converter_logger = logging.getLogger('label_studio_sdk.converter.converter')
@@ -484,6 +494,7 @@ class DataExport(object):
         tasks = DataExport._normalize_task_input_keys(tasks, parsed_config, hostname=hostname)
         tasks = DataExport._normalize_annotation_result_dimensions(tasks)
         output_format_upper = str(output_format or '').upper()
+        output_format_for_filename = DataExport._normalize_export_format_for_filename(output_format)
         if output_format_upper.endswith('_WITH_IMAGES'):
             download_resources = True
 
@@ -523,14 +534,14 @@ class DataExport(object):
                 ext = os.path.splitext(output_file)[-1]
                 content_type = f'application/{ext}'
                 out = path_to_open_binary_file(output_file)
-                filename = name + os.path.splitext(output_file)[-1]
+                filename = f'{name}-{output_format_for_filename}{os.path.splitext(output_file)[-1]}'
                 return out, content_type, filename
 
             # otherwise pack output directory into archive
             shutil.make_archive(tmp_dir, 'zip', tmp_dir)
             out = path_to_open_binary_file(os.path.abspath(tmp_dir + '.zip'))
             content_type = 'application/zip'
-            filename = name + '.zip'
+            filename = f'{name}-{output_format_for_filename}.zip'
             return out, content_type, filename
 
 

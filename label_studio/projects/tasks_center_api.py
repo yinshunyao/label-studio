@@ -433,6 +433,27 @@ def get_user_role(user):
     return 'admin'
 
 
+def _is_hidden_offline_import_project_config(config):
+    if not isinstance(config, dict):
+        return False
+    if bool(config.get('hidden_from_tasks_center')):
+        return True
+    return str(config.get('dataset_source') or '').strip().lower() == 'offline_dataset'
+
+
+def exclude_offline_import_projects_for_tasks_center(queryset):
+    """Hide offline-import generated projects from tasks center list/search."""
+    hidden_ids = []
+    for project_id, task_config, task_config_draft in queryset.values_list('id', 'task_config', 'task_config_draft'):
+        if _is_hidden_offline_import_project_config(task_config) or _is_hidden_offline_import_project_config(
+            task_config_draft
+        ):
+            hidden_ids.append(project_id)
+    if not hidden_ids:
+        return queryset
+    return queryset.exclude(id__in=hidden_ids)
+
+
 def get_status_filters_for_role(role):
     """
     根据用户角色返回可用的状态筛选选项
@@ -935,6 +956,8 @@ class TasksCenterListAPI(generics.ListAPIView):
                 members__user=user,
                 members__enabled=True
             ).distinct()
+
+        queryset = exclude_offline_import_projects_for_tasks_center(queryset)
         
         # 添加统计信息
         from projects.models import ProjectManager
@@ -1276,7 +1299,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                 # 应用搜索筛选
                 filterset = self.filterset_class(request.GET, queryset=queryset)
                 queryset = filterset.qs
-                
+                queryset = exclude_offline_import_projects_for_tasks_center(queryset)
                 queryset = queryset.prefetch_related('members', 'created_by')
         else:
             # 非标注员角色，使用原始的get_queryset逻辑

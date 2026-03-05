@@ -15,6 +15,34 @@ import type { ApiCallOptions, ApiContextType, ErrorHandlerOptions, FormattedErro
 export const ApiContext = createContext<ApiContextType | null>(null);
 ApiContext.displayName = "ApiContext";
 
+export const AUTH_EXPIRED_MESSAGE = "登录状态已失效，请重新登录";
+const AUTH_ERROR_PATTERNS = [
+  /authentication credentials were not provided/i,
+  /authentication required/i,
+  /not authenticated/i,
+  /unauthorized/i,
+];
+
+const getRawErrorMessage = (result: ApiResponse): string => {
+  const response = "response" in result ? result.response : null;
+  return response?.error ?? response?.detail ?? result?.error ?? "发生未知错误";
+};
+
+export const isAuthError = (result: ApiResponse): boolean => {
+  const status = result.$meta?.status ?? result.status;
+  if (status === 401) return true;
+
+  const rawMessage = getRawErrorMessage(result);
+  return AUTH_ERROR_PATTERNS.some((pattern) => pattern.test(rawMessage));
+};
+
+export const normalizeAuthErrorMessage = (message: string): string => {
+  if (AUTH_ERROR_PATTERNS.some((pattern) => pattern.test(message))) {
+    return AUTH_EXPIRED_MESSAGE;
+  }
+  return message;
+};
+
 /**
  * Formats an API error response into a user-friendly error object.
  *
@@ -23,10 +51,11 @@ ApiContext.displayName = "ApiContext";
  */
 export const errorFormatter = (result: ApiResponse): FormattedError => {
   const response = "response" in result ? result.response : null;
-  const isShutdown = false;
+  const isShutdown = isAuthError(result);
 
   // 优先使用后端返回的error字段，然后是detail字段，最后是result.error
-  const errorMessage = response?.error ?? response?.detail ?? result?.error ?? "发生未知错误";
+  const rawErrorMessage = getRawErrorMessage(result);
+  const errorMessage = isShutdown ? normalizeAuthErrorMessage(rawErrorMessage) : rawErrorMessage;
 
   return {
     isShutdown,

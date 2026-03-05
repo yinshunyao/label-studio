@@ -85,6 +85,7 @@ class DataSource(models.Model):
         MYSQL = 'mysql', _('MySQL')
         POSTGRESQL = 'postgresql', _('PostgreSQL')
         CLIENT = 'client', _('客户端上传')
+        GOVERNANCE_PLATFORM = 'governance_platform', _('数据治理平台')
     
     class DataCategory(models.TextChoices):
         IMAGE = 'image', _('图像')

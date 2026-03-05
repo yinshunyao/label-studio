@@ -16,6 +16,9 @@ export {
   ApiContext,
   useAPI,
   errorFormatter,
+  isAuthError,
+  normalizeAuthErrorMessage,
+  AUTH_EXPIRED_MESSAGE,
 } from "./providers/api-provider";
 export {
   createApiInstance,

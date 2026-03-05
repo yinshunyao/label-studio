@@ -4,12 +4,15 @@ import {
   createApiInstance,
   type ApiContextType,
   type FormattedError,
+  isAuthError,
+  normalizeAuthErrorMessage,
 } from "@humansignal/core";
 import type { ApiResponse } from "@humansignal/core/lib/api-proxy/types";
 import { ErrorWrapper } from "../components/Error/Error";
 import { modal } from "../components/Modal/Modal";
 import { API_CONFIG } from "../config/ApiConfig";
 import { absoluteURL, isDefined } from "../utils/helpers";
+import { REDIRECT_MESSAGE_KEY, redirectToLoginOnce } from "../utils/auth-redirect";
 import { FF_IMPROVE_GLOBAL_ERROR_MESSAGES, isFF } from "../utils/feature-flags";
 import { ToastType, useToast } from "@humansignal/ui";
 import { captureException } from "../config/Sentry";
@@ -23,7 +26,7 @@ const apiInstance = createApiInstance({
   ...API_CONFIG,
   onRequestFinished(res) {
     if (res.status === 401) {
-      location.href = "/";
+      redirectToLoginOnce();
     }
   },
 });
@@ -81,6 +84,12 @@ export const ApiProvider = forwardRef<ApiContextType, PropsWithChildren<Record<s
       const is4xx = status?.toString().startsWith("4");
       const containsValidationErrors =
         isDefined(result.response?.validation_errors) && Object.keys(result.response.validation_errors).length > 0;
+      const shouldHandleAuthRedirect = status === 401 || isAuthError(result);
+
+      if (shouldHandleAuthRedirect) {
+        redirectToLoginOnce(normalizeAuthErrorMessage(errorDetails.message));
+        return;
+      }
 
       // Log to Sentry for non-4xx or errors with stacktraces
       if ((!is4xx || result.response?.exc_info) && result.error) {
@@ -120,8 +129,7 @@ export const ApiProvider = forwardRef<ApiContextType, PropsWithChildren<Record<s
 
     // Handle 401 redirects
     if (status === 401) {
-      apiLocked = true;
-      location.href = absoluteURL("/");
+      redirectToLoginOnce(normalizeAuthErrorMessage(errorDetails.message));
       return;
     }
 
@@ -134,21 +142,21 @@ export const ApiProvider = forwardRef<ApiContextType, PropsWithChildren<Record<s
         redirectUrl = absoluteURL("/projects");
       }
 
-      sessionStorage.setItem("redirectMessage", "您查找的页面或资源不存在。");
+      sessionStorage.setItem(REDIRECT_MESSAGE_KEY, "您查找的页面或资源不存在。");
       location.href = redirectUrl;
     }
   }, []);
 
   // Check for redirect messages on mount
   useEffect(() => {
-    const redirectMessage = sessionStorage.getItem("redirectMessage");
+    const redirectMessage = sessionStorage.getItem(REDIRECT_MESSAGE_KEY);
     if (redirectMessage) {
       toast?.show({
         message: redirectMessage,
         type: ToastType.error,
         duration: API_ERROR_TOAST_DURATION,
       });
-      sessionStorage.removeItem("redirectMessage");
+      sessionStorage.removeItem(REDIRECT_MESSAGE_KEY);
     }
   }, [toast]);
 

@@ -1,8 +1,16 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
+import os
+import uuid
+
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
+
+
+def dataset_offline_zip_upload_path(instance, filename):
+    ext = os.path.splitext(filename or '')[1] or '.zip'
+    return f'datasets/offline/{uuid.uuid4().hex}{ext}'
 
 
 class Dataset(models.Model):
@@ -15,11 +23,14 @@ class Dataset(models.Model):
 
     class SourceType(models.TextChoices):
         ANNOTATION_TASK = 'annotation_task', _('从标注任务')
-        DATA_PLATFORM = 'data_platform', _('从数据平台')
+        OFFLINE_DATASET = 'offline_dataset', _('导入离线数据集')
+        DATA_PLATFORM = 'data_platform', _('数据治理平台')
 
     class GenerateStatus(models.TextChoices):
         DRAFT = 'draft', _('草稿')
+        IMPORTING = 'importing', _('导入中')
         PUBLISHED = 'published', _('已发布')
+        EXCEPTION = 'exception', _('异常')
 
     # Basic Information
     name = models.CharField(_('数据集名称'), max_length=255, help_text='数据集名称')
@@ -65,6 +76,26 @@ class Dataset(models.Model):
         choices=GenerateStatus.choices,
         default=GenerateStatus.PUBLISHED,
         help_text='数据集生成状态',
+    )
+    offline_format = models.CharField(
+        _('离线导入格式'),
+        max_length=64,
+        null=True,
+        blank=True,
+        help_text='离线压缩包导入所选格式',
+    )
+    offline_zip = models.FileField(
+        _('离线压缩包'),
+        upload_to=dataset_offline_zip_upload_path,
+        null=True,
+        blank=True,
+        help_text='离线导入压缩包文件',
+    )
+    import_error = models.TextField(
+        _('导入异常信息'),
+        null=True,
+        blank=True,
+        help_text='导入失败的错误信息',
     )
 
     # Foreign Keys

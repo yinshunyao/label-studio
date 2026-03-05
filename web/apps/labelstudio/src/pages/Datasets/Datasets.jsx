@@ -25,13 +25,13 @@ export const DatasetsPage = () => {
   const scenarioTriggerRef = useRef(null);
   const [nameFilter, setNameFilter] = useState("");
 
-  const [showImportModal, setShowImportModal] = useState(false);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [detailDataset, setDetailDataset] = useState(null);
-  const [showExportModal, setShowExportModal] = useState(false);
-  const [exportDataset, setExportDataset] = useState(null);
-  const [showConfigModal, setShowConfigModal] = useState(false);
-  const [configDataset, setConfigDataset] = useState(null);
+  const [configPanelState, setConfigPanelState] = useState({
+    visible: false,
+    mode: "create",
+    dataset: null,
+  });
 
   useUpdatePageTitle("高质量数据集 > 数据集库");
 
@@ -174,9 +174,54 @@ export const DatasetsPage = () => {
     return `${Number(value).toFixed(2)}%`;
   };
 
+  const buildDatasetExportLink = (datasetId, page = 1, size = 100) => {
+    const host = window.APP_SETTINGS?.hostname || window.location.origin;
+    const query = new URLSearchParams({
+      datasetId: String(datasetId),
+      page: String(page),
+      size: String(size),
+    });
+    return `${host}/api/datasets/export-dataset?${query.toString()}`;
+  };
+
+  const copyToClipboard = async (text) => {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.left = "-9999px";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const copied = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    if (!copied) {
+      throw new Error("copy failed");
+    }
+  };
+
+  const handleCopyExportLink = async (dataset) => {
+    if (!dataset?.id) {
+      toast?.show({ message: "数据集信息异常，无法生成导出链接", type: ToastType.warning });
+      return;
+    }
+    const exportLink = buildDatasetExportLink(dataset.id);
+    try {
+      await copyToClipboard(exportLink);
+      toast?.show({ message: "导出链接已复制", type: ToastType.success });
+    } catch (error) {
+      toast?.show({ message: "复制失败，请手动复制链接", type: ToastType.error });
+    }
+  };
+
   const formatStatus = (status) => {
     if (status === "draft") return "草稿";
+    if (status === "importing") return "导入中";
     if (status === "published") return "已发布";
+    if (status === "exception") return "异常";
     return status || "-";
   };
 
@@ -194,7 +239,12 @@ export const DatasetsPage = () => {
       size: 220,
       cell: ({ row }) => {
         const dataset = row.original;
-        return dataset?.name || "-";
+        const name = dataset?.name || "-";
+        return (
+          <span className={rootClass.elem("dataset-name-cell")} title={name}>
+            {name}
+          </span>
+        );
       },
     },
     {
@@ -265,8 +315,7 @@ export const DatasetsPage = () => {
               className={rootClass.elem("action-link")}
               onClick={(e) => {
                 e.stopPropagation();
-                setConfigDataset(dataset);
-                setShowConfigModal(true);
+                openConfigPanel(dataset);
               }}
             >
               配置
@@ -298,15 +347,10 @@ export const DatasetsPage = () => {
               className={rootClass.elem("action-link")}
               onClick={(e) => {
                 e.stopPropagation();
-                if (!sourceProjectId) {
-                  toast?.show({ message: "该数据集未关联标注任务，无法导出", type: ToastType.warning });
-                  return;
-                }
-                setExportDataset(dataset);
-                setShowExportModal(true);
+                handleCopyExportLink(dataset);
               }}
             >
-              导出
+              导出链接
             </span>
             <span
               className={rootClass.elem("action-link")}
@@ -323,142 +367,171 @@ export const DatasetsPage = () => {
     },
   ];
 
+  const openCreatePanel = () => {
+    setConfigPanelState({
+      visible: true,
+      mode: "create",
+      dataset: null,
+    });
+  };
+
+  const openConfigPanel = (dataset) => {
+    setConfigPanelState({
+      visible: true,
+      mode: "config",
+      dataset,
+    });
+  };
+
+  const closeConfigPanel = () => {
+    setConfigPanelState({
+      visible: false,
+      mode: "create",
+      dataset: null,
+    });
+  };
+
   return (
     <div className={rootClass.toClassName()}>
-      <div className={rootClass.elem("search-bar")}>
-        <div className={rootClass.elem("search-left")}>
-          <div className={rootClass.elem("scenario-filter-wrapper")} ref={scenarioFilterWrapperRef}>
-            <button
-              ref={scenarioTriggerRef}
-              type="button"
-              className={rootClass.elem("scenario-filter-trigger")}
-              onClick={() => setScenarioDropdownOpen((v) => !v)}
-            >
-              {getScenarioFilterLabel()}
-            </button>
-            {scenarioDropdownOpen &&
-              scenarioDropdownRect &&
-              createPortal(
-                <div
-                  id="datasets-scenario-dropdown-portal"
-                  className={rootClass.elem("scenario-dropdown-portal")}
-                  style={{
-                    position: "fixed",
-                    left: scenarioDropdownRect.left,
-                    top: scenarioDropdownRect.top,
-                    zIndex: 1050,
-                  }}
-                >
-                  <div
-                    className={rootClass.elem("scenario-dropdown")}
-                    onMouseLeave={() => setScenarioHoverL1(null)}
-                    role="listbox"
-                  >
-                    <div className={rootClass.elem("scenario-dropdown-inner")}>
-                      <div className={rootClass.elem("scenario-l1-list")}>
-                        <button
-                          type="button"
-                          className={rootClass.elem("scenario-option").mod({
-                            active: scenarioFilter === "all",
-                          })}
-                          onClick={() => handleScenarioFilterChange("all")}
-                        >
-                          全部场景
-                        </button>
-                        {l1Scenarios.map((s) => {
-                          const l1Value = s.code || s.id;
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              className={rootClass.elem("scenario-option").mod({
-                                active: String(scenarioFilter) === String(l1Value),
-                                hover: scenarioHoverL1 === s.id,
-                              })}
-                              onMouseEnter={() => setScenarioHoverL1(s.id)}
-                              onMouseOver={() => setScenarioHoverL1(s.id)}
-                              onClick={() => handleScenarioFilterChange(l1Value)}
-                            >
-                              {s.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {scenarioHoverL1 && l2ScenariosForHover.length > 0 ? (
-                        <div className={rootClass.elem("scenario-l2-list")}>
-                          {l2ScenariosForHover.map((s) => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              className={rootClass.elem("scenario-option").mod({
-                                active: String(scenarioFilter) === String(s.id),
-                              })}
-                              onClick={() => handleScenarioFilterChange(s.id)}
-                            >
-                              {s.name}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className={rootClass.elem("scenario-l2-placeholder")}>
-                          {scenarioList.length > 0 ? "悬停左侧一级场景显示二级" : "加载中..."}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>,
-                document.body,
-              )}
-          </div>
-          <div className={rootClass.elem("search-input-wrapper")}>
-            <Input
-              value={nameFilter}
-              onChange={(e) => setNameFilter(e.target.value)}
-              placeholder="数据集名称模糊搜索"
-              onKeyPress={(e) => {
-                if (e.key === "Enter") handleSearch();
-              }}
-            />
-          </div>
-          <Button variant="primary" size="small" look="outlined" onClick={handleSearch}>
-            搜索
-          </Button>
-        </div>
-
-        <div className={rootClass.elem("search-right")}>
-          <Button variant="primary" size="small" onClick={() => setShowImportModal(true)}>
-            导入生成数据集
-          </Button>
-        </div>
-      </div>
-
-      <div className={rootClass.elem("content")}>
-        {networkState === "loading" && <div className={rootClass.elem("loading")}>加载中...</div>}
-        {networkState === "error" && <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>}
-        {(networkState === "loaded" || networkState === null) && (
-          <DataTable
-            data={datasets}
-            columns={columns}
-            isLoading={networkState === "loading"}
-            emptyState={{
-              title: "暂无数据集库数据",
-              description: '点击"导入生成数据集"创建',
+      {configPanelState.visible ? (
+        <div className={rootClass.elem("import-page")}>
+          <DatasetImportConfigPanel
+            api={api}
+            mode={configPanelState.mode}
+            dataset={configPanelState.dataset}
+            scenarios={scenarioList}
+            onBack={closeConfigPanel}
+            onSuccess={() => {
+              closeConfigPanel();
+              fetchDatasets();
             }}
           />
-        )}
-      </div>
+        </div>
+      ) : (
+        <>
+          <div className={rootClass.elem("search-bar")}>
+            <div className={rootClass.elem("search-left")}>
+              <div className={rootClass.elem("scenario-filter-wrapper")} ref={scenarioFilterWrapperRef}>
+                <button
+                  ref={scenarioTriggerRef}
+                  type="button"
+                  className={rootClass.elem("scenario-filter-trigger")}
+                  onClick={() => setScenarioDropdownOpen((v) => !v)}
+                >
+                  {getScenarioFilterLabel()}
+                </button>
+                {scenarioDropdownOpen &&
+                  scenarioDropdownRect &&
+                  createPortal(
+                    <div
+                      id="datasets-scenario-dropdown-portal"
+                      className={rootClass.elem("scenario-dropdown-portal")}
+                      style={{
+                        position: "fixed",
+                        left: scenarioDropdownRect.left,
+                        top: scenarioDropdownRect.top,
+                        zIndex: 1050,
+                      }}
+                    >
+                      <div
+                        className={rootClass.elem("scenario-dropdown")}
+                        onMouseLeave={() => setScenarioHoverL1(null)}
+                        role="listbox"
+                      >
+                        <div className={rootClass.elem("scenario-dropdown-inner")}>
+                          <div className={rootClass.elem("scenario-l1-list")}>
+                            <button
+                              type="button"
+                              className={rootClass.elem("scenario-option").mod({
+                                active: scenarioFilter === "all",
+                              })}
+                              onClick={() => handleScenarioFilterChange("all")}
+                            >
+                              全部场景
+                            </button>
+                            {l1Scenarios.map((s) => {
+                              const l1Value = s.code || s.id;
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  className={rootClass.elem("scenario-option").mod({
+                                    active: String(scenarioFilter) === String(l1Value),
+                                    hover: scenarioHoverL1 === s.id,
+                                  })}
+                                  onMouseEnter={() => setScenarioHoverL1(s.id)}
+                                  onMouseOver={() => setScenarioHoverL1(s.id)}
+                                  onClick={() => handleScenarioFilterChange(l1Value)}
+                                >
+                                  {s.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {scenarioHoverL1 && l2ScenariosForHover.length > 0 ? (
+                            <div className={rootClass.elem("scenario-l2-list")}>
+                              {l2ScenariosForHover.map((s) => (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  className={rootClass.elem("scenario-option").mod({
+                                    active: String(scenarioFilter) === String(s.id),
+                                  })}
+                                  onClick={() => handleScenarioFilterChange(s.id)}
+                                >
+                                  {s.name}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className={rootClass.elem("scenario-l2-placeholder")}>
+                              {scenarioList.length > 0 ? "悬停左侧一级场景显示二级" : "加载中..."}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>,
+                    document.body,
+                  )}
+              </div>
+              <div className={rootClass.elem("search-input-wrapper")}>
+                <Input
+                  value={nameFilter}
+                  onChange={(e) => setNameFilter(e.target.value)}
+                  placeholder="数据集名称模糊搜索"
+                  onKeyPress={(e) => {
+                    if (e.key === "Enter") handleSearch();
+                  }}
+                />
+              </div>
+              <Button variant="primary" size="small" look="outlined" onClick={handleSearch}>
+                搜索
+              </Button>
+            </div>
 
-      {showImportModal && (
-        <DatasetImportConfigModal
-          api={api}
-          mode="create"
-          scenarios={scenarioList}
-          onClose={() => setShowImportModal(false)}
-          onSuccess={() => {
-            setShowImportModal(false);
-            fetchDatasets();
-          }}
-        />
+            <div className={rootClass.elem("search-right")}>
+              <Button variant="primary" size="small" onClick={openCreatePanel}>
+                导入生成数据集
+              </Button>
+            </div>
+          </div>
+
+          <div className={rootClass.elem("content")}>
+            {networkState === "loading" && <div className={rootClass.elem("loading")}>加载中...</div>}
+            {networkState === "error" && <div className={rootClass.elem("error")}>加载失败，请稍后重试</div>}
+            {(networkState === "loaded" || networkState === null) && (
+              <DataTable
+                data={datasets}
+                columns={columns}
+                isLoading={networkState === "loading"}
+                emptyState={{
+                  title: "暂无数据集库数据",
+                  description: '点击"导入生成数据集"创建',
+                }}
+              />
+            )}
+          </div>
+        </>
       )}
 
       {showDetailModal && detailDataset && (
@@ -472,34 +545,6 @@ export const DatasetsPage = () => {
         />
       )}
 
-      {showExportModal && exportDataset && (
-        <ExportFormatModal
-          api={api}
-          dataset={exportDataset}
-          onClose={() => {
-            setShowExportModal(false);
-            setExportDataset(null);
-          }}
-        />
-      )}
-
-      {showConfigModal && configDataset && (
-        <DatasetImportConfigModal
-          api={api}
-          mode="config"
-          dataset={configDataset}
-          scenarios={scenarioList}
-          onClose={() => {
-            setShowConfigModal(false);
-            setConfigDataset(null);
-          }}
-          onSuccess={() => {
-            setShowConfigModal(false);
-            setConfigDataset(null);
-            fetchDatasets();
-          }}
-        />
-      )}
     </div>
   );
 };
@@ -509,7 +554,7 @@ DatasetsPage.title = "数据集库";
 DatasetsPage.path = "/hq-dataset";
 DatasetsPage.exact = true;
 
-const DatasetImportConfigModal = ({ api, mode = "create", dataset = null, scenarios, onClose, onSuccess }) => {
+const DatasetImportConfigPanel = ({ api, mode = "create", dataset = null, scenarios, onBack, onSuccess }) => {
   const toast = useToast();
   const isConfigMode = mode === "config";
   const editable = !isConfigMode || dataset?.status === "draft";
@@ -525,6 +570,17 @@ const DatasetImportConfigModal = ({ api, mode = "create", dataset = null, scenar
   const [taskLoading, setTaskLoading] = useState(false);
   const [tasks, setTasks] = useState([]);
   const [selectedTaskId, setSelectedTaskId] = useState(dataset?.source_project?.id ?? null);
+  const [offlineFormats, setOfflineFormats] = useState([]);
+  const [offlineFormat, setOfflineFormat] = useState(dataset?.offline_format || "");
+  const [offlineZipFile, setOfflineZipFile] = useState(null);
+  const [platformApiUrl, setPlatformApiUrl] = useState(
+    dataset?.data_source?.connection_config?.api_url || "http://203.83.234.27:8098/data-service/api/zlyj",
+  );
+  const [platformStartTime, setPlatformStartTime] = useState(dataset?.data_source?.connection_config?.start_time || "");
+  const [platformLastTime, setPlatformLastTime] = useState(dataset?.data_source?.connection_config?.last_time || "");
+  const [platformSize, setPlatformSize] = useState(dataset?.data_source?.connection_config?.size || 100);
+  const [platformPreviewLoading, setPlatformPreviewLoading] = useState(false);
+  const [platformPreviewRows, setPlatformPreviewRows] = useState([]);
   const [saving, setSaving] = useState(false);
 
   const taskL1Scenarios = scenarios.filter((s) => Number(s.level) === 1);
@@ -537,7 +593,61 @@ const DatasetImportConfigModal = ({ api, mode = "create", dataset = null, scenar
     setSourceType(dataset?.source_type || "annotation_task");
     setDatasetName(dataset?.name || "");
     setSelectedTaskId(dataset?.source_project?.id ?? null);
+    setOfflineFormat(dataset?.offline_format || "");
   }, [isConfigMode, dataset]);
+
+  const formatDateYmd = (dateObj) => {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const d = String(dateObj.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  };
+
+  useEffect(() => {
+    if (sourceType !== "data_platform") return;
+    if (platformStartTime && platformLastTime) return;
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const monthAgo = new Date(yesterday);
+    monthAgo.setMonth(monthAgo.getMonth() - 1);
+    setPlatformStartTime((prev) => prev || formatDateYmd(monthAgo));
+    setPlatformLastTime((prev) => prev || formatDateYmd(yesterday));
+  }, [sourceType, platformStartTime, platformLastTime]);
+
+  const applyPlatformRange = (rangeType) => {
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    let start = new Date(yesterday);
+    if (rangeType === "month") start.setMonth(start.getMonth() - 1);
+    if (rangeType === "half_year") start.setMonth(start.getMonth() - 6);
+    if (rangeType === "year") start.setMonth(start.getMonth() - 12);
+    if (rangeType === "week") start.setDate(start.getDate() - 7);
+    if (rangeType === "day") start = new Date(yesterday);
+    setPlatformStartTime(formatDateYmd(start));
+    setPlatformLastTime(formatDateYmd(yesterday));
+  };
+
+  const previewPlatformData = async () => {
+    setPlatformPreviewLoading(true);
+    try {
+      const res = await api.callApi("datasetsPreviewFromDataPlatform", {
+        body: {
+          api_url: platformApiUrl,
+          start_time: platformStartTime,
+          last_time: platformLastTime,
+          size: platformSize,
+        },
+      });
+      setPlatformPreviewRows(res?.results || []);
+    } catch (error) {
+      setPlatformPreviewRows([]);
+      toast?.show({ message: error?.error || "预览失败", type: ToastType.error });
+    } finally {
+      setPlatformPreviewLoading(false);
+    }
+  };
 
   useLayoutEffect(() => {
     if (!taskScenarioDropdownOpen || !taskScenarioTriggerRef.current) {
@@ -591,8 +701,26 @@ const DatasetImportConfigModal = ({ api, mode = "create", dataset = null, scenar
   }, [api, taskSearch, taskScenario, toast, isConfigMode, dataset]);
 
   useEffect(() => {
+    if (sourceType !== "annotation_task") return;
     loadTasks();
-  }, [loadTasks]);
+  }, [loadTasks, sourceType]);
+
+  useEffect(() => {
+    if (sourceType !== "offline_dataset") return;
+    api
+      .callApi("datasetsOfflineImportFormats")
+      .then((res) => {
+        const list = Array.isArray(res) ? res : [];
+        setOfflineFormats(list);
+        setOfflineFormat((prev) => {
+          if (prev && list.some((item) => item?.name === prev)) return prev;
+          return list[0]?.name || "";
+        });
+      })
+      .catch(() => {
+        setOfflineFormats([]);
+      });
+  }, [api, sourceType]);
 
   const selectedTask = tasks.find((item) => String(item.id) === String(selectedTaskId));
 
@@ -646,34 +774,91 @@ const DatasetImportConfigModal = ({ api, mode = "create", dataset = null, scenar
       toast?.show({ message: "已发布数据集仅支持查看配置", type: ToastType.warning });
       return;
     }
-    if (!selectedTask) {
-      toast?.show({ message: "请先选择标注任务", type: ToastType.warning });
-      return;
-    }
-    if (sourceType !== "annotation_task") {
-      toast?.show({ message: "当前仅支持从标注任务导入", type: ToastType.warning });
+    const trimmedDatasetName = datasetName.trim();
+    if (!trimmedDatasetName) {
+      toast?.show({ message: "请先填写数据集名称", type: ToastType.warning });
       return;
     }
     setSaving(true);
     try {
-      const body = {
-        source_type: sourceType,
-        source_project_id: selectedTask.id,
-        name: datasetName.trim() || undefined,
-        save_as_draft: saveAsDraft,
-      };
-      if (isConfigMode) {
-        await api.callApi("datasetsConfigureFromTask", {
-          body: {
-            dataset_id: dataset?.id,
-            ...body,
-          },
-        });
+      if (sourceType === "annotation_task") {
+        if (!selectedTask) {
+          toast?.show({ message: "请先选择标注任务", type: ToastType.warning });
+          return;
+        }
+        const body = {
+          source_type: sourceType,
+          source_project_id: selectedTask.id,
+          name: trimmedDatasetName,
+          save_as_draft: saveAsDraft,
+        };
+        if (isConfigMode) {
+          await api.callApi("datasetsConfigureFromTask", {
+            body: {
+              dataset_id: dataset?.id,
+              ...body,
+            },
+          });
+        } else {
+          await api.callApi("datasetsImportFromTask", { body });
+        }
+      } else if (sourceType === "offline_dataset") {
+        if (!offlineFormat) {
+          toast?.show({ message: "请选择数据集格式", type: ToastType.warning });
+          return;
+        }
+        if (!saveAsDraft && !offlineZipFile && !dataset?.offline_zip) {
+          toast?.show({ message: "立即发布需要上传压缩包", type: ToastType.warning });
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("source_type", sourceType);
+        formData.append("offline_format", offlineFormat);
+        formData.append("save_as_draft", String(saveAsDraft));
+        formData.append("name", trimmedDatasetName);
+        if (offlineZipFile) formData.append("offline_zip", offlineZipFile);
+        if (isConfigMode) formData.append("dataset_id", String(dataset?.id));
+
+        if (isConfigMode) {
+          await api.callApi("datasetsConfigureFromOffline", { body: formData });
+        } else {
+          await api.callApi("datasetsImportFromOffline", { body: formData });
+        }
+      } else if (sourceType === "data_platform") {
+        if (!platformApiUrl.trim()) {
+          toast?.show({ message: "请填写数据治理平台网址", type: ToastType.warning });
+          return;
+        }
+        if (!platformStartTime || !platformLastTime) {
+          toast?.show({ message: "请设置同步日期范围", type: ToastType.warning });
+          return;
+        }
+        const body = {
+          source_type: sourceType,
+          name: trimmedDatasetName,
+          save_as_draft: saveAsDraft,
+          api_url: platformApiUrl.trim(),
+          start_time: platformStartTime,
+          last_time: platformLastTime,
+          size: Number(platformSize || 100),
+        };
+        if (isConfigMode) {
+          await api.callApi("datasetsConfigureFromDataPlatform", {
+            body: {
+              dataset_id: dataset?.id,
+              ...body,
+            },
+          });
+        } else {
+          await api.callApi("datasetsImportFromDataPlatform", { body });
+        }
       } else {
-        await api.callApi("datasetsImportFromTask", { body });
+        toast?.show({ message: "当前导入方式暂未开放", type: ToastType.warning });
+        return;
       }
       toast?.show({
-        message: saveAsDraft ? "草稿保存成功" : "数据集发布成功",
+        message: saveAsDraft ? "草稿保存成功" : sourceType === "offline_dataset" ? "已开始导入" : "数据集发布成功",
         type: ToastType.success,
       });
       onSuccess?.();
@@ -685,27 +870,44 @@ const DatasetImportConfigModal = ({ api, mode = "create", dataset = null, scenar
   };
 
   return (
-    <div className={rootClass.elem("overlay")}>
-      <div className={rootClass.elem("modal").mod({ import: true })}>
-        <div className={rootClass.elem("modal-header")}>
-          <div>
-            <Typography variant="h4">{isConfigMode ? "配置数据集" : "导入生成数据集"}</Typography>
-            <div className={rootClass.elem("modal-subtitle")}>
-              {isConfigMode
-                ? editable
-                  ? "复用导入页面修改配置，支持保存草稿或发布"
-                  : "当前数据集已发布，仅支持查看配置"
-                : "从已完成标注任务创建高质量数据集"}
+    <div className={rootClass.elem("import-panel")}>
+      <div className={rootClass.elem("import-panel-header")}>
+        <div>
+          <Typography variant="h4">{isConfigMode ? "配置数据集" : "导入生成数据集"}</Typography>
+          <div className={rootClass.elem("modal-subtitle")}>
+            {isConfigMode
+              ? editable
+                ? "复用导入页面修改配置，支持保存草稿或发布"
+                : "当前数据集已发布，仅支持查看配置"
+              : "按导入方式配置参数并创建高质量数据集"}
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          size="small"
+          className={rootClass.elem("import-back-btn").toClassName()}
+          onClick={onBack}
+        >
+          返回到数据集列表
+        </Button>
+      </div>
+      <div className={rootClass.elem("import-panel-body")}>
+          <div className={rootClass.elem("modal-section")}>
+            <div className={rootClass.elem("modal-section-title")}>1. 数据集名称</div>
+            <div className={rootClass.elem("modal-section-hint")}>数据集名称为必填项，提交前必须填写。</div>
+            <div className={rootClass.elem("field-label")}>数据集名称（必填）</div>
+            <div className={rootClass.elem("table-wrap")}>
+              <Input
+                value={datasetName}
+                onChange={(e) => editable && setDatasetName(e.target.value)}
+                disabled={!editable}
+                placeholder="请输入数据集名称"
+              />
             </div>
           </div>
-          <Button variant="ghost" size="small" onClick={onClose}>
-            ×
-          </Button>
-        </div>
-        <div className={rootClass.elem("modal-body").mod({ import: true })}>
           <div className={rootClass.elem("modal-section")}>
-            <div className={rootClass.elem("modal-section-title")}>第1部分：导入方式</div>
-            <div className={rootClass.elem("modal-section-hint")}>本期仅支持从标注任务导入，数据平台入口预留。</div>
+            <div className={rootClass.elem("modal-section-title")}>2. 导入方式</div>
+            <div className={rootClass.elem("modal-section-hint")}>支持标注任务、离线数据集和数据治理平台三种导入方式。</div>
             <Select
               value={sourceType}
               onChange={(value) => {
@@ -715,14 +917,16 @@ const DatasetImportConfigModal = ({ api, mode = "create", dataset = null, scenar
               disabled={!editable}
               triggerClassName={rootClass.elem("source-type-select-trigger").toClassName()}
               options={[
-                { value: "annotation_task", label: "从标注任务" },
-                { value: "data_platform", label: "从数据平台（预留）" },
+                { value: "annotation_task", label: "标注任务" },
+                { value: "offline_dataset", label: "离线数据集" },
+                { value: "data_platform", label: "数据治理平台" },
               ]}
             />
           </div>
 
+          {sourceType === "annotation_task" && (
           <div className={rootClass.elem("modal-section")}>
-            <div className={rootClass.elem("modal-section-title")}>第2部分：选取数据</div>
+            <div className={rootClass.elem("modal-section-title")}>3. 选取数据</div>
             <div className={rootClass.elem("modal-section-hint")}>仅展示状态为“已完成”的标注任务。</div>
             <div className={rootClass.elem("inline-filters")}>
               <div className={rootClass.elem("scenario-filter-wrapper")} ref={taskScenarioFilterWrapperRef}>
@@ -847,49 +1051,145 @@ const DatasetImportConfigModal = ({ api, mode = "create", dataset = null, scenar
               />
             </div>
           </div>
-
-          <div className={rootClass.elem("modal-section")}>
-            <div className={rootClass.elem("modal-section-title")}>第3部分：数据集命名</div>
-            <div className={rootClass.elem("field-label")}>数据集名称（可选）</div>
-            <div className={rootClass.elem("field-help")}>不填写时默认使用所选任务名称。</div>
-            <div className={rootClass.elem("table-wrap")}>
-              <Input
-                value={datasetName}
-                onChange={(e) => editable && setDatasetName(e.target.value)}
-                disabled={!editable}
-                placeholder="数据集名称（可选，默认使用任务名称）"
-              />
-            </div>
-          </div>
-        </div>
-        <div className={rootClass.elem("modal-footer")}>
-          <Button variant="ghost" onClick={onClose}>
-            {editable ? "取消" : "关闭"}
-          </Button>
-          {editable && (
-            <>
-              <Button variant="ghost" onClick={() => doImport(true)} disabled={saving}>
-                保存草稿
-              </Button>
-              <Button variant="primary" onClick={() => doImport(false)} disabled={saving}>
-                {isConfigMode ? "发布" : "立即发布"}
-              </Button>
-            </>
           )}
-        </div>
+
+          {sourceType === "offline_dataset" && (
+            <div className={rootClass.elem("modal-section")}>
+              <div className={rootClass.elem("modal-section-title")}>3. 格式和压缩包</div>
+              <div className={rootClass.elem("modal-section-hint")}>选择离线数据集格式并上传 zip 压缩包。</div>
+              <div className={rootClass.elem("field-label")}>数据集格式</div>
+              <Select
+                value={offlineFormat}
+                onChange={(value) => editable && setOfflineFormat(value)}
+                disabled={!editable}
+                triggerClassName={rootClass.elem("offline-format-select-trigger").toClassName()}
+                options={offlineFormats.map((item) => ({
+                  value: item.name,
+                  label: item.title || item.name,
+                }))}
+              />
+              <div className={rootClass.elem("field-label")} style={{ marginTop: 12 }}>压缩包文件（zip）</div>
+              <input
+                type="file"
+                accept=".zip,application/zip"
+                disabled={!editable}
+                onChange={(e) => {
+                  if (!editable) return;
+                  const file = e?.target?.files?.[0] || null;
+                  setOfflineZipFile(file);
+                }}
+              />
+              {isConfigMode && dataset?.offline_zip && !offlineZipFile && (
+                <div className={rootClass.elem("field-help")}>未重传时将继续使用现有压缩包。</div>
+              )}
+            </div>
+          )}
+
+          {sourceType === "data_platform" && (
+            <div className={rootClass.elem("modal-section")}>
+              <div className={rootClass.elem("modal-section-title")}>3. 参数配置与搜索预览</div>
+              <div className={rootClass.elem("modal-section-hint")}>预览固定使用 page=1 且 size=10。</div>
+              <div className={rootClass.elem("field-label")}>网址</div>
+              <Input
+                value={platformApiUrl}
+                onChange={(e) => editable && setPlatformApiUrl(e.target.value)}
+                disabled={!editable}
+                placeholder="http://203.83.234.27:8098/data-service/api/zlyj"
+              />
+              <div className={rootClass.elem("field-label")} style={{ marginTop: 12 }}>开始日期</div>
+              <Input
+                type="date"
+                value={platformStartTime}
+                onChange={(e) => editable && setPlatformStartTime(e.target.value)}
+                disabled={!editable}
+              />
+              <div className={rootClass.elem("field-label")} style={{ marginTop: 12 }}>结束日期</div>
+              <Input
+                type="date"
+                value={platformLastTime}
+                onChange={(e) => editable && setPlatformLastTime(e.target.value)}
+                disabled={!editable}
+              />
+              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <Button variant="ghost" size="small" onClick={() => applyPlatformRange("month")} disabled={!editable}>
+                  最近1个月
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  onClick={() => applyPlatformRange("half_year")}
+                  disabled={!editable}
+                >
+                  最近半年
+                </Button>
+                <Button variant="ghost" size="small" onClick={() => applyPlatformRange("year")} disabled={!editable}>
+                  最近1年
+                </Button>
+                <Button variant="ghost" size="small" onClick={() => applyPlatformRange("week")} disabled={!editable}>
+                  最近1周
+                </Button>
+                <Button variant="ghost" size="small" onClick={() => applyPlatformRange("day")} disabled={!editable}>
+                  最近1天
+                </Button>
+              </div>
+              <div className={rootClass.elem("field-label")} style={{ marginTop: 12 }}>每次请求条数（size）</div>
+              <Input
+                type="number"
+                min={1}
+                max={100}
+                value={platformSize}
+                onChange={(e) => editable && setPlatformSize(Math.min(100, Math.max(1, Number(e.target.value) || 100)))}
+                disabled={!editable}
+              />
+              <div style={{ marginTop: 12 }}>
+                <Button variant="ghost" size="small" onClick={previewPlatformData} disabled={!editable || platformPreviewLoading}>
+                  {platformPreviewLoading ? "搜索中..." : "搜索预览"}
+                </Button>
+              </div>
+              <div className={rootClass.elem("table-wrap")} style={{ marginTop: 12 }}>
+                <DataTable
+                  data={platformPreviewRows}
+                  columns={[
+                    { accessorKey: "name", header: "文件名" },
+                    { accessorKey: "image_url", header: "图片地址" },
+                    { accessorKey: "risk_desc", header: "图像描述" },
+                  ]}
+                  isLoading={platformPreviewLoading}
+                  emptyState={{
+                    title: "暂无预览数据",
+                    description: "请先配置参数并点击“搜索预览”",
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
       </div>
+      {editable && (
+        <div className={rootClass.elem("import-panel-footer")}>
+          <Button variant="ghost" onClick={() => doImport(true)} disabled={saving}>
+            保存草稿
+          </Button>
+          <Button variant="primary" onClick={() => doImport(false)} disabled={saving}>
+            {isConfigMode ? "发布" : "立即发布"}
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
 
 const SOURCE_TYPE_LABELS = {
-  annotation_task: "从标注任务",
-  data_platform: "从数据平台",
+  annotation_task: "标注任务",
+  offline_dataset: "离线数据集",
+  data_platform: "数据治理平台",
 };
 
 const DATASET_STATUS_LABELS = {
   draft: "草稿",
+  importing: "导入中",
   published: "已发布",
+  exception: "异常",
 };
 
 const DatasetDetailModal = ({ dataset, scenarios, onClose }) => {
@@ -992,233 +1292,6 @@ const DatasetDetailModal = ({ dataset, scenarios, onClose }) => {
         <div className={rootClass.elem("modal-footer")}>
           <Button variant="primary" onClick={onClose}>
             关闭
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const ExportFormatModal = ({ api, dataset, onClose }) => {
-  const toast = useToast();
-  const sourceProjectId = dataset?.source_project?.id;
-  const sourceProjectTitle = dataset?.source_project?.title || "-";
-  const sourceTemplateName = dataset?.source_project?.template_id || "-";
-  const sourceTemplateType = dataset?.source_project?.template_category || "-";
-  const templateTypeToChinese = {
-    "Computer Vision": "计算机视觉",
-    "Natural Language Processing": "自然语言处理",
-    "Conversational AI": "对话式AI",
-    Audio: "音频",
-    TimeSeries: "时序",
-  };
-  const sourceTemplateTypeLabel =
-    sourceTemplateType === "-" ? "-" : templateTypeToChinese[sourceTemplateType] || sourceTemplateType;
-  const dataSourceCategory = String(dataset?.data_source_category || "").toLowerCase();
-  const [formats, setFormats] = useState([]);
-  const [selectedFormat, setSelectedFormat] = useState("");
-  const [exporting, setExporting] = useState(false);
-
-  const getPreferredFormatKeywords = useCallback((templateType, templateName) => {
-    const type = String(templateType || "").toLowerCase();
-    const name = String(templateName || "").toLowerCase();
-
-    if (
-      type.includes("computer vision") ||
-      type.includes("图像") ||
-      type.includes("video") ||
-      type.includes("视觉") ||
-      name.includes("bbox") ||
-      name.includes("polygon") ||
-      name.includes("object detection")
-    ) {
-      return ["coco", "yolo", "voc", "pascal", "label me", "json"];
-    }
-
-    if (
-      type.includes("natural language") ||
-      type.includes("nlp") ||
-      type.includes("文本") ||
-      name.includes("text")
-    ) {
-      return ["json", "csv", "conll", "tsv"];
-    }
-
-    if (type.includes("audio") || type.includes("语音") || name.includes("audio")) {
-      return ["json", "csv"];
-    }
-
-    if (type.includes("time") || type.includes("时序") || name.includes("time series")) {
-      return ["json", "csv"];
-    }
-
-    return ["json"];
-  }, []);
-
-  const sortFormatsByTemplate = useCallback(
-    (formatList) => {
-      const keywords = getPreferredFormatKeywords(sourceTemplateType, sourceTemplateName);
-      if (!Array.isArray(formatList) || formatList.length <= 1 || keywords.length === 0) return formatList || [];
-
-      return formatList
-        .map((item, index) => {
-          const text = `${item?.name || ""} ${item?.title || ""}`.toLowerCase();
-          const hitIndex = keywords.findIndex((kw) => text.includes(kw));
-          return { item, index, hitIndex };
-        })
-        .sort((a, b) => {
-          const aHit = a.hitIndex >= 0;
-          const bHit = b.hitIndex >= 0;
-          if (aHit !== bHit) return aHit ? -1 : 1;
-          if (aHit && bHit && a.hitIndex !== b.hitIndex) return a.hitIndex - b.hitIndex;
-          return a.index - b.index;
-        })
-        .map((x) => x.item);
-    },
-    [getPreferredFormatKeywords, sourceTemplateName, sourceTemplateType],
-  );
-
-  const filterFormatsByCompatibility = useCallback(
-    (formatList) => {
-      const list = Array.isArray(formatList) ? formatList : [];
-      if (list.length === 0) return [];
-
-      const templateTypeText = String(sourceTemplateType || "").toLowerCase();
-      const templateNameText = String(sourceTemplateName || "").toLowerCase();
-      const isLikelyImageTask =
-        dataSourceCategory.includes("图像") ||
-        dataSourceCategory.includes("image") ||
-        templateTypeText.includes("computer vision") ||
-        templateTypeText.includes("视觉") ||
-        templateTypeText.includes("image") ||
-        templateNameText.includes("bbox") ||
-        templateNameText.includes("polygon") ||
-        templateNameText.includes("object detection");
-
-      if (isLikelyImageTask) return list;
-
-      const imageOnlyKeywords = ["yolo", "coco", "voc", "pascal", "brush", "png"];
-      const filtered = list.filter((item) => {
-        const text = `${item?.name || ""} ${item?.title || ""}`.toLowerCase();
-        return !imageOnlyKeywords.some((kw) => text.includes(kw));
-      });
-
-      return filtered.length > 0 ? filtered : list;
-    },
-    [dataSourceCategory, sourceTemplateName, sourceTemplateType],
-  );
-
-  useEffect(() => {
-    if (!sourceProjectId) return;
-    api
-      .callApi("exportFormats", { params: { pk: sourceProjectId } })
-      .then((data) => {
-        const list = Array.isArray(data) ? data : [];
-        const compatible = filterFormatsByCompatibility(list);
-        const sorted = sortFormatsByTemplate(compatible);
-        setFormats(sorted);
-        setSelectedFormat((prev) => {
-          if (prev && sorted.some((item) => item?.name === prev)) return prev;
-          return sorted[0]?.name || "";
-        });
-      })
-      .catch(() => {
-        setFormats([]);
-      });
-  }, [api, sourceProjectId, sortFormatsByTemplate, filterFormatsByCompatibility]);
-
-  const downloadBlob = (blob, filename) => {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = filename || "dataset-export.json";
-    link.click();
-    URL.revokeObjectURL(link.href);
-  };
-
-  const doExport = async () => {
-    if (!sourceProjectId || !selectedFormat) return;
-    setExporting(true);
-    try {
-      const query = new URLSearchParams({
-        exportType: selectedFormat,
-        full: "1",
-      });
-      if (String(selectedFormat || "").toUpperCase().endsWith("_WITH_IMAGES")) {
-        query.set("download_resources", "true");
-      }
-      const response = await fetch(`${window.APP_SETTINGS.hostname}/api/projects/${sourceProjectId}/export?${query}`, {
-        credentials: "include",
-      });
-      if (!response.ok) {
-        throw new Error("export failed");
-      }
-      const blob = await response.blob();
-      const filename = response.headers.get("filename") || `${dataset.name || "dataset"}-${selectedFormat}.json`;
-      downloadBlob(blob, filename);
-      toast?.show({ message: "导出成功", type: ToastType.success });
-      onClose?.();
-    } catch (error) {
-      toast?.show({ message: "导出失败，请稍后重试", type: ToastType.error });
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  return (
-    <div className={rootClass.elem("overlay")}>
-      <div className={rootClass.elem("modal").mod({ export: true })}>
-        <div className={rootClass.elem("modal-header")}>
-          <div>
-            <Typography variant="h4">选择导出格式</Typography>
-            <div className={rootClass.elem("modal-subtitle")}>{dataset?.name || "-"}</div>
-          </div>
-          <Button variant="ghost" size="small" onClick={onClose}>
-            ×
-          </Button>
-        </div>
-        <div className={rootClass.elem("modal-body").mod({ export: true })}>
-          <div className={rootClass.elem("modal-section")}>
-            <div className={rootClass.elem("modal-section-title")}>导出对象</div>
-            <div className={rootClass.elem("detail-grid")}>
-              <div className={rootClass.elem("detail-item")}>
-                <div className={rootClass.elem("detail-item-label")}>数据集</div>
-                <div className={rootClass.elem("detail-item-value")}>{dataset?.name || "-"}</div>
-              </div>
-              <div className={rootClass.elem("detail-item")}>
-                <div className={rootClass.elem("detail-item-label")}>来源任务</div>
-                <div className={rootClass.elem("detail-item-value")}>{sourceProjectTitle}</div>
-              </div>
-              <div className={rootClass.elem("detail-item")}>
-                <div className={rootClass.elem("detail-item-label")}>标注模板名称</div>
-                <div className={rootClass.elem("detail-item-value")}>{sourceTemplateName}</div>
-              </div>
-              <div className={rootClass.elem("detail-item")}>
-                <div className={rootClass.elem("detail-item-label")}>标注模板类型</div>
-                <div className={rootClass.elem("detail-item-value")}>{sourceTemplateTypeLabel}</div>
-              </div>
-            </div>
-          </div>
-          <div className={rootClass.elem("modal-section")}>
-            <div className={rootClass.elem("modal-section-title")}>导出配置</div>
-            <div className={rootClass.elem("field-label")}>导出格式</div>
-            <Select
-              value={selectedFormat}
-              onChange={setSelectedFormat}
-              triggerClassName={rootClass.elem("export-format-select-trigger").toClassName()}
-              options={formats.map((item) => ({
-                value: item.name,
-                label: item.title || item.name,
-              }))}
-            />
-            {formats.length === 0 && <div className={rootClass.elem("field-help")}>暂无可用导出格式</div>}
-          </div>
-        </div>
-        <div className={rootClass.elem("modal-footer")}>
-          <Button variant="ghost" onClick={onClose}>
-            取消
-          </Button>
-          <Button variant="primary" onClick={doExport} disabled={exporting || !selectedFormat}>
-            {exporting ? "导出中..." : "导出"}
           </Button>
         </div>
       </div>

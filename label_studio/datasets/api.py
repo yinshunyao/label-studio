@@ -1,14 +1,31 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
 import logging
+import os
+import uuid
+import zipfile
+from collections import defaultdict
+from copy import deepcopy
+import shutil
+import ujson as json
 import re
+from urllib.parse import quote, urljoin
+from xml.sax.saxutils import escape as xml_escape
+from django.conf import settings
 from django.http import Http404
+from django.db.models import Q
+from django.urls import reverse
+from core.redis import start_job_async_or_sync
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.response import Response
 from core.permissions import ViewClassPermission, all_permissions
+from rest_framework.exceptions import ValidationError
+from label_studio_sdk.converter import Converter
 from .models import Dataset, DatasetTask
 from .serializers import DatasetSerializer, DatasetListSerializer
+from data_sources.utils import normalize_governance_config, preview_governance_files, fetch_governance_page
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +77,7 @@ def _protocol_label_by_storage(storage_type):
         'mysql': 'MySQL',
         'postgresql': 'PostgreSQL',
         'client': 'HTTP',
+        'governance_platform': 'HTTP',
     }
     return mapping.get(storage_type, str(storage_type or '').upper() or 'UNKNOWN')
 
@@ -133,6 +151,997 @@ def _resolve_scenario_ids_for_filter(raw_value):
     return direct_ids
 
 
+def _parse_bool(value, default=False):
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {'1', 'true', 'yes', 'y', 'on'}:
+        return True
+    if text in {'0', 'false', 'no', 'n', 'off'}:
+        return False
+    return default
+
+
+def _parse_positive_int(value, default, max_value=None):
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    if parsed <= 0:
+        return default
+    if max_value is not None:
+        return min(parsed, max_value)
+    return parsed
+
+
+def _get_required_dataset_name(request_data):
+    dataset_name = (request_data.get('name') or '').strip()
+    if not dataset_name:
+        raise ValidationError('name is required')
+    return dataset_name
+
+
+def _normalize_export_task_data_value(value):
+    if not isinstance(value, str):
+        if isinstance(value, list):
+            return [_normalize_export_task_data_value(item) for item in value]
+        if isinstance(value, dict):
+            return {key: _normalize_export_task_data_value(val) for key, val in value.items()}
+        return value
+    text = value.strip()
+    if not text:
+        return value
+    if text.startswith('http://') or text.startswith('https://'):
+        return text
+    if text.startswith('local-storage://'):
+        try:
+            from data_sources.local_storage_access import extract_relative_path
+
+            relative_path = extract_relative_path(text)
+            if not relative_path:
+                return text
+            api_path = reverse('data_sources:local-storage-preview') + f'?path={quote(relative_path)}'
+            return urljoin(settings.HOSTNAME, api_path)
+        except Exception:
+            logger.debug('Failed converting local-storage path to HTTP URL', exc_info=True)
+            return text
+    if text.startswith('/'):
+        return urljoin(settings.HOSTNAME, text)
+    return value
+
+
+def _normalize_export_task_data(task_data):
+    if not isinstance(task_data, dict):
+        return {}
+    return {key: _normalize_export_task_data_value(val) for key, val in task_data.items()}
+
+
+def _extract_first_http_url(value):
+    if isinstance(value, str):
+        if value.startswith('http://') or value.startswith('https://'):
+            return value
+        return ''
+    if isinstance(value, list):
+        for item in value:
+            found = _extract_first_http_url(item)
+            if found:
+                return found
+        return ''
+    if isinstance(value, dict):
+        for _, item in value.items():
+            found = _extract_first_http_url(item)
+            if found:
+                return found
+    return ''
+
+
+def _pick_primary_file_url(task_data):
+    if not isinstance(task_data, dict):
+        return ''
+    for _, value in task_data.items():
+        found = _extract_first_http_url(value)
+        if found:
+            return found
+    return ''
+
+
+def _parse_data_platform_image_url(raw_value):
+    if isinstance(raw_value, list):
+        first = raw_value[0] if raw_value else {}
+    elif isinstance(raw_value, str):
+        try:
+            parsed = json.loads(raw_value)
+            first = parsed[0] if isinstance(parsed, list) and parsed else {}
+        except Exception:
+            return raw_value if raw_value.startswith('http') else ''
+    else:
+        first = {}
+    if isinstance(first, dict):
+        value = str(first.get('url') or '').strip()
+        return value if value.startswith('http') else ''
+    return ''
+
+
+def _build_data_platform_tasks(rows):
+    tasks = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        image_url = _parse_data_platform_image_url(row.get('image_url'))
+        if not image_url:
+            continue
+        risk_desc = str(row.get('risk_desc') or '').strip()
+        tasks.append(
+            {
+                'data': {
+                    'image': image_url,
+                    'description': risk_desc,
+                }
+            }
+        )
+    return tasks
+
+
+def _build_data_platform_label_config():
+    return (
+        '<View>'
+        '<Image name="image" value="$image"/>'
+        '<TextArea name="description" value="$description" editable="false" rows="3"/>'
+        '</View>'
+    )
+
+
+def _get_offline_import_formats():
+    converter = Converter(config={}, project_dir=None)
+    formats = []
+    for format_key, format_info in converter.all_formats().items():
+        name_upper = format_key.name.upper()
+        if name_upper == 'JSON':
+            pass
+        elif name_upper.startswith('COCO'):
+            pass
+        elif name_upper.startswith('YOLO') and 'OBB' not in name_upper:
+            pass
+        else:
+            continue
+        data = deepcopy(format_info)
+        data['name'] = format_key.name
+        formats.append(data)
+    return sorted(formats, key=lambda x: str(x.get('title') or x.get('name') or '').lower())
+
+
+def _normalize_import_tasks(tasks):
+    if isinstance(tasks, dict):
+        tasks = [tasks]
+    if not isinstance(tasks, list):
+        raise ValidationError('离线数据集 JSON 内容必须是数组或对象')
+    normalized = []
+    for task in tasks:
+        if not isinstance(task, dict):
+            raise ValidationError('离线数据集 JSON 中每条任务必须是对象')
+        if not task.get('data'):
+            task = {'data': task}
+        if not isinstance(task['data'], dict):
+            raise ValidationError('离线数据集 JSON 中 task.data 必须是对象')
+        normalized.append(task)
+    return normalized
+
+
+def _safe_extract_zip(zip_path, dataset_id):
+    extract_dir = os.path.join(settings.BASE_DATA_DIR, 'data', 'datasets', str(dataset_id), uuid.uuid4().hex)
+    os.makedirs(extract_dir, exist_ok=True)
+
+    with zipfile.ZipFile(zip_path, 'r') as zf:
+        zf.extractall(extract_dir)
+    return extract_dir
+
+
+def _materialize_offline_media_files(extract_dir, dataset_id):
+    """
+    Copy extracted media files to platform-standard local storage path:
+    DATA_ROOT_DIR/data-sources/{dataset_id}/...
+    Returns absolute-path -> local-storage-uri mapping.
+    """
+    media_exts = {'.jpg', '.jpeg', '.png', '.bmp', '.webp', '.gif', '.mp4', '.avi', '.mov', '.wav', '.mp3', '.flac'}
+    target_root = os.path.join(settings.DATA_ROOT_DIR, 'data-sources', str(dataset_id))
+    os.makedirs(target_root, exist_ok=True)
+
+    abs_to_uri = {}
+    used_names = set()
+    for root, _, files in os.walk(extract_dir):
+        for filename in files:
+            ext = os.path.splitext(filename.lower())[1]
+            if ext not in media_exts:
+                continue
+            source_path = os.path.join(root, filename)
+            rel_from_extract = os.path.relpath(source_path, extract_dir).replace('\\', '/')
+            safe_rel = rel_from_extract.lstrip('./')
+            base_name = os.path.basename(safe_rel)
+            if not base_name:
+                continue
+            if base_name in used_names:
+                stem, ext_name = os.path.splitext(base_name)
+                base_name = f'{stem}_{uuid.uuid4().hex[:8]}{ext_name}'
+            used_names.add(base_name)
+
+            target_path = os.path.join(target_root, base_name)
+            try:
+                shutil.copy2(source_path, target_path)
+            except Exception:
+                logger.debug(f'Failed copying offline media file: {source_path} -> {target_path}', exc_info=True)
+                continue
+            uri = f'local-storage://data-sources/{dataset_id}/{base_name}'
+            abs_to_uri[os.path.abspath(source_path)] = uri
+    return abs_to_uri
+
+
+def _build_media_index(extract_dir):
+    media_exts = {'.jpg', '.jpeg', '.png', '.bmp', '.webp', '.gif'}
+    by_name = {}
+    by_stem = defaultdict(list)
+    for root, _, files in os.walk(extract_dir):
+        for filename in files:
+            full_path = os.path.join(root, filename)
+            lower_name = filename.lower()
+            ext = os.path.splitext(lower_name)[1]
+            if ext not in media_exts:
+                continue
+            by_name[filename] = full_path
+            by_name[lower_name] = full_path
+            stem = os.path.splitext(lower_name)[0]
+            by_stem[stem].append(full_path)
+    return by_name, by_stem
+
+
+def _to_local_storage_uri(file_path):
+    abs_path = os.path.abspath(file_path)
+    data_root = os.path.abspath(settings.DATA_ROOT_DIR)
+    if abs_path.startswith(data_root + os.sep) or abs_path == data_root:
+        rel_path = os.path.relpath(abs_path, data_root).replace('\\', '/')
+        return f'local-storage://{rel_path}'
+    return abs_path
+
+
+def _find_first_json(extract_dir):
+    for root, _, files in os.walk(extract_dir):
+        for filename in files:
+            lower_name = filename.lower()
+            if not lower_name.endswith('.json'):
+                continue
+            if lower_name.endswith('-info.json'):
+                continue
+            return os.path.join(root, filename)
+    return None
+
+
+def _find_coco_json(extract_dir):
+    preferred = ['result.json', 'annotations.json', 'coco.json', 'instances.json']
+    all_json = []
+    for root, _, files in os.walk(extract_dir):
+        for filename in files:
+            if not filename.lower().endswith('.json'):
+                continue
+            full_path = os.path.join(root, filename)
+            all_json.append(full_path)
+            if filename.lower() in preferred:
+                return full_path
+    for path in all_json:
+        try:
+            with open(path, 'r', encoding='utf-8') as fp:
+                data = json.load(fp)
+            if isinstance(data, dict) and 'images' in data and 'annotations' in data and 'categories' in data:
+                return path
+        except Exception:
+            continue
+    return all_json[0] if all_json else None
+
+
+def _build_detection_label_config(label_names):
+    labels_xml = ''.join(f'<Label value="{xml_escape(str(name))}"/>' for name in label_names if str(name).strip())
+    if not labels_xml:
+        labels_xml = '<Label value="object"/>'
+    return (
+        '<View>'
+        '<Image name="image" value="$image"/>'
+        '<RectangleLabels name="label" toName="image">'
+        f'{labels_xml}'
+        '</RectangleLabels>'
+        '</View>'
+    )
+
+
+def _build_rect_result(x, y, w, h, image_w, image_h, label_name):
+    if image_w <= 0 or image_h <= 0:
+        return None
+    x_pct = max(0.0, min(100.0, float(x) / float(image_w) * 100.0))
+    y_pct = max(0.0, min(100.0, float(y) / float(image_h) * 100.0))
+    w_pct = max(0.0, min(100.0, float(w) / float(image_w) * 100.0))
+    h_pct = max(0.0, min(100.0, float(h) / float(image_h) * 100.0))
+    return {
+        'id': uuid.uuid4().hex[:8],
+        'from_name': 'label',
+        'to_name': 'image',
+        'type': 'rectanglelabels',
+        'original_width': int(image_w),
+        'original_height': int(image_h),
+        'value': {
+            'x': x_pct,
+            'y': y_pct,
+            'width': w_pct,
+            'height': h_pct,
+            'rotation': 0,
+            'rectanglelabels': [str(label_name)],
+            'class_name': str(label_name),
+        },
+    }
+
+
+def _load_coco_tasks(extract_dir, copied_media_uri_map):
+    coco_json = _find_coco_json(extract_dir)
+    if not coco_json:
+        raise ValidationError('压缩包中未找到 COCO 标注 JSON 文件')
+
+    with open(coco_json, 'r', encoding='utf-8') as fp:
+        coco = json.load(fp)
+    if not isinstance(coco, dict):
+        raise ValidationError('COCO 文件结构不正确')
+
+    images = coco.get('images') or []
+    annotations = coco.get('annotations') or []
+    categories = coco.get('categories') or []
+    if not isinstance(images, list) or not isinstance(annotations, list) or not isinstance(categories, list):
+        raise ValidationError('COCO 文件缺少 images/annotations/categories 列表')
+
+    media_by_name, media_by_stem = _build_media_index(extract_dir)
+
+    categories_map = {}
+    label_names = []
+    for item in categories:
+        if not isinstance(item, dict):
+            continue
+        cid = item.get('id')
+        cname = str(item.get('name') or f'class_{cid}')
+        categories_map[cid] = cname
+        if cname not in label_names:
+            label_names.append(cname)
+
+    image_map = {}
+    for item in images:
+        if not isinstance(item, dict):
+            continue
+        image_id = item.get('id')
+        if image_id is None:
+            continue
+        file_name = str(item.get('file_name') or '')
+        width = int(item.get('width') or 0)
+        height = int(item.get('height') or 0)
+        direct = os.path.join(os.path.dirname(coco_json), file_name) if file_name else None
+        resolved = None
+        if direct and os.path.exists(direct):
+            resolved = direct
+        elif file_name and file_name in media_by_name:
+            resolved = media_by_name[file_name]
+        elif file_name and file_name.lower() in media_by_name:
+            resolved = media_by_name[file_name.lower()]
+        else:
+            stem = os.path.splitext(os.path.basename(file_name).lower())[0]
+            candidates = media_by_stem.get(stem) or []
+            if candidates:
+                resolved = candidates[0]
+        if not resolved:
+            continue
+        image_map[image_id] = {
+            'path': resolved,
+            'width': width,
+            'height': height,
+        }
+
+    ann_by_image = defaultdict(list)
+    for ann in annotations:
+        if not isinstance(ann, dict):
+            continue
+        image_id = ann.get('image_id')
+        bbox = ann.get('bbox')
+        if image_id is None or not isinstance(bbox, list) or len(bbox) < 4:
+            continue
+        ann_by_image[image_id].append(ann)
+
+    # 去重策略：按标准化媒体路径聚合，避免同一图片被重复导入多条任务。
+    grouped_images = {}
+    for image_id, image_info in image_map.items():
+        image_uri = copied_media_uri_map.get(os.path.abspath(image_info['path'])) or _to_local_storage_uri(image_info['path'])
+        group = grouped_images.setdefault(
+            image_uri,
+            {
+                'image_ids': [],
+                'width': int(image_info.get('width') or 0),
+                'height': int(image_info.get('height') or 0),
+            },
+        )
+        group['image_ids'].append(image_id)
+        if group['width'] <= 0 and int(image_info.get('width') or 0) > 0:
+            group['width'] = int(image_info.get('width') or 0)
+        if group['height'] <= 0 and int(image_info.get('height') or 0) > 0:
+            group['height'] = int(image_info.get('height') or 0)
+
+    tasks = []
+    for image_uri, grouped in grouped_images.items():
+        result = []
+        seen_ann_keys = set()
+        for image_id in grouped['image_ids']:
+            source_image_info = image_map.get(image_id) or {}
+            image_w = int(source_image_info.get('width') or grouped['width'] or 0)
+            image_h = int(source_image_info.get('height') or grouped['height'] or 0)
+            for ann in ann_by_image.get(image_id, []):
+                bbox = ann.get('bbox') or []
+                if len(bbox) < 4:
+                    continue
+                category_id = ann.get('category_id')
+                ann_id = ann.get('id')
+                if ann_id is not None:
+                    ann_key = ('id', ann_id)
+                else:
+                    ann_key = (
+                        'bbox',
+                        round(float(bbox[0]), 6),
+                        round(float(bbox[1]), 6),
+                        round(float(bbox[2]), 6),
+                        round(float(bbox[3]), 6),
+                        category_id,
+                    )
+                if ann_key in seen_ann_keys:
+                    continue
+                seen_ann_keys.add(ann_key)
+
+                label_name = categories_map.get(category_id, f'class_{category_id}')
+                region = _build_rect_result(
+                    x=bbox[0],
+                    y=bbox[1],
+                    w=bbox[2],
+                    h=bbox[3],
+                    image_w=image_w,
+                    image_h=image_h,
+                    label_name=label_name,
+                )
+                if region:
+                    result.append(region)
+
+        task_data = {'image': image_uri}
+        task = {'data': task_data}
+        if result:
+            task['annotations'] = [{'result': result}]
+        tasks.append(task)
+
+    if not tasks:
+        raise ValidationError('COCO 压缩包未解析到可导入任务')
+    return tasks, _build_detection_label_config(label_names)
+
+
+def _load_yaml_content(path):
+    try:
+        import yaml
+    except Exception:
+        yaml = None
+    with open(path, 'r', encoding='utf-8') as fp:
+        content = fp.read()
+    if yaml:
+        parsed = yaml.safe_load(content) or {}
+        return parsed if isinstance(parsed, dict) else {}
+    # Fallback: try JSON compatible YAML subset.
+    try:
+        parsed = json.loads(content)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        # Simple YAML fallback for `names` parsing.
+        result = {}
+        lines = content.splitlines()
+        names_list = []
+        names_map = {}
+        in_names_block = False
+        for raw in lines:
+            line = raw.strip()
+            if not line or line.startswith('#'):
+                continue
+            if line.startswith('names:'):
+                in_names_block = True
+                tail = line[len('names:') :].strip()
+                if tail.startswith('[') and tail.endswith(']'):
+                    inner = tail[1:-1].strip()
+                    if inner:
+                        names_list = [x.strip().strip('"').strip("'") for x in inner.split(',')]
+                continue
+            if not in_names_block:
+                continue
+            if line.startswith('- '):
+                names_list.append(line[2:].strip().strip('"').strip("'"))
+                continue
+            if ':' in line:
+                key, value = line.split(':', 1)
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key.isdigit():
+                    names_map[int(key)] = value
+                    continue
+            # Break when leaving names block
+            if in_names_block and not line.startswith('- '):
+                in_names_block = False
+        if names_map:
+            result['names'] = names_map
+        elif names_list:
+            result['names'] = names_list
+        return result
+
+
+def _detect_yolo_names(extract_dir):
+    yaml_path = None
+    for root, _, files in os.walk(extract_dir):
+        for filename in files:
+            if filename.lower() in {'data.yaml', 'data.yml', 'dataset.yaml', 'dataset.yml'}:
+                yaml_path = os.path.join(root, filename)
+                break
+        if yaml_path:
+            break
+    names = {}
+    if yaml_path:
+        data = _load_yaml_content(yaml_path)
+        raw_names = data.get('names')
+        if isinstance(raw_names, list):
+            for idx, name in enumerate(raw_names):
+                names[int(idx)] = str(name)
+        elif isinstance(raw_names, dict):
+            for key, value in raw_names.items():
+                try:
+                    names[int(key)] = str(value)
+                except Exception:
+                    continue
+    return names
+
+
+def _detect_yolo_names_from_classes_txt(extract_dir):
+    classes_path = None
+    for root, _, files in os.walk(extract_dir):
+        for filename in files:
+            if filename.lower() == 'classes.txt':
+                classes_path = os.path.join(root, filename)
+                break
+        if classes_path:
+            break
+    names = {}
+    if not classes_path:
+        return names
+
+    try:
+        with open(classes_path, 'r', encoding='utf-8') as fp:
+            lines = fp.readlines()
+    except Exception:
+        logger.debug(f'Failed to read classes.txt: {classes_path}', exc_info=True)
+        return names
+
+    idx = 0
+    for line in lines:
+        text = (line or '').strip()
+        if not text:
+            continue
+        names[idx] = text
+        idx += 1
+    return names
+
+
+def _read_image_size(path):
+    try:
+        from PIL import Image
+        with Image.open(path) as img:
+            return int(img.width), int(img.height)
+    except Exception:
+        return None
+
+
+def _load_yolo_tasks(extract_dir, copied_media_uri_map):
+    _, media_by_stem = _build_media_index(extract_dir)
+    label_names_map = _detect_yolo_names(extract_dir)
+    if not label_names_map:
+        # Fallback for standard YOLO datasets with classes.txt only.
+        label_names_map = _detect_yolo_names_from_classes_txt(extract_dir)
+
+    label_txt_files = []
+    for root, _, files in os.walk(extract_dir):
+        for filename in files:
+            if not filename.lower().endswith('.txt'):
+                continue
+            if filename.lower() in {'classes.txt'}:
+                continue
+            full_path = os.path.join(root, filename)
+            label_txt_files.append(full_path)
+
+    tasks = []
+    label_names = set(label_names_map.values())
+    for txt_path in sorted(label_txt_files):
+        stem = os.path.splitext(os.path.basename(txt_path).lower())[0]
+        candidates = media_by_stem.get(stem) or []
+        if not candidates:
+            continue
+        image_path = candidates[0]
+        size = _read_image_size(image_path)
+        if not size:
+            continue
+        image_w, image_h = size
+
+        result = []
+        with open(txt_path, 'r', encoding='utf-8') as fp:
+            for line in fp:
+                line = line.strip()
+                if not line:
+                    continue
+                parts = line.split()
+                if len(parts) < 5:
+                    continue
+                try:
+                    class_id = int(float(parts[0]))
+                    cx = float(parts[1])
+                    cy = float(parts[2])
+                    w = float(parts[3])
+                    h = float(parts[4])
+                except Exception:
+                    continue
+
+                label_name = label_names_map.get(class_id, f'class_{class_id}')
+                label_names.add(label_name)
+                x = (cx - w / 2.0) * image_w
+                y = (cy - h / 2.0) * image_h
+                bw = w * image_w
+                bh = h * image_h
+                region = _build_rect_result(
+                    x=x,
+                    y=y,
+                    w=bw,
+                    h=bh,
+                    image_w=image_w,
+                    image_h=image_h,
+                    label_name=label_name,
+                )
+                if region:
+                    result.append(region)
+
+        uri = copied_media_uri_map.get(os.path.abspath(image_path)) or _to_local_storage_uri(image_path)
+        task = {'data': {'image': uri}}
+        if result:
+            task['annotations'] = [{'result': result}]
+        tasks.append(task)
+
+    # Include unlabeled images to keep sample completeness.
+    labeled_stems = {os.path.splitext(os.path.basename(t['data']['image']).lower())[0] for t in tasks if t.get('data')}
+    for stem, paths in media_by_stem.items():
+        if stem in labeled_stems:
+            continue
+        if not paths:
+            continue
+        uri = copied_media_uri_map.get(os.path.abspath(paths[0])) or _to_local_storage_uri(paths[0])
+        tasks.append({'data': {'image': uri}})
+
+    if not tasks:
+        raise ValidationError('YOLO 压缩包未解析到可导入任务')
+    return tasks, _build_detection_label_config(sorted(label_names) if label_names else ['object'])
+
+
+def _rewrite_json_task_media_uris(tasks, extract_dir, copied_media_uri_map):
+    if not isinstance(tasks, list):
+        return tasks
+    extract_root = os.path.abspath(extract_dir)
+    by_name = {}
+    for abs_path, uri in copied_media_uri_map.items():
+        by_name[os.path.basename(abs_path)] = uri
+
+    def _map_value(value):
+        if not isinstance(value, str):
+            return value
+        candidate = value.strip()
+        if not candidate:
+            return value
+        if candidate in by_name:
+            return by_name[candidate]
+        abs_candidate = os.path.abspath(candidate)
+        if abs_candidate in copied_media_uri_map:
+            return copied_media_uri_map[abs_candidate]
+        joined = os.path.abspath(os.path.join(extract_root, candidate))
+        if joined in copied_media_uri_map:
+            return copied_media_uri_map[joined]
+        if candidate.startswith('local-storage://'):
+            return candidate
+        return value
+
+    for task in tasks:
+        data = task.get('data')
+        if not isinstance(data, dict):
+            continue
+        for key, val in list(data.items()):
+            if isinstance(val, list):
+                data[key] = [_map_value(x) for x in val]
+            else:
+                data[key] = _map_value(val)
+    return tasks
+
+
+def _load_tasks_from_zip(zip_path, selected_format, dataset_id):
+    selected = str(selected_format or '').upper()
+    extract_dir = _safe_extract_zip(zip_path, dataset_id)
+    copied_media_uri_map = _materialize_offline_media_files(extract_dir, dataset_id)
+
+    if selected == 'JSON':
+        candidate_json = _find_first_json(extract_dir)
+        if not candidate_json:
+            raise ValidationError('压缩包中未找到可导入的 JSON 文件')
+        with open(candidate_json, 'r', encoding='utf-8') as fp:
+            raw_tasks = json.load(fp)
+        tasks = _normalize_import_tasks(raw_tasks)
+        tasks = _rewrite_json_task_media_uris(tasks, extract_dir, copied_media_uri_map)
+        return tasks, None, {'extract_dir': extract_dir}
+
+    if selected.startswith('COCO'):
+        tasks, label_config = _load_coco_tasks(extract_dir, copied_media_uri_map)
+        return tasks, label_config, {'extract_dir': extract_dir}
+
+    if selected.startswith('YOLO'):
+        tasks, label_config = _load_yolo_tasks(extract_dir, copied_media_uri_map)
+        return tasks, label_config, {'extract_dir': extract_dir}
+
+    raise ValidationError(f'当前暂不支持该离线导入格式：{selected_format}')
+
+
+def _get_or_create_pre_annotator(project):
+    from pre_annotate.worker import _get_or_create_pre_annotate_user
+    return _get_or_create_pre_annotate_user(actor_name='预标注员', organization=project.organization)
+
+
+def _set_offline_import_failed(dataset_id, message):
+    Dataset.objects.filter(id=dataset_id).update(
+        status=Dataset.GenerateStatus.EXCEPTION,
+        import_error=str(message)[:5000],
+    )
+
+
+def _cleanup_offline_dataset_storage(dataset, source_project=None):
+    media_dir = os.path.join(settings.DATA_ROOT_DIR, 'data-sources', str(dataset.id))
+    if os.path.isdir(media_dir):
+        shutil.rmtree(media_dir, ignore_errors=True)
+
+    extract_root = os.path.join(settings.BASE_DATA_DIR, 'data', 'datasets', str(dataset.id))
+    if os.path.isdir(extract_root):
+        shutil.rmtree(extract_root, ignore_errors=True)
+
+    project = source_project or getattr(dataset, 'source_project', None)
+    if project:
+        config = project.task_config or {}
+        extra_extract_dir = config.get('offline_extract_dir')
+        if isinstance(extra_extract_dir, str) and extra_extract_dir:
+            try:
+                if os.path.isdir(extra_extract_dir):
+                    shutil.rmtree(extra_extract_dir, ignore_errors=True)
+            except Exception:
+                logger.debug(f'Failed removing extra extract dir: {extra_extract_dir}', exc_info=True)
+
+    try:
+        if getattr(dataset, 'offline_zip', None):
+            dataset.offline_zip.delete(save=False)
+    except Exception:
+        logger.debug(f'Failed removing offline zip for dataset {dataset.id}', exc_info=True)
+
+
+def _cleanup_offline_dataset_related_project(dataset):
+    if dataset.source_type != Dataset.SourceType.OFFLINE_DATASET:
+        return
+    source_project = dataset.source_project
+    if source_project:
+        try:
+            # Detach FK first, otherwise subsequent dataset.save() may fail
+            # with "unsaved related object 'source_project'" after project deletion.
+            Dataset.objects.filter(id=dataset.id).update(source_project=None)
+            dataset.source_project = None
+            dataset.source_project_id = None
+            source_project.delete()
+        except Exception:
+            logger.exception(f'Failed deleting offline source project: dataset_id={dataset.id}, project_id={source_project.id}')
+    _cleanup_offline_dataset_storage(dataset, source_project=source_project)
+
+
+def async_import_offline_dataset(dataset_id, user_id):
+    from users.models import User
+    from projects.models import Project
+    from projects.choices import ProjectStatusChoices
+    from tasks.models import Task, Annotation
+    from tasks.choices import TaskStatusChoices
+    from data_import.serializers import ImportApiSerializer
+
+    try:
+        dataset = Dataset.objects.get(id=dataset_id, is_deleted=False)
+    except Dataset.DoesNotExist:
+        logger.error(f'Offline dataset {dataset_id} not found')
+        return
+
+    try:
+        if dataset.status != Dataset.GenerateStatus.IMPORTING:
+            return
+        if not dataset.offline_zip:
+            raise ValidationError('离线压缩包不存在')
+
+        user = User.objects.get(id=user_id)
+        organization = user.active_organization
+        if organization is None:
+            raise ValidationError('当前用户未绑定组织，无法导入离线数据集')
+
+        tasks, generated_label_config, import_meta = _load_tasks_from_zip(
+            dataset.offline_zip.path,
+            dataset.offline_format,
+            dataset.id,
+        )
+
+        project = Project.objects.create(
+            title=f'{dataset.name}-离线导入任务',
+            organization=organization,
+            created_by=user,
+            label_config=generated_label_config or '<View></View>',
+            task_config={
+                'dataset_source': 'offline_dataset',
+                'dataset_id': dataset.id,
+                'hidden_from_tasks_center': True,
+                'offline_extract_dir': import_meta.get('extract_dir'),
+            },
+            task_config_draft={
+                'dataset_source': 'offline_dataset',
+                'dataset_id': dataset.id,
+                'hidden_from_tasks_center': True,
+                'offline_extract_dir': import_meta.get('extract_dir'),
+            },
+            project_status=ProjectStatusChoices.COMPLETED,
+            is_published=True,
+        )
+
+        pre_annotator = _get_or_create_pre_annotator(project)
+        serializer = ImportApiSerializer(data=tasks, many=True, context={'project': project, 'user': pre_annotator})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(project_id=project.id)
+
+        Task.objects.filter(project=project).update(
+            task_status=TaskStatusChoices.COMPLETED,
+            quality_result=9,
+            quality_status={'status': 'passed'},
+        )
+        Annotation.objects.filter(project=project).update(completed_by=pre_annotator)
+
+        task_count = Task.objects.filter(project=project).count()
+        DatasetTask.objects.update_or_create(
+            dataset=dataset,
+            task_id=project.id,
+            defaults={'task_name': project.title},
+        )
+
+        dataset.source_project = project
+        dataset.status = Dataset.GenerateStatus.PUBLISHED
+        dataset.import_error = ''
+        dataset.data_count = task_count
+        dataset.quality_score = 100
+        dataset.accuracy_score = 100
+        # 发布成功后清理压缩包，避免文件垃圾
+        if dataset.offline_zip:
+            dataset.offline_zip.delete(save=False)
+            dataset.offline_zip = None
+        dataset.save(
+            update_fields=[
+                'source_project',
+                'status',
+                'import_error',
+                'data_count',
+                'quality_score',
+                'accuracy_score',
+                'offline_zip',
+                'updated_at',
+            ]
+        )
+    except Exception as exc:
+        logger.exception(f'Offline dataset import failed: dataset_id={dataset_id}')
+        _set_offline_import_failed(dataset_id, str(exc))
+        raise
+
+
+def set_offline_import_failure(job, connection, type, value, traceback_obj):
+    dataset_id = job.args[0]
+    _set_offline_import_failed(dataset_id, str(value))
+
+
+def async_import_data_platform_dataset(dataset_id, user_id):
+    from users.models import User
+    from projects.models import Project
+    from projects.choices import ProjectStatusChoices
+    from data_import.serializers import ImportApiSerializer
+
+    try:
+        dataset = Dataset.objects.get(id=dataset_id, is_deleted=False)
+    except Dataset.DoesNotExist:
+        logger.error(f'Data platform dataset {dataset_id} not found')
+        return
+
+    try:
+        if dataset.status != Dataset.GenerateStatus.IMPORTING:
+            return
+        data_source = dataset.data_source
+        if not data_source:
+            raise ValidationError('数据治理平台配置不存在')
+
+        user = User.objects.get(id=user_id)
+        organization = user.active_organization
+        if organization is None:
+            raise ValidationError('当前用户未绑定组织，无法导入数据治理平台数据')
+
+        config = normalize_governance_config(data_source.connection_config or {})
+        page = 1
+        all_rows = []
+        while True:
+            result = fetch_governance_page(config, page=page, size=config['size'])
+            rows = result.get('rows') or []
+            if not rows:
+                break
+            all_rows.extend(rows)
+            page += 1
+
+        tasks = _build_data_platform_tasks(all_rows)
+        if not tasks:
+            raise ValidationError('未从数据治理平台拉取到可导入的图片数据')
+
+        project = Project.objects.create(
+            title=f'{dataset.name}-数据治理平台导入任务',
+            organization=organization,
+            created_by=user,
+            label_config=_build_data_platform_label_config(),
+            task_config={
+                'dataset_source': 'data_platform',
+                'dataset_id': dataset.id,
+                'hidden_from_tasks_center': True,
+                'data_platform_config': config,
+            },
+            task_config_draft={
+                'dataset_source': 'data_platform',
+                'dataset_id': dataset.id,
+                'hidden_from_tasks_center': True,
+                'data_platform_config': config,
+            },
+            project_status=ProjectStatusChoices.COMPLETED,
+            is_published=True,
+        )
+
+        serializer = ImportApiSerializer(data=tasks, many=True, context={'project': project, 'user': user})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(project_id=project.id)
+
+        DatasetTask.objects.update_or_create(
+            dataset=dataset,
+            task_id=project.id,
+            defaults={'task_name': project.title},
+        )
+
+        dataset.source_project = project
+        dataset.status = Dataset.GenerateStatus.PUBLISHED
+        dataset.import_error = ''
+        dataset.data_count = len(tasks)
+        dataset.quality_score = 0
+        dataset.accuracy_score = 0
+        dataset.save(
+            update_fields=[
+                'source_project',
+                'status',
+                'import_error',
+                'data_count',
+                'quality_score',
+                'accuracy_score',
+                'updated_at',
+            ]
+        )
+    except Exception as exc:
+        logger.exception(f'Data platform import failed: dataset_id={dataset_id}')
+        _set_offline_import_failed(dataset_id, str(exc))
+        raise
+
+
 class DatasetViewSet(viewsets.ModelViewSet):
     """ViewSet for Dataset CRUD operations"""
 
@@ -160,8 +1169,10 @@ class DatasetViewSet(viewsets.ModelViewSet):
             'source_project',
         ).filter(
             is_deleted=False,
-            source_type=Dataset.SourceType.ANNOTATION_TASK,
-            source_project__isnull=False,
+        ).filter(
+            Q(source_type=Dataset.SourceType.ANNOTATION_TASK, source_project__isnull=False)
+            | Q(source_type=Dataset.SourceType.OFFLINE_DATASET)
+            | Q(source_type=Dataset.SourceType.DATA_PLATFORM)
         )
 
         # Filter by user/organization: show datasets created by the user or accessible by the organization
@@ -221,6 +1232,132 @@ class DatasetViewSet(viewsets.ModelViewSet):
         except Exception:
             # 其他异常（如权限错误）也返回空响应
             return Response({}, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'], url_path='export-dataset')
+    def export_dataset(self, request):
+        """
+        导出数据集样本与标注信息（分页）
+        GET /api/datasets/export-dataset?datasetId=1&page=1&size=100
+        """
+        from tasks.models import Task, Annotation
+
+        dataset_id = request.query_params.get('datasetId')
+        if not dataset_id:
+            return Response({'error': 'datasetId is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        page = _parse_positive_int(request.query_params.get('page'), default=1)
+        size = _parse_positive_int(request.query_params.get('size'), default=100, max_value=1000)
+
+        dataset = (
+            Dataset.objects.select_related('source_project')
+            .filter(id=dataset_id, is_deleted=False)
+            .first()
+        )
+        if not dataset:
+            return Response({'error': 'dataset not found'}, status=status.HTTP_404_NOT_FOUND)
+        if not dataset.has_permission(request.user):
+            return Response({'error': 'permission denied'}, status=status.HTTP_403_FORBIDDEN)
+        if not dataset.source_project_id:
+            return Response({'error': 'dataset has no source_project'}, status=status.HTTP_400_BAD_REQUEST)
+
+        task_queryset = Task.objects.filter(project_id=dataset.source_project_id).order_by('id')
+        total = task_queryset.count()
+        if total <= 0:
+            return Response(
+                {
+                    'dataset_id': dataset.id,
+                    'dataset_name': dataset.name,
+                    'dataset_total_count': dataset.data_count or 0,
+                    'dataset_quality_score': dataset.quality_score,
+                    'dataset_accuracy_score': dataset.accuracy_score,
+                    'page': page,
+                    'size': size,
+                    'total': 0,
+                    'totalPages': 0,
+                    'results': [],
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        total_pages = (total + size - 1) // size
+        start = (page - 1) * size
+        end = start + size
+        if start >= total:
+            return Response(
+                {
+                    'dataset_id': dataset.id,
+                    'dataset_name': dataset.name,
+                    'dataset_total_count': dataset.data_count or total,
+                    'dataset_quality_score': dataset.quality_score,
+                    'dataset_accuracy_score': dataset.accuracy_score,
+                    'sourceProjectId': dataset.source_project_id,
+                    'page': page,
+                    'size': size,
+                    'total': total,
+                    'totalPages': total_pages,
+                    'results': [],
+                },
+                status=status.HTTP_200_OK,
+            )
+        tasks = list(
+            task_queryset.only('id', 'inner_id', 'task_status', 'data', 'created_at', 'updated_at')[start:end]
+        )
+
+        task_ids = [item.id for item in tasks]
+        annotation_queryset = (
+            Annotation.objects.filter(task_id__in=task_ids, was_cancelled=False, is_deleted=False)
+            .select_related('completed_by')
+            .order_by('-created_at')
+        )
+        annotation_map = defaultdict(list)
+        for ann in annotation_queryset:
+            annotation_map[ann.task_id].append(
+                {
+                    'id': ann.id,
+                    'result': ann.result or [],
+                    'completed_by': getattr(ann.completed_by, 'username', None) or getattr(ann.completed_by, 'email', None),
+                    'created_at': ann.created_at,
+                    'updated_at': ann.updated_at,
+                    'lead_time': ann.lead_time,
+                }
+            )
+
+        rows = []
+        for task in tasks:
+            normalized_data = _normalize_export_task_data(task.data or {})
+            annotations = annotation_map.get(task.id, [])
+            latest_annotation = annotations[0] if annotations else None
+            rows.append(
+                {
+                    'task_id': task.id,
+                    'task_inner_id': task.inner_id,
+                    'task_status': task.task_status,
+                    'task_data': normalized_data,
+                    'file_url': _pick_primary_file_url(normalized_data),
+                    'annotation_count': len(annotations),
+                    'latest_annotation': latest_annotation,
+                    'annotations': annotations,
+                    'task_created_at': task.created_at,
+                    'task_updated_at': task.updated_at,
+                }
+            )
+
+        return Response(
+            {
+                'dataset_id': dataset.id,
+                'dataset_name': dataset.name,
+                'dataset_total_count': dataset.data_count or total,
+                'dataset_quality_score': dataset.quality_score,
+                'dataset_accuracy_score': dataset.accuracy_score,
+                'sourceProjectId': dataset.source_project_id,
+                'page': page,
+                'size': size,
+                'total': total,
+                'totalPages': total_pages,
+                'results': rows,
+            },
+            status=status.HTTP_200_OK,
+        )
     
     def create(self, request, *args, **kwargs):
         """Create a new dataset"""
@@ -252,6 +1389,8 @@ class DatasetViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         """Soft delete a dataset"""
         instance = self.get_object()
+        if instance.source_type == Dataset.SourceType.OFFLINE_DATASET:
+            _cleanup_offline_dataset_related_project(instance)
         instance.soft_delete(request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -276,6 +1415,14 @@ class DatasetViewSet(viewsets.ModelViewSet):
 
         # 仅已完成任务
         queryset = queryset.filter(project_status__in=[ProjectStatusChoices.COMPLETED, 'COMPLETED', '已完成'])
+
+        # 过滤离线导入生成的载体任务（不可见、不可选择）
+        queryset = queryset.exclude(
+            Q(task_config__hidden_from_tasks_center=True)
+            | Q(task_config_draft__hidden_from_tasks_center=True)
+            | Q(task_config__dataset_source='offline_dataset')
+            | Q(task_config_draft__dataset_source='offline_dataset')
+        )
 
         # 排除已导入到未删除数据集的任务（同一任务仅允许导入一次）
         imported_datasets = Dataset.objects.filter(
@@ -379,7 +1526,10 @@ class DatasetViewSet(viewsets.ModelViewSet):
         accuracy_score = _calc_accuracy_score(project)
 
         save_as_draft = bool(request.data.get('save_as_draft', False))
-        dataset_name = (request.data.get('name') or '').strip() or f'{project.title}-高质量数据集'
+        try:
+            dataset_name = _get_required_dataset_name(request.data)
+        except ValidationError:
+            return Response({'error': 'name is required'}, status=status.HTTP_400_BAD_REQUEST)
 
         data_count = getattr(project, 'task_number', None)
         if data_count is None:
@@ -461,7 +1611,10 @@ class DatasetViewSet(viewsets.ModelViewSet):
         accuracy_score = _calc_accuracy_score(project)
 
         save_as_draft = bool(request.data.get('save_as_draft', True))
-        dataset_name = (request.data.get('name') or '').strip() or f'{project.title}-高质量数据集'
+        try:
+            dataset_name = _get_required_dataset_name(request.data)
+        except ValidationError:
+            return Response({'error': 'name is required'}, status=status.HTTP_400_BAD_REQUEST)
 
         data_count = getattr(project, 'task_number', None)
         if data_count is None:
@@ -490,6 +1643,161 @@ class DatasetViewSet(viewsets.ModelViewSet):
 
         return Response(DatasetSerializer(dataset).data, status=status.HTTP_200_OK)
 
+    @action(detail=False, methods=['post'])
+    def preview_from_data_platform(self, request):
+        config = {
+            'api_url': request.data.get('api_url'),
+            'start_time': request.data.get('start_time'),
+            'last_time': request.data.get('last_time'),
+            'size': request.data.get('size'),
+        }
+        try:
+            result = preview_governance_files(config, limit=10)
+            files = result.get('files', [])
+            preview_rows = [
+                {
+                    'image_url': item.get('relative_path'),
+                    'risk_desc': item.get('risk_desc') or '',
+                    'name': item.get('name') or '',
+                }
+                for item in files
+            ]
+            return Response(
+                {
+                    'success': True,
+                    'results': preview_rows,
+                    'total': result.get('total', len(preview_rows)),
+                    'normalized_config': result.get('config', {}),
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as e:
+            return Response({'error': f'预览失败: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['post'])
+    def import_from_data_platform(self, request):
+        from data_sources.models import DataSource
+
+        source_type = request.data.get('source_type') or Dataset.SourceType.DATA_PLATFORM
+        if source_type != Dataset.SourceType.DATA_PLATFORM:
+            return Response({'error': 'source_type 必须为 data_platform'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            dataset_name = _get_required_dataset_name(request.data)
+        except ValidationError:
+            return Response({'error': 'name is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        save_as_draft = _parse_bool(request.data.get('save_as_draft'), False)
+        config = normalize_governance_config(
+            {
+                'api_url': request.data.get('api_url'),
+                'start_time': request.data.get('start_time'),
+                'last_time': request.data.get('last_time'),
+                'size': request.data.get('size'),
+            }
+        )
+
+        data_source = DataSource.objects.create(
+            name=f'{dataset_name}-数据治理平台配置',
+            code='',
+            description='数据集导入-数据治理平台参数',
+            category='image',
+            group=DataSource.DataGroup.GENERAL,
+            business_scenario_ids=[],
+            storage_type=DataSource.StorageType.GOVERNANCE_PLATFORM,
+            connection_config=config,
+            created_by=request.user,
+        )
+
+        dataset = Dataset.objects.create(
+            name=dataset_name,
+            source_type=Dataset.SourceType.DATA_PLATFORM,
+            protocol_type='HTTP',
+            status=Dataset.GenerateStatus.DRAFT if save_as_draft else Dataset.GenerateStatus.IMPORTING,
+            data_source=data_source,
+            business_scenario_ids=[],
+            quality_score=0,
+            accuracy_score=0,
+            data_count=0,
+            created_by=request.user,
+        )
+
+        if not save_as_draft:
+            start_job_async_or_sync(
+                async_import_data_platform_dataset,
+                dataset.id,
+                request.user.id,
+                on_failure=set_offline_import_failure,
+            )
+
+        return Response(DatasetSerializer(dataset).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'])
+    def configure_from_data_platform(self, request):
+        from data_sources.models import DataSource
+
+        dataset_id = request.data.get('dataset_id')
+        if not dataset_id:
+            return Response({'error': 'dataset_id is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            dataset = Dataset.objects.get(id=dataset_id, is_deleted=False)
+        except Dataset.DoesNotExist:
+            return Response({'error': 'dataset not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        if dataset.status not in [Dataset.GenerateStatus.DRAFT, Dataset.GenerateStatus.EXCEPTION]:
+            return Response({'error': '仅草稿或异常状态支持重新配置'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            dataset.name = _get_required_dataset_name(request.data)
+        except ValidationError:
+            return Response({'error': 'name is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        save_as_draft = _parse_bool(request.data.get('save_as_draft'), True)
+        config = normalize_governance_config(
+            {
+                'api_url': request.data.get('api_url'),
+                'start_time': request.data.get('start_time'),
+                'last_time': request.data.get('last_time'),
+                'size': request.data.get('size'),
+            }
+        )
+
+        data_source = dataset.data_source
+        if not data_source:
+            data_source = DataSource.objects.create(
+                name=f'{dataset.name}-数据治理平台配置',
+                code='',
+                description='数据集导入-数据治理平台参数',
+                category='image',
+                group=DataSource.DataGroup.GENERAL,
+                business_scenario_ids=[],
+                storage_type=DataSource.StorageType.GOVERNANCE_PLATFORM,
+                connection_config=config,
+                created_by=request.user,
+            )
+        else:
+            data_source.storage_type = DataSource.StorageType.GOVERNANCE_PLATFORM
+            data_source.connection_config = config
+            data_source.save(update_fields=['storage_type', 'connection_config', 'updated_at'])
+
+        dataset.source_type = Dataset.SourceType.DATA_PLATFORM
+        dataset.protocol_type = 'HTTP'
+        dataset.data_source = data_source
+        dataset.status = Dataset.GenerateStatus.DRAFT if save_as_draft else Dataset.GenerateStatus.IMPORTING
+        dataset.import_error = ''
+        dataset.save()
+
+        if not save_as_draft:
+            start_job_async_or_sync(
+                async_import_data_platform_dataset,
+                dataset.id,
+                request.user.id,
+                on_failure=set_offline_import_failure,
+            )
+
+        return Response(DatasetSerializer(dataset).data, status=status.HTTP_200_OK)
+
     @action(detail=False, methods=['delete'])
     def batch_delete(self, request):
         """Batch soft delete datasets"""
@@ -500,6 +1808,8 @@ class DatasetViewSet(viewsets.ModelViewSet):
         queryset = Dataset.objects.filter(id__in=ids, is_deleted=False)
         deleted_count = 0
         for dataset in queryset:
+            if dataset.source_type == Dataset.SourceType.OFFLINE_DATASET:
+                _cleanup_offline_dataset_related_project(dataset)
             dataset.soft_delete(request.user)
             deleted_count += 1
 
@@ -507,3 +1817,107 @@ class DatasetViewSet(viewsets.ModelViewSet):
             'message': f'Successfully deleted {deleted_count} datasets (soft delete)',
             'deleted_count': deleted_count,
         }, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'])
+    def offline_import_formats(self, request):
+        return Response(_get_offline_import_formats(), status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], parser_classes=[MultiPartParser, FormParser, JSONParser])
+    def import_from_offline(self, request):
+        source_type = request.data.get('source_type') or Dataset.SourceType.OFFLINE_DATASET
+        if source_type != Dataset.SourceType.OFFLINE_DATASET:
+            return Response({'error': 'source_type 必须为 offline_dataset'}, status=status.HTTP_400_BAD_REQUEST)
+
+        offline_format = (request.data.get('offline_format') or '').strip().upper()
+        if not offline_format:
+            return Response({'error': 'offline_format is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        available_names = {item['name'].upper() for item in _get_offline_import_formats()}
+        if offline_format not in available_names:
+            return Response({'error': f'不支持的离线导入格式: {offline_format}'}, status=status.HTTP_400_BAD_REQUEST)
+
+        offline_zip = request.FILES.get('offline_zip')
+        save_as_draft = _parse_bool(request.data.get('save_as_draft'), False)
+        if not save_as_draft and not offline_zip:
+            return Response({'error': '立即发布时必须上传 offline_zip'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            dataset_name = _get_required_dataset_name(request.data)
+        except ValidationError:
+            return Response({'error': 'name is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        dataset = Dataset.objects.create(
+            name=dataset_name,
+            source_type=Dataset.SourceType.OFFLINE_DATASET,
+            protocol_type='label_studio',
+            status=Dataset.GenerateStatus.DRAFT if save_as_draft else Dataset.GenerateStatus.IMPORTING,
+            offline_format=offline_format,
+            offline_zip=offline_zip,
+            created_by=request.user,
+            quality_score=0,
+            data_count=0,
+        )
+
+        if not save_as_draft:
+            start_job_async_or_sync(
+                async_import_offline_dataset,
+                dataset.id,
+                request.user.id,
+                on_failure=set_offline_import_failure,
+            )
+
+        return Response(DatasetSerializer(dataset).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], parser_classes=[MultiPartParser, FormParser, JSONParser])
+    def configure_from_offline(self, request):
+        dataset_id = request.data.get('dataset_id')
+        if not dataset_id:
+            return Response({'error': 'dataset_id is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            dataset = Dataset.objects.get(id=dataset_id, is_deleted=False)
+        except Dataset.DoesNotExist:
+            return Response({'error': 'dataset not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        if dataset.source_type != Dataset.SourceType.OFFLINE_DATASET:
+            return Response({'error': '当前数据集不是离线导入类型'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if dataset.status not in [Dataset.GenerateStatus.DRAFT, Dataset.GenerateStatus.EXCEPTION]:
+            return Response({'error': '仅草稿或异常状态支持重新配置'}, status=status.HTTP_400_BAD_REQUEST)
+
+        offline_format = (request.data.get('offline_format') or dataset.offline_format or '').strip().upper()
+        if not offline_format:
+            return Response({'error': 'offline_format is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        available_names = {item['name'].upper() for item in _get_offline_import_formats()}
+        if offline_format not in available_names:
+            return Response({'error': f'不支持的离线导入格式: {offline_format}'}, status=status.HTTP_400_BAD_REQUEST)
+
+        save_as_draft = _parse_bool(request.data.get('save_as_draft'), True)
+        offline_zip = request.FILES.get('offline_zip')
+        if offline_zip:
+            dataset.offline_zip = offline_zip
+
+        try:
+            dataset.name = _get_required_dataset_name(request.data)
+        except ValidationError:
+            return Response({'error': 'name is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        dataset.offline_format = offline_format
+        dataset.import_error = ''
+        dataset.status = Dataset.GenerateStatus.DRAFT if save_as_draft else Dataset.GenerateStatus.IMPORTING
+
+        if not save_as_draft and not dataset.offline_zip:
+            return Response({'error': '立即发布时必须上传 offline_zip'}, status=status.HTTP_400_BAD_REQUEST)
+
+        dataset.save()
+
+        if not save_as_draft:
+            start_job_async_or_sync(
+                async_import_offline_dataset,
+                dataset.id,
+                request.user.id,
+                on_failure=set_offline_import_failure,
+            )
+
+        return Response(DatasetSerializer(dataset).data, status=status.HTTP_200_OK)

@@ -40,6 +40,7 @@ from .utils import (
     scan_data_source_files,
     scan_data_source_files_async,
     apply_selected_files_async,
+    preview_governance_files,
 )
 from .image_variants import IMAGE_MODE_ORIGINAL, normalize_image_mode, resolve_image_path_for_mode
 from core.redis import start_job_async_or_sync
@@ -339,18 +340,43 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         return queryset.order_by('-created_at')
 
     def perform_create(self, serializer):
-        instance = serializer.save()
-        self._maybe_apply_selected_files(instance)
+        with transaction.atomic():
+            instance = serializer.save()
+            self._maybe_apply_selected_files(instance)
 
     def perform_update(self, serializer):
-        instance = serializer.save()
-        self._maybe_apply_selected_files(instance)
+        with transaction.atomic():
+            instance = serializer.save()
+            self._maybe_apply_selected_files(instance)
 
     def _maybe_apply_selected_files(self, data_source):
         """If connection_config has selected_data_items, set status to 启用中 and trigger async apply.
         Async task on success sets 已启用, on exception sets 异常.
         """
         config = data_source.connection_config or {}
+        if data_source.storage_type == DataSource.StorageType.GOVERNANCE_PLATFORM:
+            publish_now = bool(config.get('publish_now'))
+            if not publish_now:
+                return
+            try:
+                preview = preview_governance_files(config, limit=1)
+            except Exception as exc:
+                raise ValidationError({'error': f'暂无文件或连接失败，请检查连接配置: {str(exc)}'})
+            if not (preview.get('files') or []):
+                raise ValidationError({'error': '暂无文件或连接失败，请检查连接配置'})
+            data_source.enable_status = DataSource.EnableStatus.SCANNING
+            data_source.is_enabled = False
+            data_source.save(update_fields=['enable_status', 'is_enabled'])
+            start_job_async_or_sync(
+                scan_data_source_files_async,
+                data_source.id,
+                queue_name='default',
+                job_timeout=3600,
+                redis=True,
+            )
+            logger.info(f'Queued governance scan for data source {data_source.id}, status=启用中')
+            return
+
         selected = config.get('selected_data_items')
         if selected is None or not isinstance(selected, list):
             return
@@ -422,6 +448,45 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                 'connection_status': data_source.connection_status,
                 'is_enabled': data_source.is_enabled,
             }, status=status.HTTP_400_BAD_REQUEST)
+
+    @extend_schema(
+        summary='Preview governance platform files',
+        description='Preview first page data from governance platform connection config',
+        request={
+            'type': 'object',
+            'properties': {
+                'api_url': {'type': 'string'},
+                'start_time': {'type': 'string'},
+                'last_time': {'type': 'string'},
+                'size': {'type': 'integer'},
+            },
+        },
+        responses={200: OpenApiResponse(description='Governance preview result')},
+    )
+    @action(detail=False, methods=['post'], url_path='governance-preview')
+    def governance_preview(self, request):
+        config = {
+            'api_url': request.data.get('api_url'),
+            'start_time': request.data.get('start_time'),
+            'last_time': request.data.get('last_time'),
+            'size': request.data.get('size'),
+        }
+        try:
+            result = preview_governance_files(config, limit=10)
+            return Response(
+                {
+                    'success': True,
+                    'files': result.get('files', []),
+                    'total': result.get('total', 0),
+                    'normalized_config': result.get('config', {}),
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as e:
+            return Response(
+                {'success': False, 'error': f'数据治理平台预览失败: {str(e)}', 'files': []},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
     
     @extend_schema(
         summary='Enable data source',
@@ -472,9 +537,9 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         storage_type = data_source.storage_type
         
         # 检查存储类型是否支持
-        if storage_type not in ['local', 'minio', 'client']:
+        if storage_type not in ['local', 'minio', 'client', 'governance_platform']:
             return Response(
-                {'error': f'不支持的存储类型: {data_source.get_storage_type_display()}。目前仅支持本地存储、MinIO分布式存储和客户端上传'},
+                {'error': f'不支持的存储类型: {data_source.get_storage_type_display()}。目前仅支持本地存储、MinIO分布式存储、客户端上传和数据治理平台'},
                 status=status.HTTP_400_BAD_REQUEST
             )
         

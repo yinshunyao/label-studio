@@ -6,10 +6,11 @@
 }
 
 .menu-header {
-  top: 0;
   height: var(--header-height);
   z-index: 1000;
-  position: sticky;
+  // 右侧内容区是独立滚动容器，顶栏不需要 sticky；
+  // 在部分浏览器中 sticky 会在滚动时出现重复条带的视觉问题。
+  position: relative;
   display: flex;
   box-sizing: border-box;
   background-color: var(--color-neutral-background);

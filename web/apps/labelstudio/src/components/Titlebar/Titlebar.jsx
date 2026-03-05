@@ -41,7 +41,8 @@ const getMenuConfig = () => [
     icon: IconFolder,
     children: [
       { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
-      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
+      // 临时隐藏“数据使用申请管理”菜单
+      // { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage" },
     ],
   },
   {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Button, Typography, Select } from "@humansignal/ui";
+import { Button, Typography, Select, useToast, ToastType } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
 import { Input, TextArea } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
@@ -24,6 +24,20 @@ const STORAGE_TYPES = [
     category: "本地存储",
     description: "服务器本地文件系统",
     icon: "📁",
+  },
+  {
+    id: "client",
+    name: "客户端",
+    category: "本地存储",
+    description: "直接上传文件到平台",
+    icon: "📤",
+  },
+  {
+    id: "governance_platform",
+    name: "数据治理平台",
+    category: "平台接入",
+    description: "通过HTTP接口按时间范围增量拉取",
+    icon: "🏛️",
   },
   {
     id: "minio",
@@ -88,17 +102,13 @@ const STORAGE_TYPES = [
     description: "PostgreSQL 关系型数据库",
     icon: "🗄️",
   },
-  {
-    id: "client",
-    name: "客户端",
-    category: "客户端",
-    description: "直接上传文件到平台",
-    icon: "📤",
-  },
 ];
+
+const STORAGE_CATEGORY_ORDER = ["本地存储", "平台接入", "云对象存储", "网络共享", "数据库"];
 
 export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true }) => {
   const api = React.useContext(ApiContext);
+  const toast = useToast();
   const isEditMode = !!dataSource;
   const [currentStep, setCurrentStep] = useState(1);
   const [formData, setFormData] = useState({
@@ -119,6 +129,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [allPreviewFiles, setAllPreviewFiles] = useState([]); // 所有文件数据
   const [displayedFiles, setDisplayedFiles] = useState([]); // 当前显示的文件（分页）
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const [governancePreviewError, setGovernancePreviewError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -245,6 +256,25 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     setFormData((prev) => ({ ...prev, code }));
   };
 
+  const formatDateToYmd = (dateObj) => {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const d = String(dateObj.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  };
+
+  const getGovernanceDefaultRange = () => {
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const oneMonthAgo = new Date(yesterday);
+    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+    return {
+      start_time: formatDateToYmd(oneMonthAgo),
+      last_time: formatDateToYmd(yesterday),
+    };
+  };
+
   // 处理字段变化
   const handleFieldChange = (field, value) => {
     setFormData((prev) => ({
@@ -287,11 +317,17 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         setBrowseDirectories(result.directories || []);
         setBrowseFiles(result.files || []);
       } else {
-        alert(result.error || "浏览目录失败");
+        toast?.show({
+          message: result.error || "浏览目录失败",
+          type: ToastType.error,
+        });
       }
     } catch (error) {
       console.error("Failed to browse directory:", error);
-      alert("浏览目录失败，请稍后重试");
+      toast?.show({
+        message: "浏览目录失败，请稍后重试",
+        type: ToastType.error,
+      });
     } finally {
       setLoadingBrowse(false);
     }
@@ -339,6 +375,27 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       }
     }
   }, [currentStep, formData.storage_type]);
+
+  useEffect(() => {
+    if (formData.storage_type !== "governance_platform") return;
+    const defaults = getGovernanceDefaultRange();
+    const config = formData.connection_config || {};
+    const nextConfig = {
+      ...config,
+      api_url: config.api_url || "http://203.83.234.27:8098/data-service/api/zlyj",
+      start_time: config.start_time || defaults.start_time,
+      last_time: config.last_time || defaults.last_time,
+      size: config.size || 100,
+    };
+    if (
+      nextConfig.api_url !== config.api_url ||
+      nextConfig.start_time !== config.start_time ||
+      nextConfig.last_time !== config.last_time ||
+      nextConfig.size !== config.size
+    ) {
+      setFormData((prev) => ({ ...prev, connection_config: nextConfig }));
+    }
+  }, [formData.storage_type]);
 
   // 步骤5：加载文件列表（一次拉取较多，前端分页）
   const STEP5_LOAD_LIMIT = 5000;
@@ -524,6 +581,17 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         if (!formData.connection_config?.server_path) {
           newErrors.server_path = "上传地址未生成，请先上传文件";
         }
+      } else if (formData.storage_type === "governance_platform") {
+        const apiUrl = (config.api_url || "").trim();
+        const startTime = (config.start_time || "").trim();
+        const lastTime = (config.last_time || "").trim();
+        const size = Number(config.size || 100);
+        if (!apiUrl) newErrors.api_url = "网址不能为空";
+        if (!startTime) newErrors.start_time = "开始日期不能为空";
+        if (!lastTime) newErrors.last_time = "结束日期不能为空";
+        if (!Number.isFinite(size) || size < 1 || size > 100) {
+          newErrors.size = "每次请求条数范围为 1~100";
+        }
       }
     } else if (step === 4) {
       if (!confirmed) {
@@ -558,11 +626,93 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
   };
 
+  const callGovernancePreview = async (payload) => {
+    try {
+      return await api.callApi("dataSourceGovernancePreview", { body: payload });
+    } catch (error) {
+      const message = String(error?.message || "");
+      // HMR 场景下 API methods 可能未更新，兜底直接请求后端接口
+      if (!message.includes("Method dataSourceGovernancePreview not found")) {
+        throw error;
+      }
+      const base = window.APP_SETTINGS?.hostname || window.location.origin;
+      const response = await fetch(`${base}/api/data-sources/sources/governance-preview/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data?.success === false) {
+        throw new Error(data?.error || "数据治理平台预览失败");
+      }
+      return data;
+    }
+  };
+
+  const extractErrorMessage = (error, fallback) => {
+    const candidates = [
+      error?.response?.error,
+      error?.response?.detail,
+      error?.error,
+      error?.message,
+    ];
+    for (const item of candidates) {
+      if (typeof item === "string" && item.trim()) return item;
+      if (Array.isArray(item) && item.length > 0) return item.join(";");
+      if (item && typeof item === "object") {
+        const firstValue = Object.values(item)[0];
+        if (typeof firstValue === "string" && firstValue.trim()) return firstValue;
+        if (Array.isArray(firstValue) && firstValue.length > 0) return firstValue.join(";");
+      }
+    }
+    return fallback;
+  };
+
   // 加载文件预览。optionalPath: 仅 local 存储时有效；undefined=用当前路径，null=数据源根，string=指定路径；传入时会更新 previewCurrentPath
   const loadPreview = async (optionalPath) => {
     setLoadingPreview(true);
     try {
       const config = formData.connection_config || {};
+
+      if (formData.storage_type === "governance_platform") {
+        setGovernancePreviewError("");
+        try {
+          const defaults = getGovernanceDefaultRange();
+          const result = await callGovernancePreview({
+            api_url: config.api_url || "http://203.83.234.27:8098/data-service/api/zlyj",
+            start_time: config.start_time || defaults.start_time,
+            last_time: config.last_time || defaults.last_time,
+            size: config.size || 100,
+          });
+          if (result.success && Array.isArray(result.files)) {
+            const files = (result.files || []).map((f) => ({
+              ...f,
+              isDirectory: false,
+            }));
+            setAllPreviewFiles(files);
+            const initialFiles = files.slice(0, previewPageSize);
+            setDisplayedFiles(initialFiles);
+            setPreviewFiles(initialFiles);
+            setHasMore(files.length > previewPageSize);
+          } else {
+            setGovernancePreviewError(result?.error || "数据治理平台未返回可预览数据");
+            setAllPreviewFiles([]);
+            setDisplayedFiles([]);
+            setPreviewFiles([]);
+            setHasMore(false);
+          }
+        } catch (error) {
+          console.error("Failed to load preview files (governance):", error);
+          setGovernancePreviewError(error?.error || error?.message || "数据治理平台预览失败");
+          setAllPreviewFiles([]);
+          setDisplayedFiles([]);
+          setPreviewFiles([]);
+          setHasMore(false);
+        }
+        setLoadingPreview(false);
+        return;
+      }
 
       // 如果是客户端上传类型，每次从服务端请求获取数据源文件列表（与 local 一样每次发起请求）
       if (formData.storage_type === "client") {
@@ -968,7 +1118,10 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         (file.name ? `${formData.connection_config?.server_path || ""}/${file.name}`.replace(/^\/+/, "") : "");
 
       if (!filePath) {
-        alert("无法获取文件路径");
+        toast?.show({
+          message: "无法获取文件路径",
+          type: ToastType.error,
+        });
         return;
       }
 
@@ -982,7 +1135,10 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       // 优先 relative_path（接口返回的完整相对路径，如 data-sources/12/uuid-文件名.jpg）
       const rawPath = file.relative_path || file.path || file.name;
       if (!rawPath) {
-        alert("无法获取文件路径");
+        toast?.show({
+          message: "无法获取文件路径",
+          type: ToastType.error,
+        });
         return;
       }
       // 若尚未含 local-storage:// 前缀，则补齐为标准格式，供预览接口正确解析
@@ -991,13 +1147,33 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(pathForApi)}&storage_type=client${dataSourceId ? `&data_source_id=${dataSourceId}` : ""}`;
 
       window.open(previewUrl, "_blank");
+    } else if (formData.storage_type === "governance_platform") {
+      const url = file.relative_path || file.url || "";
+      if (!url || !String(url).startsWith("http")) {
+        toast?.show({
+          message: "无法获取可预览的图片地址",
+          type: ToastType.error,
+        });
+        return;
+      }
+      window.open(url, "_blank");
     } else {
-      alert("文件预览功能仅支持本地存储和客户端上传");
+      toast?.show({
+        message: "文件预览功能仅支持本地存储、客户端上传和数据治理平台",
+        type: ToastType.warning,
+      });
     }
   };
 
   // 处理保存草稿
   const handleSaveDraft = async () => {
+    // 草稿至少要求基础信息合法，避免发送空 name/category 到后端
+    const step1Ok = validateStep(1);
+    const step2Ok = validateStep(2);
+    if (!step1Ok || !step2Ok) {
+      return;
+    }
+
     setSaving(true);
     try {
       // 如果是客户端上传类型且是新建模式，需要更新临时数据源
@@ -1008,6 +1184,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             ...formData.connection_config,
             uploaded_files: uploadedFiles,
             server_path: formData.connection_config?.server_path || `data-sources/${tempDataSourceId}`,
+            publish_now: false,
           },
         };
         await api.callApi("dataSourceUpdate", {
@@ -1017,11 +1194,20 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         // 已存在记录，传 id 让父级走更新逻辑，避免 dataSourceCreate 报「数据源编号已存在」
         await onSave({ ...formData, id: tempDataSourceId });
       } else {
-        await onSave(formData);
+        await onSave({
+          ...formData,
+          connection_config: {
+            ...(formData.connection_config || {}),
+            publish_now: false,
+          },
+        });
       }
     } catch (error) {
       console.error("Failed to save draft:", error);
-      alert("保存草稿失败，请稍后重试");
+      toast?.show({
+        message: "保存草稿失败，请稍后重试",
+        type: ToastType.error,
+      });
     } finally {
       setSaving(false);
     }
@@ -1029,8 +1215,34 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 处理保存（完成）- 在步骤5点击“确认并创建”
   const handleSave = async () => {
-    if (!validateStep(5)) {
+    // 防止通过右侧步骤导航跳转绕过前置校验，提交时统一做完整校验
+    const step1Ok = validateStep(1);
+    const step2Ok = validateStep(2);
+    const step3Ok = validateStep(3);
+    const step4Ok = validateStep(4);
+    const step5Ok = formData.storage_type === "governance_platform" ? true : validateStep(5);
+
+    if (!step1Ok || !step2Ok || !step3Ok || !step4Ok || !step5Ok) {
       return;
+    }
+
+    if (formData.storage_type === "governance_platform") {
+      if (loadingPreview) {
+        toast?.show({
+          message: "预览加载中，请稍后再试",
+          type: ToastType.warning,
+        });
+        return;
+      }
+      if (!Array.isArray(allPreviewFiles) || allPreviewFiles.length === 0) {
+        const baseMessage = governancePreviewError || "暂无文件或连接失败，请检查连接配置";
+        setGovernancePreviewError(baseMessage);
+        toast?.show({
+          message: `${baseMessage}。当前场景仅可保存草稿，不能启用`,
+          type: ToastType.error,
+        });
+        return;
+      }
     }
 
     setSaving(true);
@@ -1040,6 +1252,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         uploaded_files: formData.storage_type === "client" ? uploadedFiles : formData.connection_config?.uploaded_files,
         initial_quality_score: formData.initial_quality_score,
         selected_data_items: formData.selected_data_items || [],
+        publish_now: formData.storage_type === "governance_platform",
       };
       if (formData.storage_type === "client" && !formData.connection_config?.server_path && tempDataSourceId) {
         connectionConfig.server_path = `data-sources/${tempDataSourceId}`;
@@ -1064,7 +1277,10 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       }
     } catch (error) {
       console.error("Failed to save data source:", error);
-      alert("保存失败，请稍后重试");
+      toast?.show({
+        message: extractErrorMessage(error, "保存失败，请稍后重试"),
+        type: ToastType.error,
+      });
     } finally {
       setSaving(false);
     }
@@ -1366,7 +1582,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     return (
       <div className={rootClass.elem("step-form")}>
         <div className={rootClass.elem("storage-types")}>
-          {Object.entries(storageTypesByCategory).map(([category, types]) => (
+          {Object.entries(storageTypesByCategory)
+            .sort(([categoryA], [categoryB]) => {
+              const indexA = STORAGE_CATEGORY_ORDER.indexOf(categoryA);
+              const indexB = STORAGE_CATEGORY_ORDER.indexOf(categoryB);
+              const rankA = indexA === -1 ? Number.MAX_SAFE_INTEGER : indexA;
+              const rankB = indexB === -1 ? Number.MAX_SAFE_INTEGER : indexB;
+              return rankA - rankB;
+            })
+            .map(([category, types]) => (
             <div key={category} className={rootClass.elem("storage-category")}>
               <Typography variant="h5" className={rootClass.elem("category-title")}>
                 {category}
@@ -1620,6 +1844,139 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           </div>
         )}
 
+        {formData.storage_type === "governance_platform" && (
+          <div className={rootClass.elem("connection-form")}>
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>
+                网址 <span className={rootClass.elem("required")}>*</span>
+              </label>
+              <Input
+                type="text"
+                value={config.api_url || "http://203.83.234.27:8098/data-service/api/zlyj"}
+                onChange={(e) => handleConnectionConfigChange("api_url", e.target.value)}
+                placeholder="http://203.83.234.27:8098/data-service/api/zlyj"
+              />
+              {errors.api_url && <div className={rootClass.elem("error-message")}>{errors.api_url}</div>}
+            </div>
+            <div className={rootClass.elem("form-row")}>
+              <div className={rootClass.elem("form-group").mod({ half: true })}>
+                <label className={rootClass.elem("form-label")}>
+                  开始日期 <span className={rootClass.elem("required")}>*</span>
+                </label>
+                <Input
+                  type="date"
+                  value={config.start_time || getGovernanceDefaultRange().start_time}
+                  onChange={(e) => handleConnectionConfigChange("start_time", e.target.value)}
+                />
+                {errors.start_time && <div className={rootClass.elem("error-message")}>{errors.start_time}</div>}
+              </div>
+              <div className={rootClass.elem("form-group").mod({ half: true })}>
+                <label className={rootClass.elem("form-label")}>
+                  结束日期 <span className={rootClass.elem("required")}>*</span>
+                </label>
+                <Input
+                  type="date"
+                  value={config.last_time || getGovernanceDefaultRange().last_time}
+                  onChange={(e) => handleConnectionConfigChange("last_time", e.target.value)}
+                />
+                {errors.last_time && <div className={rootClass.elem("error-message")}>{errors.last_time}</div>}
+              </div>
+            </div>
+            <div className={rootClass.elem("form-group")} style={{ display: "flex", gap: 8 }}>
+              <Button
+                variant="ghost"
+                size="small"
+                onClick={() => {
+                  const today = new Date();
+                  const yesterday = new Date(today);
+                  yesterday.setDate(yesterday.getDate() - 1);
+                  const start = new Date(yesterday);
+                  start.setMonth(start.getMonth() - 1);
+                  handleConnectionConfigChange("start_time", formatDateToYmd(start));
+                  handleConnectionConfigChange("last_time", formatDateToYmd(yesterday));
+                }}
+              >
+                最近1个月
+              </Button>
+              <Button
+                variant="ghost"
+                size="small"
+                onClick={() => {
+                  const today = new Date();
+                  const yesterday = new Date(today);
+                  yesterday.setDate(yesterday.getDate() - 1);
+                  const start = new Date(yesterday);
+                  start.setMonth(start.getMonth() - 6);
+                  handleConnectionConfigChange("start_time", formatDateToYmd(start));
+                  handleConnectionConfigChange("last_time", formatDateToYmd(yesterday));
+                }}
+              >
+                最近半年
+              </Button>
+              <Button
+                variant="ghost"
+                size="small"
+                onClick={() => {
+                  const today = new Date();
+                  const yesterday = new Date(today);
+                  yesterday.setDate(yesterday.getDate() - 1);
+                  const start = new Date(yesterday);
+                  start.setMonth(start.getMonth() - 12);
+                  handleConnectionConfigChange("start_time", formatDateToYmd(start));
+                  handleConnectionConfigChange("last_time", formatDateToYmd(yesterday));
+                }}
+              >
+                最近1年
+              </Button>
+              <Button
+                variant="ghost"
+                size="small"
+                onClick={() => {
+                  const today = new Date();
+                  const yesterday = new Date(today);
+                  yesterday.setDate(yesterday.getDate() - 1);
+                  const start = new Date(yesterday);
+                  start.setDate(start.getDate() - 7);
+                  handleConnectionConfigChange("start_time", formatDateToYmd(start));
+                  handleConnectionConfigChange("last_time", formatDateToYmd(yesterday));
+                }}
+              >
+                最近1周
+              </Button>
+              <Button
+                variant="ghost"
+                size="small"
+                onClick={() => {
+                  const today = new Date();
+                  const yesterday = new Date(today);
+                  yesterday.setDate(yesterday.getDate() - 1);
+                  const ymd = formatDateToYmd(yesterday);
+                  handleConnectionConfigChange("start_time", ymd);
+                  handleConnectionConfigChange("last_time", ymd);
+                }}
+              >
+                最近1天
+              </Button>
+            </div>
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>
+                每次请求条数（size） <span className={rootClass.elem("required")}>*</span>
+              </label>
+              <Input
+                type="number"
+                min={1}
+                max={100}
+                value={config.size || 100}
+                onChange={(e) =>
+                  handleConnectionConfigChange("size", Math.min(100, Math.max(1, Number(e.target.value) || 100)))
+                }
+              />
+              <div className={rootClass.elem("form-hint")}>页码由后台从1开始递增遍历，无需手工配置</div>
+              {errors.size && <div className={rootClass.elem("error-message")}>{errors.size}</div>}
+            </div>
+          </div>
+        )}
+
         {formData.storage_type === "client" && (
           <div className={rootClass.elem("connection-form")}>
             <div className={rootClass.elem("form-group")}>
@@ -1756,6 +2113,19 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             1. 数据文件预览
           </Typography>
 
+          {formData.storage_type === "governance_platform" && (
+            <div style={{ marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
+              <Button variant="ghost" size="small" onClick={() => loadPreview(null)} disabled={loadingPreview}>
+                {loadingPreview ? "搜索中..." : "搜索预览"}
+              </Button>
+              {governancePreviewError && (
+                <Typography variant="body2" style={{ color: "#d93025" }}>
+                  {governancePreviewError}
+                </Typography>
+              )}
+            </div>
+          )}
+
           {/* 本地存储：下钻时显示当前路径与「返回上级」 */}
           {formData.storage_type === "local" && (previewCurrentPath !== null && previewCurrentPath !== undefined) && (
             <div className={rootClass.elem("preview-breadcrumb")} style={{ marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
@@ -1804,7 +2174,10 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                         <td>{file.isDirectory ? "-" : formatFileSize(file.size)}</td>
                         <td>{formatDate(file.last_modified)}</td>
                         <td>
-                          {!file.isDirectory && (formData.storage_type === "local" || formData.storage_type === "client") && (
+                          {!file.isDirectory &&
+                            (formData.storage_type === "local" ||
+                              formData.storage_type === "client" ||
+                              formData.storage_type === "governance_platform") && (
                             <Button variant="ghost" size="small" onClick={(e) => { e.stopPropagation(); handlePreviewFile(file); }}>
                               预览
                             </Button>
@@ -1857,6 +2230,21 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 渲染步骤5：数据源文件选择
   const renderStep5 = () => {
+    if (formData.storage_type === "governance_platform") {
+      return (
+        <div className={rootClass.elem("step-form")}>
+          <div className={rootClass.elem("step-section")}>
+            <Typography variant="h5" className={rootClass.elem("section-title")}>
+              数据治理平台发布说明
+            </Typography>
+            <Typography variant="body2">
+              该模式无需手动文件选择。点击“确认并创建”后系统将异步启动分页拉取任务，并自动同步数据源文件记录。
+            </Typography>
+          </div>
+        </div>
+      );
+    }
+
     const totalPages = Math.max(1, Math.ceil(step5Total / step5PageSize));
     const isAllSelected =
       step5AllFiles.length > 0 && step5AllFiles.every((f) => step5SelectedSet.has(f.relative_path || f.name));

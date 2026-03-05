@@ -332,8 +332,8 @@ export const DataSourcesPage = () => {
     });
   };
 
-  // 处理启用数据源
-  const handleEnableDataSource = async (dataSourceId) => {
+  // 处理启用/更新数据源（都复用 enable 接口）
+  const handleEnableDataSource = async (dataSourceId, actionLabel = "启用") => {
     try {
       const result = await api.callApi("dataSourceEnable", {
         params: { id: dataSourceId },
@@ -354,7 +354,7 @@ export const DataSourcesPage = () => {
       // 检查是否成功
       if (result?.success) {
         toast?.show({
-          message: "数据源已启用",
+          message: actionLabel === "更新" ? "数据源更新中，正在重新扫描" : "数据源已启用",
           type: ToastType.success,
         });
         fetchDataSourcesRef.current?.();
@@ -436,6 +436,12 @@ export const DataSourcesPage = () => {
     return classMap[status] || "";
   };
 
+  const getEnableActionLabel = (enableStatus) => {
+    if (enableStatus === "disabled") return "启用";
+    if (enableStatus === "enabled") return "更新";
+    return "";
+  };
+
   // 获取数据源地址（从连接配置中提取）
   const getDataSourceUrl = (dataSource) => {
     const config = dataSource.connection_config || {};
@@ -444,6 +450,9 @@ export const DataSourcesPage = () => {
     // 服务器文件存储：显示相对路径
     if (storageType === "local" && config.server_path) {
       return config.server_path;
+    }
+    if (storageType === "governance_platform" && config.api_url) {
+      return config.api_url;
     }
 
     // 根据不同存储类型提取地址
@@ -468,6 +477,7 @@ export const DataSourcesPage = () => {
     const protocolMap = {
       local: "HTTP", // 服务器文件存储对应 HTTP
       minio: "MinIO", // MinIO对象存储对应MinIO
+      governance_platform: "HTTP",
     };
     // 其他存储类型都直接对应其名称
     return protocolMap[storageType] || storageType || "-";
@@ -610,6 +620,7 @@ export const DataSourcesPage = () => {
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
+        const enableActionLabel = getEnableActionLabel(dataSource.enable_status || "disabled");
 
         return (
           <div className={rootClass.elem("actions-cell")}>
@@ -632,6 +643,20 @@ export const DataSourcesPage = () => {
             >
               测试连接
             </span>
+            {enableActionLabel && (
+              <>
+                <span className={rootClass.elem("action-separator")}>|</span>
+                <span
+                  className={rootClass.elem("action-link")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleEnableDataSource(dataSource.id, enableActionLabel);
+                  }}
+                >
+                  {enableActionLabel}
+                </span>
+              </>
+            )}
             <span className={rootClass.elem("action-separator")}>|</span>
             <span
               className={rootClass.elem("action-link").mod({ destructive: true })}

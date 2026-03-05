@@ -4,7 +4,8 @@ import { ErrorWrapper } from "../../components/Error/Error";
 import { modal } from "../../components/Modal/Modal";
 import { ConfigContext } from "../../providers/ConfigProvider";
 import { FF_UNSAVED_CHANGES, isFF } from "../../utils/feature-flags";
-import { absoluteURL, removePrefix } from "../../utils/helpers";
+import { removePrefix } from "../../utils/helpers";
+import { redirectToLoginOnce } from "../../utils/auth-redirect";
 import { clearScriptsCache, isScriptValid, reInsertScripts, replaceScript } from "../../utils/scripts";
 import { UNBLOCK_HISTORY_MESSAGE } from "../App";
 
@@ -25,7 +26,7 @@ const loadAsyncPage = async (url) => {
     const html = await response.text();
 
     if (response.status === 401) {
-      location.href = absoluteURL("/");
+      redirectToLoginOnce();
       return;
     }
 

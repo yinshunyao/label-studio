@@ -13,7 +13,6 @@ import {
   IconCloudCustom,
   IconConfig,
   IconFolderOpen,
-  IconDocument,
   IconUserEdit,
   IconUserAdd,
   IconModels,
@@ -96,7 +95,8 @@ const getFullMenuConfig = () => [
     icon: IconStar,
     children: [
       { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage", icon: IconStar },
-      { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage", icon: IconDocument },
+      // 临时隐藏“数据使用申请管理”菜单
+      // { title: "数据使用申请管理", path: "/data-usage-requests", page: "DataUsageRequestsPage", icon: IconDocument },
     ],
   },
   {
