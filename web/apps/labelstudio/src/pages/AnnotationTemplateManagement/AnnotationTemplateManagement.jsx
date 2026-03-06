@@ -57,7 +57,64 @@ export const AnnotationTemplateManagementPage = () => {
   );
 
   const templateGroupToChinese = useMemo(() => ({ ...groupLabelMap }), [groupLabelMap]);
-  const templateTitleToChinese = useMemo(() => ({}), []);
+  const templateTitleToChinese = useMemo(
+    () => ({
+      "Visual Ranker": "视觉排序器",
+      "Supervised Language Model Fine-tuning": "监督式语言模型微调",
+      "LLM Response Grading": "LLM响应评分",
+      "LLM Ranker": "LLM排序器",
+      "Human Preference collection for RLHF": "RLHF人类偏好收集",
+      "Chatbot Model Assessment": "聊天机器人模型评估",
+      "visual-ranker": "视觉排序器",
+      "supervised-llm": "监督式语言模型微调",
+      "response-grading": "LLM响应评分",
+      "llm-ranker": "LLM排序器",
+      "human-feedback-collection": "RLHF人类偏好收集",
+      "chatbot-assessment": "聊天机器人模型评估",
+      "HTML NER Tagging": "HTML NER标注",
+      "Two-Level Sentiment Analysis of X / Twitter posts": "X/Twitter帖子两级情感分析",
+      "OCR Invoices Pre-NER BIO Format": "发票OCR预NER BIO格式",
+      "NER Tagging for Invoices (BIO Format)": "发票NER标注（BIO格式）",
+      "Breast Cancer Mammogram Classification": "乳腺癌乳腺X光片分类",
+      "html-ner-tagging": "HTML NER标注",
+      "x-twitter-two-level-sentiment-analysis": "X/Twitter帖子两级情感分析",
+      "ocr-invoices-pre-ner-bio-format": "发票OCR预NER BIO格式",
+      "ner-tagging-for-invoices-bio-format": "发票NER标注（BIO格式）",
+      "breast-cancer-mammogram-classification": "乳腺癌乳腺X光片分类",
+    }),
+    [],
+  );
+  const normalizeTemplateKey = (value) => String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const normalizedTemplateTitleMap = useMemo(
+    () =>
+      Object.entries(templateTitleToChinese).reduce((acc, [key, value]) => {
+        const normalizedKey = normalizeTemplateKey(key);
+        if (normalizedKey) {
+          acc[normalizedKey] = value;
+        }
+        return acc;
+      }, {}),
+    [templateTitleToChinese],
+  );
+
+  const getTemplateDisplayName = (template) => {
+    const candidates = [
+      template?.title,
+      template?.name,
+      template?.id,
+      template?.template_id,
+      template?.slug,
+      template?.path,
+    ].filter(Boolean);
+
+    for (const key of candidates) {
+      if (templateTitleToChinese[key]) return templateTitleToChinese[key];
+      const normalizedMatch = normalizedTemplateTitleMap[normalizeTemplateKey(key)];
+      if (normalizedMatch) return normalizedMatch;
+    }
+
+    return getTemplateId(template);
+  };
   const getFilteredTemplates = (category) =>
     (templates || []).filter((template) => !category || template.group === category);
 
@@ -257,7 +314,7 @@ export const AnnotationTemplateManagementPage = () => {
               className={rootClass.elem("category-select").toClassName()}
             />
             <Button look="outlined" onClick={() => setTemplateModalOpen(true)} disabled={!selectedGroup || loading}>
-              {selectedTemplate ? getTemplateId(selectedTemplate) : "请选择模板"}
+              {selectedTemplate ? getTemplateDisplayName(selectedTemplate) : "请选择模板"}
             </Button>
             <input
               ref={fileInputRef}
@@ -270,7 +327,7 @@ export const AnnotationTemplateManagementPage = () => {
 
           <div className={rootClass.elem("right-header").toClassName()}>
             <Typography variant="h4">
-              配置系统模板{selectedTemplate ? `：${getTemplateId(selectedTemplate)}` : ""}
+              配置系统模板{selectedTemplate ? `：${getTemplateDisplayName(selectedTemplate)}` : ""}
             </Typography>
             <Button
               variant="primary"
@@ -296,6 +353,7 @@ export const AnnotationTemplateManagementPage = () => {
                 api={api}
                 hideDataSeriesButton={true}
                 stableCodeEditor={true}
+                sampleImage={selectedTemplate?.image || "/static/samples/sample.jpg"}
               />
             </div>
           ) : (

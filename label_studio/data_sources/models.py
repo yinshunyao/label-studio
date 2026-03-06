@@ -95,6 +95,12 @@ class DataSource(models.Model):
         TABLE = 'table', _('表格')
         POINT_CLOUD = 'point_cloud', _('点云')
         STRUCTURE = 'structure', _('结构化数据')
+
+    class DataStructure(models.TextChoices):
+        STRUCTURED = 'structured', _('结构化数据')
+        MEDIA = 'media', _('媒体文件')
+        TIME_SERIES = 'time_series', _('时间序列')
+        TIME_SERIES_MULTI = 'time_series_multi', _('时间序列（多个）')
     
     class ConnectionStatus(models.TextChoices):
         NOT_TESTED = 'not_tested', _('未测试')
@@ -117,6 +123,13 @@ class DataSource(models.Model):
     code = models.CharField(_('数据源编号'), max_length=100, unique=True, help_text='数据源编号，系统自动生成或手动设置')
     description = models.TextField(_('数据源描述'), blank=True, null=True, help_text='数据源描述信息')
     category = models.CharField(_('数据源分类'), max_length=50, choices=DataCategory.choices, help_text='数据源分类')
+    data_structure = models.CharField(
+        _('数据结构'),
+        max_length=32,
+        choices=DataStructure.choices,
+        default=DataStructure.MEDIA,
+        help_text='数据结构类型：结构化、媒体、时间序列、时间序列（多个）',
+    )
     group = models.CharField(_('分组'), max_length=50, choices=DataGroup.choices, default=DataGroup.GENERAL, help_text='数据源分组')
     business_scenario_ids = models.JSONField(
         _('业务场景分类'),
@@ -417,6 +430,22 @@ class BusinessScenario(models.Model):
     @property
     def parent_scenario(self):
         return self.parent.scenario_id if self.parent else None
+
+    @staticmethod
+    def _is_admin_user(user):
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        role = getattr(user, 'role', None)
+        role_code = getattr(role, 'code', None)
+        return role_code in ('admin', 'super_admin')
+
+    def has_permission(self, user):
+        """Object-level permission hook used by API permission classes."""
+        if self._is_admin_user(user):
+            return True
+        if self.created_by_id and getattr(user, 'id', None) == self.created_by_id:
+            return True
+        return False
 
     @staticmethod
     def _normalize_tag_list(value):

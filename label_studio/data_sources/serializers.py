@@ -11,6 +11,20 @@ def _get_default_file_filter_for_category(category: str) -> str:
     return get_default_file_filter_for_category(category)
 
 
+STRUCTURED_EXT_KEYS = ('csv', 'tsv', 'json', 'jsonl')
+
+
+def _infer_data_structure(category: str, connection_config: dict, fallback: str = None) -> str:
+    """Infer data_structure from file_filter/category when not explicitly provided."""
+    config = connection_config or {}
+    file_filter = str(config.get('file_filter') or '').lower()
+    if any(ext in file_filter for ext in STRUCTURED_EXT_KEYS):
+        return DataSource.DataStructure.STRUCTURED
+    if category in {DataSource.DataCategory.STRUCTURE, DataSource.DataCategory.TABLE}:
+        return DataSource.DataStructure.STRUCTURED
+    return fallback or DataSource.DataStructure.MEDIA
+
+
 class DataSourceSerializer(serializers.ModelSerializer):
     """Serializer for DataSource model"""
     
@@ -26,6 +40,7 @@ class DataSourceSerializer(serializers.ModelSerializer):
             'code',
             'description',
             'category',
+            'data_structure',
             'group',
             'business_scenario_ids',
             'file_filter',  # Add file_filter to basic information fields
@@ -124,6 +139,12 @@ class DataSourceSerializer(serializers.ModelSerializer):
                 validated_data['server_path'] = f"local-storage://{config_server_path}"
             elif config_server_path:
                 validated_data['server_path'] = config_server_path
+
+        if not validated_data.get('data_structure'):
+            validated_data['data_structure'] = _infer_data_structure(
+                validated_data.get('category'),
+                validated_data.get('connection_config') or {},
+            )
         
         return super().create(validated_data)
     
@@ -189,6 +210,13 @@ class DataSourceSerializer(serializers.ModelSerializer):
             else:
                 # If new_config is empty, keep existing config
                 validated_data.pop('connection_config', None)
+
+        if 'data_structure' in validated_data and not validated_data.get('data_structure'):
+            validated_data['data_structure'] = _infer_data_structure(
+                validated_data.get('category', instance.category),
+                validated_data.get('connection_config', instance.connection_config or {}),
+                fallback=instance.data_structure or DataSource.DataStructure.MEDIA,
+            )
         return super().update(instance, validated_data)
 
 
@@ -214,6 +242,7 @@ class DataSourceListSerializer(serializers.ModelSerializer):
             'description',
             'category',
             'category_display',
+            'data_structure',
             'group',
             'group_display',
             'business_scenario_ids',

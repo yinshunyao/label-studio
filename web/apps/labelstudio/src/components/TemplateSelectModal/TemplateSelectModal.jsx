@@ -18,6 +18,15 @@ export const TemplateSelectModal = ({
 }) => {
   if (!open) return null;
 
+  const normalizeTemplateKey = (value) => String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const normalizedTitleMap = Object.entries(templateTitleToChinese).reduce((acc, [key, value]) => {
+    const normalizedKey = normalizeTemplateKey(key);
+    if (normalizedKey) {
+      acc[normalizedKey] = value;
+    }
+    return acc;
+  }, {});
+
   const filteredTemplates =
     typeof getFilteredTemplates === "function"
       ? getFilteredTemplates(category)
@@ -25,8 +34,22 @@ export const TemplateSelectModal = ({
   const categoryLabel = templateGroupToChinese[category] || category;
 
   const getTemplateChineseName = (template) => {
-    const title = template.title || template.name || "";
-    return templateTitleToChinese[title] || title;
+    const candidates = [
+      template?.title,
+      template?.name,
+      template?.id,
+      template?.template_id,
+      template?.slug,
+      template?.path,
+    ].filter(Boolean);
+
+    for (const key of candidates) {
+      if (templateTitleToChinese[key]) return templateTitleToChinese[key];
+      const normalizedMatch = normalizedTitleMap[normalizeTemplateKey(key)];
+      if (normalizedMatch) return normalizedMatch;
+    }
+
+    return template?.title || template?.name || "";
   };
 
   return (

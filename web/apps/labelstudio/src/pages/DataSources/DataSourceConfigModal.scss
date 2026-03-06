@@ -842,14 +842,6 @@
     }
   }
 
-  &__browser-actions {
-    padding-top: 12px;
-    border-top: 1px solid var(--color-neutral-border-base, #e0e0e0);
-    display: flex;
-    justify-content: flex-end;
-    flex-shrink: 0;
-  }
-
   &__loading {
     padding: 20px;
     text-align: center;

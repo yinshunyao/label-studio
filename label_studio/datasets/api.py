@@ -1233,7 +1233,13 @@ class DatasetViewSet(viewsets.ModelViewSet):
             # 其他异常（如权限错误）也返回空响应
             return Response({}, status=status.HTTP_200_OK)
 
-    @action(detail=False, methods=['get'], url_path='export-dataset')
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='export-dataset',
+        authentication_classes=[],
+        permission_classes=[],
+    )
     def export_dataset(self, request):
         """
         导出数据集样本与标注信息（分页）
@@ -1255,8 +1261,6 @@ class DatasetViewSet(viewsets.ModelViewSet):
         )
         if not dataset:
             return Response({'error': 'dataset not found'}, status=status.HTTP_404_NOT_FOUND)
-        if not dataset.has_permission(request.user):
-            return Response({'error': 'permission denied'}, status=status.HTTP_403_FORBIDDEN)
         if not dataset.source_project_id:
             return Response({'error': 'dataset has no source_project'}, status=status.HTTP_400_BAD_REQUEST)
 

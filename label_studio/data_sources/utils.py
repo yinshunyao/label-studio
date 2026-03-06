@@ -3,6 +3,7 @@
 import logging
 import os
 import json
+import csv
 from pathlib import Path
 from typing import Dict, List, Any
 from datetime import date, timedelta, datetime
@@ -14,8 +15,6 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 DEFAULT_GOVERNANCE_API_URL = 'http://203.83.234.27:8098/data-service/api/zlyj'
 MAX_GOVERNANCE_PAGE_SIZE = 100
-
-
 def get_data_root_dir():
     """Get the data root directory for local storage
     
@@ -712,20 +711,25 @@ def get_default_file_filter_for_category(category: str) -> str:
     if not category:
         return ''
     
-    extensions = get_category_file_extensions(category)
-    if not extensions:
-        return ''
-    
-    # Convert extensions to wildcard patterns (remove leading dot, add *)
-    # Example: ['.jpg', '.jpeg'] -> '*.jpg,*.jpeg'
-    patterns = [f'*{ext}' for ext in extensions]
-    return ','.join(patterns)
+    default_filters = {
+        'image': '*.jpg,*.jpeg,*.png,*.gif,*.bmp,*.webp,*.svg,*.tiff,*.tif,*.ico,*.heic,*.heif',
+        'text': '*.txt,*.log,*.json,*.xml,*.csv,*.md,*.html,*.htm,*.css,*.js,*.py,*.java,*.cpp,*.c,*.h',
+        'audio': '*.mp3,*.wav,*.flac,*.aac,*.ogg,*.wma,*.m4a',
+        'video': '*.mp4,*.avi,*.mov,*.wmv,*.flv,*.mkv,*.webm,*.m4v',
+        'table': '*.xlsx,*.xls,*.csv,*.tsv',
+        'point_cloud': '*.ply,*.pcd,*.las,*.laz,*.xyz,*.pts',
+        # 结构化数据不再按后缀做硬限制，默认全量可见
+        'structure': '*',
+    }
+    return default_filters.get(category.lower(), '')
 
 
 def is_file_type_supported(file_path: str, category: str) -> bool:
     """Check if file type is supported for the given category"""
     if not category:
         return True  # If no category specified, accept all files
+    if category.lower() == 'structure':
+        return True  # 结构化数据分类不做后缀白名单限制
     
     extensions = get_category_file_extensions(category)
     if not extensions:
@@ -733,6 +737,197 @@ def is_file_type_supported(file_path: str, category: str) -> bool:
     
     file_ext = Path(file_path).suffix.lower()
     return file_ext in extensions
+
+
+def _extract_file_ext(file_info: Dict[str, Any]) -> str:
+    raw_ext = str(file_info.get('file_type') or '').strip().lower().lstrip('.')
+    if raw_ext:
+        return raw_ext
+    raw_path = str(file_info.get('relative_path') or '').strip()
+    return Path(raw_path).suffix.lower().lstrip('.')
+
+
+def _resolve_scanned_local_file_path(data_source, storage_type: str, relative_path: str):
+    """Resolve scanned relative path to absolute local file path for validation."""
+    relative_path = str(relative_path or '').strip()
+    if not relative_path:
+        return None
+
+    # Accept local-storage:// path from UI selection payload.
+    if relative_path.startswith('local-storage://'):
+        relative_path = _extract_relative_path_from_server_path(relative_path)
+
+    if storage_type == 'local':
+        base_path = _extract_relative_path_from_server_path(getattr(data_source, 'server_path', '') or '')
+        if base_path and (relative_path == base_path or relative_path.startswith(base_path + '/')):
+            joined = relative_path
+        else:
+            joined = str(Path(base_path) / relative_path) if base_path else relative_path
+    elif storage_type == 'client':
+        base_path = f'data-sources/{data_source.id}'
+        if relative_path == base_path or relative_path.startswith(base_path + '/'):
+            joined = relative_path
+        else:
+            joined = str(Path(base_path) / relative_path)
+    else:
+        return None
+
+    try:
+        return get_absolute_path(joined)
+    except Exception:
+        return None
+
+
+def _validate_structured_file_content(file_info: Dict[str, Any], data_source, storage_type: str) -> bool:
+    ext = _extract_file_ext(file_info)
+
+    rel_path = file_info.get('relative_path')
+    if storage_type in {'local', 'client'}:
+        abs_path = _resolve_scanned_local_file_path(data_source, storage_type, rel_path)
+        if not abs_path or not abs_path.exists() or not abs_path.is_file():
+            logger.warning(f'Structured file not found or invalid: {rel_path}')
+            return False
+    else:
+        # Remote storage types currently do not perform content-level parse checks.
+        return True
+
+    # Known structured formats use format-specific lightweight parsing.
+    try:
+        if ext in {'csv', 'tsv'}:
+            delimiter = ',' if ext == 'csv' else '\t'
+            with open(abs_path, 'r', encoding='utf-8') as f:
+                reader = csv.reader(f, delimiter=delimiter)
+                _ = next(reader, None)
+            return True
+        if ext == 'json':
+            with open(abs_path, 'r', encoding='utf-8') as f:
+                payload = json.load(f)
+            return isinstance(payload, (dict, list))
+        if ext == 'jsonl':
+            with open(abs_path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    text = line.strip()
+                    if not text:
+                        continue
+                    json.loads(text)
+                    return True
+            return True
+        # Unknown suffix: do not reject by extension alone; keep file if it is readable.
+        with open(abs_path, 'rb') as f:
+            _ = f.read(1)
+        return True
+    except Exception as exc:
+        logger.warning(f'Structured parse validation failed for {rel_path}: {exc}')
+        return False
+
+
+def _apply_data_structure_strategy(files: List[Dict[str, Any]], data_source, storage_type: str) -> List[Dict[str, Any]]:
+    """Apply scan strategy by data_structure."""
+    data_structure = str(getattr(data_source, 'data_structure', 'media') or 'media')
+    if data_structure != 'structured':
+        # media / time_series / time_series_multi currently use path-based scan behavior
+        return files
+
+    filtered = []
+    for item in files:
+        if _validate_structured_file_content(item, data_source, storage_type):
+            filtered.append(item)
+    logger.info(
+        f'Applied structured scan strategy for data source {data_source.id}: '
+        f'{len(filtered)}/{len(files)} files kept'
+    )
+    return filtered
+
+
+def _normalize_structured_task_data(record: Any) -> Dict[str, Any]:
+    """Normalize one parsed record into Label Studio task.data shape."""
+    if isinstance(record, dict):
+        if isinstance(record.get('data'), dict):
+            return record.get('data')
+        normalized = {}
+        for key, value in record.items():
+            text_key = str(key).strip()
+            if not text_key:
+                continue
+            normalized[text_key] = '' if value is None else value
+        return normalized
+    return {'value': record}
+
+
+def parse_structured_task_data(file_info: Dict[str, Any], data_source, storage_type: str = None) -> List[Dict[str, Any]]:
+    """Parse a structured file into Label Studio task.data records.
+
+    Returns:
+        List[Dict[str, Any]]: each item is one task.data object.
+    """
+    if str(getattr(data_source, 'data_structure', 'media') or 'media') != 'structured':
+        return []
+
+    storage_type = storage_type or getattr(data_source, 'storage_type', '')
+    if storage_type not in {'local', 'client'}:
+        # Structured parsing currently supports local-readable files only.
+        return []
+
+    rel_path = file_info.get('relative_path')
+    ext = _extract_file_ext(file_info)
+    abs_path = _resolve_scanned_local_file_path(data_source, storage_type, rel_path)
+    if not abs_path or not abs_path.exists() or not abs_path.is_file():
+        return []
+
+    records: List[Dict[str, Any]] = []
+    try:
+        if ext in {'csv', 'tsv'}:
+            delimiter = ',' if ext == 'csv' else '\t'
+            with open(abs_path, 'r', encoding='utf-8-sig', newline='') as f:
+                reader = csv.DictReader(f, delimiter=delimiter)
+                if not reader.fieldnames:
+                    return []
+                for row in reader:
+                    if not row:
+                        continue
+                    normalized = _normalize_structured_task_data(row)
+                    # Skip blank rows to keep row->task mapping predictable.
+                    if not any(str(v).strip() for v in normalized.values()):
+                        continue
+                    records.append(normalized)
+            return records
+
+        if ext == 'json':
+            with open(abs_path, 'r', encoding='utf-8') as f:
+                payload = json.load(f)
+            if isinstance(payload, list):
+                for item in payload:
+                    records.append(_normalize_structured_task_data(item))
+            else:
+                records.append(_normalize_structured_task_data(payload))
+            return records
+
+        if ext == 'jsonl':
+            with open(abs_path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    text = line.strip()
+                    if not text:
+                        continue
+                    records.append(_normalize_structured_task_data(json.loads(text)))
+            return records
+    except Exception as exc:
+        logger.warning(f'Failed parsing structured file {rel_path}: {exc}')
+        return []
+
+    # Unknown extension: no structured row expansion.
+    return []
+
+
+def count_structured_task_records(files: List[Dict[str, Any]], data_source, storage_type: str = None) -> int:
+    """Count parsed task records for structured files."""
+    if str(getattr(data_source, 'data_structure', 'media') or 'media') != 'structured':
+        return len(files or [])
+
+    storage_type = storage_type or getattr(data_source, 'storage_type', '')
+    total = 0
+    for item in files or []:
+        total += len(parse_structured_task_data(item, data_source, storage_type=storage_type))
+    return total
 
 
 def scan_local_files_recursive(config: Dict, category: str = None, data_source=None) -> List[Dict[str, Any]]:
@@ -766,7 +961,6 @@ def scan_local_files_recursive(config: Dict, category: str = None, data_source=N
         stats = {
             'total_files': 0,
             'filtered_by_pattern': 0,
-            'filtered_by_category': 0,
             'accepted': 0
         }
         
@@ -787,13 +981,6 @@ def scan_local_files_recursive(config: Dict, category: str = None, data_source=N
                             if pattern and not pattern.match(item.name):
                                 stats['filtered_by_pattern'] += 1
                                 logger.debug(f'File {item.name} filtered out by file_filter pattern')
-                                continue
-                            
-                            # Check file type based on category
-                            if category and not is_file_type_supported(item.name, category):
-                                stats['filtered_by_category'] += 1
-                                file_ext = Path(item.name).suffix.lower()
-                                logger.debug(f'File {item.name} (ext: {file_ext}) filtered out by category {category}')
                                 continue
                             
                             stats['accepted'] += 1
@@ -831,16 +1018,8 @@ def scan_local_files_recursive(config: Dict, category: str = None, data_source=N
                 f'Scan statistics for {data_source.name if data_source else "data source"}: '
                 f'total={stats["total_files"]}, '
                 f'accepted={stats["accepted"]}, '
-                f'filtered_by_pattern={stats["filtered_by_pattern"]}, '
-                f'filtered_by_category={stats["filtered_by_category"]}'
+                f'filtered_by_pattern={stats["filtered_by_pattern"]}'
             )
-            if stats['filtered_by_category'] > 0 and category:
-                supported_exts = get_category_file_extensions(category)
-                logger.warning(
-                    f'{stats["filtered_by_category"]} files were filtered out by category "{category}". '
-                    f'Category "{category}" only accepts files with extensions: {supported_exts}. '
-                    f'If you have image files, make sure the data source category is set to "image".'
-                )
         
         return files
     except Exception as e:
@@ -880,10 +1059,6 @@ def scan_minio_files_recursive(config: Dict, category: str = None) -> List[Dict[
             
             # Check file filter pattern
             if pattern and not pattern.match(filename):
-                continue
-            
-            # Check file type based on category
-            if category and not is_file_type_supported(obj.object_name, category):
                 continue
             
             # Get relative path (remove prefix if exists)
@@ -942,10 +1117,6 @@ def scan_client_files_recursive(config: Dict, category: str = None, data_source=
             
             # Check file filter pattern
             if pattern and not pattern.match(file_name):
-                continue
-            
-            # Check file type based on category
-            if category and not is_file_type_supported(file_name, category):
                 continue
             
             # Verify file exists on disk
@@ -1049,6 +1220,8 @@ def scan_data_source_files(data_source) -> Dict[str, Any]:
                 'error': f'不支持的存储类型: {storage_type}',
                 'files': []
             }
+
+        files = _apply_data_structure_strategy(files, data_source, storage_type)
         
         # Log warning if no files found but category is set
         if len(files) == 0 and category:
@@ -1191,13 +1364,20 @@ def scan_data_source_files_async(data_source_id: int):
                 file_count = len(file_objects)
                 logger.info(f'Successfully created {file_count} file records for data source {data_source_id}')
             
+            parsed_task_count = file_count
+            if str(getattr(data_source, 'data_structure', 'media') or 'media') == 'structured':
+                parsed_task_count = count_structured_task_records(files, data_source, storage_type=storage_type)
+
             # Update data source status and data count
             data_source.enable_status = DataSource.EnableStatus.ENABLED
             data_source.is_enabled = True
-            data_source.data_count = file_count
+            data_source.data_count = parsed_task_count
             data_source.save(update_fields=['enable_status', 'is_enabled', 'data_count'])
         
-        logger.info(f'Async scan completed for data source {data_source_id}: {file_count} files found')
+        logger.info(
+            f'Async scan completed for data source {data_source_id}: '
+            f'files={file_count}, parsed_tasks={data_source.data_count}'
+        )
         
     except DataSource.DoesNotExist:
         logger.error(f'Data source {data_source_id} not found')
@@ -1248,14 +1428,33 @@ def apply_selected_files_async(data_source_id: int):
             DataSourceFile.objects.filter(data_source=data_source).delete()
 
             file_objects = []
+            seen_formatted_paths = set()
+            skipped_invalid_structured = 0
+            structured_count_inputs = []
             if selected_data_items:
                 for item in selected_data_items:
-                    if not isinstance(item, dict):
-                        continue
-                    original_path = item.get('relative_path') or item.get('path') or ''
+                    if isinstance(item, dict):
+                        original_path = item.get('relative_path') or item.get('path') or ''
+                    else:
+                        original_path = str(item or '').strip()
                     if not original_path:
                         continue
-                    file_ext = Path(original_path).suffix.lstrip('.') or 'unknown'
+                    file_ext = Path(
+                        _extract_relative_path_from_server_path(original_path)
+                        if original_path.startswith('local-storage://')
+                        else original_path
+                    ).suffix.lstrip('.') or 'unknown'
+
+                    # Keep selected-file flow aligned with structured scan behavior.
+                    if str(getattr(data_source, 'data_structure', 'media') or 'media') == 'structured':
+                        if not _validate_structured_file_content(
+                            {'relative_path': original_path, 'file_type': file_ext},
+                            data_source,
+                            storage_type,
+                        ):
+                            skipped_invalid_structured += 1
+                            continue
+
                     if storage_type == 'local':
                         base_path = _extract_relative_path_from_server_path(data_source.server_path or '')
                         if base_path:
@@ -1278,6 +1477,10 @@ def apply_selected_files_async(data_source_id: int):
                     else:
                         formatted_path = original_path
 
+                    if not formatted_path or formatted_path in seen_formatted_paths:
+                        continue
+                    seen_formatted_paths.add(formatted_path)
+
                     file_objects.append(
                         DataSourceFile(
                             data_source=data_source,
@@ -1285,17 +1488,34 @@ def apply_selected_files_async(data_source_id: int):
                             relative_path=formatted_path[:1000],
                         )
                     )
+                    structured_count_inputs.append({'relative_path': original_path, 'file_type': file_ext})
 
                 if file_objects:
                     DataSourceFile.objects.bulk_create(file_objects, batch_size=1000)
                     logger.info(f'Applied {len(file_objects)} file records for data source {data_source_id}')
+                if skipped_invalid_structured:
+                    logger.warning(
+                        f'Data source {data_source_id} skipped {skipped_invalid_structured} '
+                        'selected structured files due to parse validation failure'
+                    )
 
-            data_source.data_count = len(file_objects)
+            parsed_task_count = len(file_objects)
+            if str(getattr(data_source, 'data_structure', 'media') or 'media') == 'structured':
+                parsed_task_count = count_structured_task_records(
+                    structured_count_inputs,
+                    data_source,
+                    storage_type=storage_type,
+                )
+
+            data_source.data_count = parsed_task_count
             data_source.enable_status = DataSource.EnableStatus.ENABLED
             data_source.is_enabled = True
             data_source.save(update_fields=['data_count', 'enable_status', 'is_enabled'])
 
-        logger.info(f'Apply selected files completed for data source {data_source_id}: data_count={data_source.data_count}, status=已启用')
+        logger.info(
+            f'Apply selected files completed for data source {data_source_id}: '
+            f'data_count={data_source.data_count}, status=已启用'
+        )
     except Exception as e:
         logger.error(f'Apply selected files failed for data source {data_source_id}: {e}', exc_info=True)
         try:

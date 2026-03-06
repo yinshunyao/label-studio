@@ -244,6 +244,11 @@ export const TasksCenterPage = () => {
                 // 删除任务后刷新当前页列表
                 fetchTasks(currentPage, defaultPageSize);
               }}
+              onTaskCloned={() => {
+                // 克隆成功后回到第一页，展示新创建草稿任务
+                setCurrentPage(1);
+                fetchTasks(1, defaultPageSize);
+              }}
             />
           ) : (
             <EmptyTasksList />

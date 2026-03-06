@@ -332,7 +332,7 @@ export const DataSourcesPage = () => {
     });
   };
 
-  // 处理启用/更新数据源（都复用 enable 接口）
+  // 处理启用/重启数据源（都复用 enable 接口）
   const handleEnableDataSource = async (dataSourceId, actionLabel = "启用") => {
     try {
       const result = await api.callApi("dataSourceEnable", {
@@ -354,7 +354,7 @@ export const DataSourcesPage = () => {
       // 检查是否成功
       if (result?.success) {
         toast?.show({
-          message: actionLabel === "更新" ? "数据源更新中，正在重新扫描" : "数据源已启用",
+          message: actionLabel === "重启" ? "数据源重启中，正在重新处理文件" : "数据源已启用",
           type: ToastType.success,
         });
         fetchDataSourcesRef.current?.();
@@ -438,7 +438,7 @@ export const DataSourcesPage = () => {
 
   const getEnableActionLabel = (enableStatus) => {
     if (enableStatus === "disabled") return "启用";
-    if (enableStatus === "enabled") return "更新";
+    if (enableStatus === "enabled") return "重启";
     return "";
   };
 
@@ -492,6 +492,7 @@ export const DataSourcesPage = () => {
       video: "视频",
       table: "表格",
       point_cloud: "点云",
+      structure: "结构化数据",
     };
     return categoryMap[category] || category || "-";
   };

@@ -1,6 +1,7 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
 import logging
+import os
 from pathlib import Path
 from typing import List, Dict, Any
 from django.conf import settings
@@ -25,6 +26,7 @@ def count_files_in_selected_items(selected_data_items: List[Dict[str, Any]], dat
         return 0
     
     total_count = 0
+    is_structured = str(getattr(data_source, 'data_structure', 'media') or 'media') == 'structured'
     
     # Try to use DataSourceFile if available (data source has been scanned)
     from data_sources.models import DataSourceFile
@@ -35,8 +37,18 @@ def count_files_in_selected_items(selected_data_items: List[Dict[str, Any]], dat
         item_type = item.get('type', 'file') if isinstance(item, dict) else 'file'
         
         if item_type == 'file':
-            # File counts as 1
-            total_count += 1
+            if is_structured:
+                from data_sources.utils import count_structured_task_records
+                _, ext = os.path.splitext(str(relative_path or ''))
+                file_type = ext.lstrip('.').lower() if ext else 'unknown'
+                total_count += count_structured_task_records(
+                    [{'relative_path': relative_path, 'file_type': file_type}],
+                    data_source,
+                    storage_type=getattr(data_source, 'storage_type', None),
+                )
+            else:
+                # File counts as 1
+                total_count += 1
         elif item_type == 'directory':
             # Directory needs to be traversed
             if has_file_records:
@@ -48,16 +60,29 @@ def count_files_in_selected_items(selected_data_items: List[Dict[str, Any]], dat
                 if dir_path:
                     # If directory path is not empty, match paths starting with "dir_path/"
                     dir_path = dir_path + '/'
-                    file_count = DataSourceFile.objects.filter(
+                    dir_qs = DataSourceFile.objects.filter(
                         data_source=data_source,
                         relative_path__startswith=dir_path
-                    ).count()
+                    )
                 else:
                     # If directory path is empty (root), count all files
-                    file_count = DataSourceFile.objects.filter(
+                    dir_qs = DataSourceFile.objects.filter(
                         data_source=data_source
-                    ).count()
-                total_count += file_count
+                    )
+
+                if is_structured:
+                    from data_sources.utils import count_structured_task_records
+                    file_infos = [
+                        {'relative_path': row.relative_path, 'file_type': row.file_type}
+                        for row in dir_qs.only('relative_path', 'file_type')
+                    ]
+                    total_count += count_structured_task_records(
+                        file_infos,
+                        data_source,
+                        storage_type=getattr(data_source, 'storage_type', None),
+                    )
+                else:
+                    total_count += dir_qs.count()
             else:
                 # Need to scan directory in real-time (only supports local storage)
                 if data_source.storage_type == 'local':

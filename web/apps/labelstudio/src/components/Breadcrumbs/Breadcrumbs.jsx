@@ -38,7 +38,6 @@ const getMenuConfig = () => [
     children: [
       { title: "角色管理", path: "/roles" },
       { title: "用户管理", path: "/user-management" },
-      { title: "质量基准库", path: "/quality-benchmark" },
     ],
   },
 ];

@@ -105,6 +105,12 @@ const STORAGE_TYPES = [
 ];
 
 const STORAGE_CATEGORY_ORDER = ["本地存储", "平台接入", "云对象存储", "网络共享", "数据库"];
+const DATA_STRUCTURE_OPTIONS = [
+  { value: "structured", label: "结构化数据" },
+  { value: "media", label: "媒体文件" },
+  { value: "time_series", label: "时间序列" },
+  { value: "time_series_multi", label: "时间序列（多个）" },
+];
 
 export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true }) => {
   const api = React.useContext(ApiContext);
@@ -119,6 +125,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     group: "general", // 默认分组：通用类
     business_scenario_ids: [], // 业务场景二级分类ID列表
     storage_type: "local", // 默认选中本地存储
+    data_structure: "media",
     connection_config: {},
     initial_quality_score: 60, // 步骤5：初始质量评分 0~100
     selected_data_items: [], // 步骤5：选中的文件 [{ relative_path, type: 'file' }, ...]
@@ -153,6 +160,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const dropzoneRef = useRef(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [tempDataSourceId, setTempDataSourceId] = useState(null); // 临时数据源ID（用于新建模式）
+  const dataStructureManualRef = useRef(false);
 
   // 业务场景：从后端获取的完整列表、一级选中、二级选中（用于添加）
   const [scenarioList, setScenarioList] = useState([]);
@@ -182,6 +190,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         group: dataSource.group || "general",
         business_scenario_ids: Array.isArray(dataSource.business_scenario_ids) ? dataSource.business_scenario_ids : [],
         storage_type: dataSource.storage_type || "local",
+        data_structure: dataSource.data_structure || "media",
         connection_config: config,
         initial_quality_score: typeof quality === "number" ? Math.min(100, Math.max(0, quality)) : 60,
         selected_data_items: Array.isArray(items) ? items : [],
@@ -195,9 +204,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       
       // 设置临时数据源ID（编辑模式）
       setTempDataSourceId(dataSource.id);
+      dataStructureManualRef.current = !!dataSource.data_structure;
     } else {
       // 新建模式：自动生成编号
       generateCode();
+      dataStructureManualRef.current = false;
     }
   }, [dataSource]);
 
@@ -302,6 +313,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }));
   };
 
+  const inferDataStructureByFileFilter = (fileFilter, category) => {
+    if (category === "structure" || category === "table") {
+      return "structured";
+    }
+    const normalized = String(fileFilter || "").toLowerCase();
+    const hitStructured = ["csv", "tsv", "json", "jsonl"].some((ext) => normalized.includes(ext));
+    return hitStructured ? "structured" : "media";
+  };
+
   // 浏览服务器文件存储目录
   const browseLocalStorage = async (path = "") => {
     if (formData.storage_type !== "local") return;
@@ -313,9 +333,12 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       });
 
       if (result.success) {
-        setBrowsingPath(result.path || "");
+        const nextBrowsingPath = result.path || "";
+        setBrowsingPath(nextBrowsingPath);
         setBrowseDirectories(result.directories || []);
         setBrowseFiles(result.files || []);
+        // 浏览目录时自动同步当前目录到服务器路径，避免二次手工确认
+        handleConnectionConfigChange("server_path", nextBrowsingPath);
       } else {
         toast?.show({
           message: result.error || "浏览目录失败",
@@ -331,11 +354,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     } finally {
       setLoadingBrowse(false);
     }
-  };
-
-  // 选择目录
-  const handleSelectDirectory = (dirPath) => {
-    handleConnectionConfigChange("server_path", dirPath);
   };
 
   // 当分类改变时，自动更新文件过滤规则
@@ -363,6 +381,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.category]);
+
+  useEffect(() => {
+    if (dataStructureManualRef.current) return;
+    const inferred = inferDataStructureByFileFilter(formData.connection_config?.file_filter, formData.category);
+    if (formData.data_structure !== inferred) {
+      setFormData((prev) => ({ ...prev, data_structure: inferred }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.connection_config?.file_filter, formData.category]);
 
   // 当切换到步骤3且是服务器文件存储时，自动加载根目录
   useEffect(() => {
@@ -598,6 +625,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         newErrors.confirmed = "请确认信息无误";
       }
     } else if (step === 5) {
+      if (!formData.data_structure) {
+        newErrors.data_structure = "请选择数据结构";
+      }
       const score = formData.initial_quality_score;
       if (typeof score !== "number" || score < 0 || score > 100) {
         newErrors.initial_quality_score = "初始质量评分应为 0~100 的整数";
@@ -973,6 +1003,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             group: formData.group || "general",
             business_scenario_ids: formData.business_scenario_ids || [],
             storage_type: "client",
+            data_structure: formData.data_structure || "media",
             connection_config: {
               server_path: "", // 上传后会设置
               uploaded_files: [],
@@ -1215,15 +1246,17 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 处理保存（完成）- 在步骤5点击“确认并创建”
   const handleSave = async () => {
-    // 防止通过右侧步骤导航跳转绕过前置校验，提交时统一做完整校验
-    const step1Ok = validateStep(1);
-    const step2Ok = validateStep(2);
-    const step3Ok = validateStep(3);
-    const step4Ok = validateStep(4);
-    const step5Ok = formData.storage_type === "governance_platform" ? true : validateStep(5);
-
-    if (!step1Ok || !step2Ok || !step3Ok || !step4Ok || !step5Ok) {
-      return;
+    // 防止通过右侧步骤导航跳转绕过前置校验：按顺序校验，失败时回跳并提示
+    const requiredSteps = formData.storage_type === "governance_platform" ? [1, 2, 3, 4] : [1, 2, 3, 4, 5];
+    for (const step of requiredSteps) {
+      if (!validateStep(step)) {
+        setCurrentStep(step);
+        toast?.show({
+          message: `请先完成步骤${step}中的必填项`,
+          type: ToastType.warning,
+        });
+        return;
+      }
     }
 
     if (formData.storage_type === "governance_platform") {
@@ -1252,7 +1285,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         uploaded_files: formData.storage_type === "client" ? uploadedFiles : formData.connection_config?.uploaded_files,
         initial_quality_score: formData.initial_quality_score,
         selected_data_items: formData.selected_data_items || [],
-        publish_now: formData.storage_type === "governance_platform",
+        publish_now: true,
       };
       if (formData.storage_type === "client" && !formData.connection_config?.server_path && tempDataSourceId) {
         connectionConfig.server_path = `data-sources/${tempDataSourceId}`;
@@ -1261,6 +1294,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       if (formData.storage_type === "client" && !isEditMode && tempDataSourceId) {
         const saveData = {
           ...formData,
+          data_structure: formData.data_structure || "media",
           connection_config: connectionConfig,
         };
         await api.callApi("dataSourceUpdate", {
@@ -1271,10 +1305,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       } else {
         const saveData = {
           ...formData,
+          data_structure: formData.data_structure || "media",
           connection_config: connectionConfig,
         };
         await onSave(saveData);
       }
+      toast?.show({
+        message: "已提交，后台正在处理文件，可返回数据源列表查看状态",
+        type: ToastType.success,
+      });
     } catch (error) {
       console.error("Failed to save data source:", error);
       toast?.show({
@@ -1306,7 +1345,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       video: "*.mp4,*.avi,*.mov,*.wmv,*.flv,*.mkv,*.webm,*.m4v",
       table: "*.xlsx,*.xls,*.csv,*.tsv",
       point_cloud: "*.ply,*.pcd,*.las,*.laz,*.xyz,*.pts",
-      structure: "*.json,*.xml,*.yaml,*.yml",
+      // 结构化数据场景不按后缀强限制，默认交由后续数据结构与解析策略处理
+      structure: "*",
     };
     return categoryFilters[category] || "";
   };
@@ -1645,7 +1685,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                 readOnly
               />
               {errors.server_path && <div className={rootClass.elem("error-message")}>{errors.server_path}</div>}
-              <div className={rootClass.elem("form-hint")}>在下方目录浏览器中选择路径，或直接输入相对路径</div>
+              <div className={rootClass.elem("form-hint")}>在下方目录浏览器中进入目录，路径会自动同步到此处</div>
             </div>
 
             {/* 目录浏览器 */}
@@ -1689,17 +1729,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                       </div>
                     </>
                   )}
-                </div>
-                {/* 选择当前目录按钮 - 固定在底部 */}
-                <div className={rootClass.elem("browser-actions")}>
-                  <Button
-                    variant="primary"
-                    size="small"
-                    onClick={() => handleSelectDirectory(browsingPath)}
-                    disabled={!browsingPath || browsingPath === ""}
-                  >
-                    选择此目录
-                  </Button>
                 </div>
               </div>
             )}
@@ -2235,6 +2264,28 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         <div className={rootClass.elem("step-form")}>
           <div className={rootClass.elem("step-section")}>
             <Typography variant="h5" className={rootClass.elem("section-title")}>
+              1. 数据结构
+            </Typography>
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>
+                数据结构 <span className={rootClass.elem("required")}>*</span>
+              </label>
+              <div className={rootClass.elem("select-wrapper")}>
+                <Select
+                  value={formData.data_structure}
+                  onChange={(value) => {
+                    dataStructureManualRef.current = true;
+                    handleFieldChange("data_structure", value);
+                  }}
+                  options={DATA_STRUCTURE_OPTIONS}
+                  placeholder="请选择数据结构"
+                />
+              </div>
+              {errors.data_structure && <div className={rootClass.elem("error-message")}>{errors.data_structure}</div>}
+            </div>
+          </div>
+          <div className={rootClass.elem("step-section")}>
+            <Typography variant="h5" className={rootClass.elem("section-title")}>
               数据治理平台发布说明
             </Typography>
             <Typography variant="body2">
@@ -2253,7 +2304,33 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       <div className={rootClass.elem("step-form")}>
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
-            1. 初始质量评分
+            1. 数据结构
+          </Typography>
+          <div className={rootClass.elem("form-group")}>
+            <label className={rootClass.elem("form-label")}>
+              数据结构 <span className={rootClass.elem("required")}>*</span>
+            </label>
+            <div className={rootClass.elem("select-wrapper")}>
+              <Select
+                value={formData.data_structure}
+                onChange={(value) => {
+                  dataStructureManualRef.current = true;
+                  handleFieldChange("data_structure", value);
+                }}
+                options={DATA_STRUCTURE_OPTIONS}
+                placeholder="请选择数据结构"
+              />
+            </div>
+            <div className={rootClass.elem("form-hint")}>
+              默认按分类+过滤规则推断：结构化数据/表格分类优先为结构化，其余命中 csv/tsv/json/jsonl 为结构化
+            </div>
+            {errors.data_structure && <div className={rootClass.elem("error-message")}>{errors.data_structure}</div>}
+          </div>
+        </div>
+
+        <div className={rootClass.elem("step-section")}>
+          <Typography variant="h5" className={rootClass.elem("section-title")}>
+            2. 初始质量评分
           </Typography>
           <div className={rootClass.elem("form-group")}>
             <label className={rootClass.elem("form-label")}>
@@ -2279,7 +2356,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
-            2. 文件选择
+            3. 文件选择
           </Typography>
           <div className={rootClass.elem("form-group")}>
             <div className={rootClass.elem("step5-toolbar")} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
@@ -2437,7 +2514,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                   {currentStep === 2 && "选择数据源所在的存储位置类型（*为必填项）"}
                   {currentStep === 3 && "配置所选存储类型的连接凭证与路径，确保平台能访问数据（*为必填项）"}
                   {currentStep === 4 && "预览可访问的数据文件列表，并最终确认创建（*为必填项）"}
-                  {currentStep === 5 && "设置初始质量评分并选择要纳入数据源的文件（*为必填项）"}
+                  {currentStep === 5 && "设置数据结构（4项下拉）、初始质量评分，并选择要纳入数据源的文件（*为必填项）"}
                 </Typography>
               </div>
 

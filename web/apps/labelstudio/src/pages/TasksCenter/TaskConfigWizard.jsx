@@ -37,6 +37,68 @@ const QWEN_MODEL_OPTIONS = [
   { value: "qwen-long", label: "千问Long（超长文本处理）", group: "文本生成模型" },
 ];
 const SMALL_MODEL_MANUAL_VALUE = "__manual_input__";
+const LOCAL_SMART_PROMPT_TEMPLATE_FALLBACK = `你将基于以下信息生成 Label Studio XML 标注配置代码。
+
+【模板类型】
+{template_category}
+
+【模板名称】
+{template_name}
+
+【模板用途描述】
+{template_description}
+
+【当前标注配置代码】
+{label_config}
+
+【当前标签列表】
+{labels}
+
+【媒体类型】
+{media_type}
+
+【接口数据结构】
+{interface_schema}
+
+【数据样例】
+{sample_items}
+
+严格要求：
+1) 只输出 XML 代码，不输出解释、markdown、注释。
+2) 输出必须以 <View> 开始并可被 XML 解析。
+3) 保持标签语义与当前标签列表一致，不新增无关标签。
+4) 生成代码必须符合 Label Studio 标注配置规范。
+5) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。`;
+
+const renderSmartPromptTemplate = (template, values) => {
+  const content = String(template || "");
+  return content.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key) => {
+    if (!Object.prototype.hasOwnProperty.call(values || {}, key)) return match;
+    return values[key];
+  });
+};
+
+const isPreAnnotateSystemUser = (user) => {
+  if (!user) return false;
+  const roleName = user.role_name || user.role?.name || "";
+  const roleCode = user.role_code || user.role?.code || "";
+  const firstName = user.first_name || "";
+  const username = user.username || "";
+  const email = (user.email || "").toLowerCase();
+
+  return (
+    roleName === "预标注员" ||
+    roleCode === "pre_annotator" ||
+    firstName === "预标注员" ||
+    username === "预标注员" ||
+    (email.startsWith("pre_annotate_") && email.endsWith("@system.local"))
+  );
+};
+
+const filterTaskMemberCandidateUsers = (users) => {
+  if (!Array.isArray(users)) return [];
+  return users.filter((user) => !isPreAnnotateSystemUser(user));
+};
 
 export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, readOnly: externalReadOnly = false }) => {
   const api = React.useContext(ApiContext);
@@ -73,6 +135,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     // 步骤3: 标注配置（包含模板选择和标注配置）
     template_category: "Computer Vision",
     template_id: "",
+    template_name: "",
     label_config: "", // 模板配置XML
     preannotation_enabled: false,
     preannotation_model: null, // 预标注模型名称（如 qwen-vl-max）
@@ -262,6 +325,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         task_members: data.task_members || [],
         template_category: data.template_category || "Computer Vision",
         template_id: data.template_id || "",
+        template_name: data.template_name || "",
         label_config: data.label_config || "", // 加载已保存的标注配置
         preannotation_enabled: data.preannotation_enabled || false,
         preannotation_model: data.preannotation_model || data.preannotation_model_id || null, // 兼容旧字段 preannotation_model_id
@@ -1086,7 +1150,7 @@ const Step2DataSource = ({
         allUsersData = data.results;
       }
 
-      setAllUsers(allUsersData);
+      setAllUsers(filterTaskMemberCandidateUsers(allUsersData));
     } catch (error) {
       console.error("Failed to load users:", error);
       setAllUsers([]);
@@ -1152,7 +1216,7 @@ const Step2DataSource = ({
       }
 
       // 更新用户列表
-      setAllUsers(usersData);
+      setAllUsers(filterTaskMemberCandidateUsers(usersData));
     } catch (error) {
       console.error("Failed to search users:", error);
     }
@@ -1829,6 +1893,12 @@ const Step3Annotation = ({
     "LLM Ranker": "LLM排序器",
     "Human Preference collection for RLHF": "RLHF人类偏好收集",
     "Chatbot Model Assessment": "聊天机器人模型评估",
+    "visual-ranker": "视觉排序器",
+    "supervised-llm": "监督式语言模型微调",
+    "response-grading": "LLM响应评分",
+    "llm-ranker": "LLM排序器",
+    "human-feedback-collection": "RLHF人类偏好收集",
+    "chatbot-assessment": "聊天机器人模型评估",
 
     // 对话评估
     "Chatbot Evaluation": "聊天机器人评估",
@@ -1844,6 +1914,15 @@ const Step3Annotation = ({
     "HTML NER Tagging": "HTML NER标注",
     "Breast Cancer Mammogram Classification": "乳腺癌乳腺X光片分类",
   };
+
+  const normalizeTemplateKey = (value) => String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const normalizedTemplateTitleMap = Object.entries(templateTitleToChinese).reduce((acc, [key, value]) => {
+    const normalizedKey = normalizeTemplateKey(key);
+    if (normalizedKey) {
+      acc[normalizedKey] = value;
+    }
+    return acc;
+  }, {});
 
   // 根据选中的数据源分类获取可用的模板类型（数据源 API 返回 category 为英文 key）
   const getAvailableTemplateGroups = () => {
@@ -1944,8 +2023,22 @@ const Step3Annotation = ({
 
   // 获取模板的中文名称
   const getTemplateChineseName = (template) => {
-    const title = template.title || template.name || "";
-    return templateTitleToChinese[title] || title;
+    const candidates = [
+      template?.title,
+      template?.name,
+      template?.id,
+      template?.template_id,
+      template?.slug,
+      template?.path,
+    ].filter(Boolean);
+
+    for (const key of candidates) {
+      if (templateTitleToChinese[key]) return templateTitleToChinese[key];
+      const normalizedMatch = normalizedTemplateTitleMap[normalizeTemplateKey(key)];
+      if (normalizedMatch) return normalizedMatch;
+    }
+
+    return template?.title || template?.name || "";
   };
 
   // 获取选中的模板信息
@@ -1999,11 +2092,15 @@ const Step3Annotation = ({
   // 处理模板选择
   const handleSelectTemplate = (template) => {
     const templateKey = template.title || template.name;
+    const templateDisplayName = getTemplateChineseName(template);
+    const currentTemplateKey = formData.template_id || "";
+    const isSwitchingTemplate = currentTemplateKey && currentTemplateKey !== templateKey;
     // 先保存选中的模板ID
     updateFormData("template_id", templateKey);
-    // 优先使用已保存的配置，如果没有则使用模板的原始配置
+    updateFormData("template_name", templateDisplayName || templateKey || "");
+    // 切换到其他模板时，必须加载新模板默认配置；仅继续编辑同一模板时复用已保存配置
     const savedConfig = formData.label_config || "";
-    const templateConfigXML = savedConfig || template.config || "";
+    const templateConfigXML = isSwitchingTemplate ? template.config || "" : savedConfig || template.config || "";
     // 设置选中的模板和配置
     setSelectedTemplateForConfig(template);
     setTemplateConfig(templateConfigXML);
@@ -2545,13 +2642,13 @@ const Step3Annotation = ({
           open={templateConfigModalOpen}
           onClose={handleTemplateConfigCancel}
           template={selectedTemplateForConfig}
+          getTemplateChineseName={getTemplateChineseName}
           initialConfig={templateConfig}
           onUpdate={handleTemplateConfigUpdate}
           onSave={handleTemplateConfigSave}
           selectedDataSource={selectedDataSource}
           formData={formData}
           api={api}
-          taskId={taskId}
           readOnly={readOnly}
         />
       )}
@@ -4165,44 +4262,58 @@ const TemplateConfigModal = ({
   open,
   onClose,
   template,
+  getTemplateChineseName,
   initialConfig,
   onUpdate,
   onSave,
   selectedDataSource,
   formData,
   api,
-  taskId,
   readOnly = false,
 }) => {
+  const toast = useToast();
   const [config, setConfig] = useState(initialConfig || "");
+  const configRef = useRef(initialConfig || "");
   const [hasChanges, setHasChanges] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [configPageKey, setConfigPageKey] = useState(0);
+  const [smartGenerateModalOpen, setSmartGenerateModalOpen] = useState(false);
+  const [smartPreviewLoading, setSmartPreviewLoading] = useState(false);
+  const [smartPreviewData, setSmartPreviewData] = useState({
+    supported: false,
+    unsupported_reason: "",
+    sample_data: null,
+    prompt_template: "",
+  });
+  const [previewTaskData, setPreviewTaskData] = useState(null);
+  const [smartGenerating, setSmartGenerating] = useState(false);
+  const [smartPromptText, setSmartPromptText] = useState("");
 
   // 当initialConfig变化时，更新config
   useEffect(() => {
-    if (initialConfig) {
-      setConfig(initialConfig);
-    }
+    const nextConfig = initialConfig || "";
+    configRef.current = nextConfig;
+    setConfig(nextConfig);
+    setHasChanges(false);
   }, [initialConfig]);
 
   // 获取模板的中文名称
-  const getTemplateChineseName = () => {
+  const resolveTemplateChineseName = () => {
     if (!template) return "";
-    const title = template.title || template.name || "";
-    // 这里可以根据需要添加中文映射
-    return title;
+    if (typeof getTemplateChineseName === "function") {
+      return getTemplateChineseName(template);
+    }
+    return template.title || template.name || "";
   };
 
   // 处理配置更新：仅当新配置与当前配置真正不同时才标记为有更改，避免
   // ConfigPage 初次加载或内部同步触发的 onUpdate 造成“未修改也提示未保存”的误报
   const handleConfigUpdate = (newConfig) => {
     if (readOnly) return; // 只读模式不允许更新配置
-    const isChange = (newConfig || "").trim() !== (config || "").trim();
-    setConfig(newConfig);
-    if (isChange) setHasChanges(true);
-    if (onUpdate) {
-      onUpdate(newConfig);
-    }
+    const nextConfig = newConfig || "";
+    const isChange = nextConfig.trim() !== (configRef.current || "").trim();
+    configRef.current = nextConfig;
+    if (isChange && !hasChanges) setHasChanges(true);
   };
 
   // 处理保存
@@ -4210,14 +4321,16 @@ const TemplateConfigModal = ({
     if (readOnly) return; // 只读模式不允许保存
     setSaving(true);
     try {
+      const latestConfig = configRef.current || "";
       // 确保最新的配置已经同步到父组件
       if (onUpdate) {
-        onUpdate(config);
+        onUpdate(latestConfig);
       }
       // 调用保存逻辑，传入最新的配置值
-      const result = await onSave(config);
+      const result = await onSave(latestConfig);
       if (result === true) {
         setHasChanges(false);
+        setConfig(latestConfig);
         onClose();
       } else {
         // 如果保存失败，显示错误信息
@@ -4241,7 +4354,9 @@ const TemplateConfigModal = ({
       // 可以添加确认对话框
       if (window.confirm("您有未保存的更改，确定要关闭吗？")) {
         setHasChanges(false);
-        setConfig(initialConfig || "");
+        const resetConfig = initialConfig || "";
+        configRef.current = resetConfig;
+        setConfig(resetConfig);
         onClose();
       }
     } else {
@@ -4251,6 +4366,237 @@ const TemplateConfigModal = ({
 
   // 获取数据源/数据集列信息（任务关联数据源时可能无 data_columns，传空数组）
   const columns = selectedDataSource?.data_columns || [];
+
+  const getSmartGenerateSupport = () => {
+    const category = String(selectedDataSource?.category || "").toLowerCase();
+    const dataStructure = String(selectedDataSource?.data_structure || "").toLowerCase();
+    if (!selectedDataSource?.id) {
+      return { supported: false, reason: "请先选择数据源后再进行代码智能生成" };
+    }
+    if (["time_series", "time_series_multi"].includes(dataStructure)) {
+      return { supported: true, reason: "" };
+    }
+    if (!["image", "audio", "video", "table", "structure"].includes(category)) {
+      return { supported: false, reason: "当前仅支持图像/音频/视频、结构化和时间序列数据智能生成" };
+    }
+    return { supported: true, reason: "" };
+  };
+  const smartGenerateSupport = getSmartGenerateSupport();
+
+  const labelsConfigured = (formData?.labels || []).length > 0;
+
+  const getTemplateDescription = () => {
+    return template?.description || template?.task || template?.doc_url || "";
+  };
+
+  const buildSmartGeneratePromptText = (previewData) => {
+    const sampleItems = previewData?.sample_data?.items || [];
+    const modelSamplePayload = previewData?.sample_data?.model_sample_payload;
+    const sampleType = String(previewData?.sample_data?.type || "").toLowerCase();
+    const preferStructuredRecords = sampleType === "structured" && Array.isArray(sampleItems) && sampleItems.length > 0;
+    const promptSample = preferStructuredRecords
+      ? sampleItems
+      : (modelSamplePayload && (Array.isArray(modelSamplePayload) ? modelSamplePayload.length > 0 : true)
+        ? modelSamplePayload
+        : sampleItems);
+    const interfaceSchema = (modelSamplePayload && typeof modelSamplePayload === "object")
+      ? (modelSamplePayload.interface_schema || {})
+      : {};
+    const mediaType = (modelSamplePayload && typeof modelSamplePayload === "object" && modelSamplePayload.media_type)
+      ? modelSamplePayload.media_type
+      : sampleType;
+    const labelValues = (formData?.labels || [])
+      .map((item) => item?.value)
+      .filter((value) => typeof value === "string" && value.trim().length > 0);
+
+    const promptTemplate = previewData?.prompt_template || LOCAL_SMART_PROMPT_TEMPLATE_FALLBACK;
+    return renderSmartPromptTemplate(promptTemplate, {
+      template_category: String(formData?.template_category || template?.group || ""),
+      template_name: String(template?.title || template?.name || ""),
+      template_description: String(getTemplateDescription()),
+      label_config: String(configRef.current || config || ""),
+      labels: JSON.stringify(labelValues, null, 2),
+      media_type: String(mediaType || ""),
+      interface_schema: JSON.stringify(interfaceSchema || {}, null, 2),
+      sample_items: JSON.stringify(promptSample || [], null, 2),
+    });
+  };
+
+  const callSmartGenerateApiWithFallback = async ({ action, params = null, body = null }) => {
+    const isPreview = action === "preview";
+    const methodName = isPreview
+      ? "tasks-center-label-config-smart-generate-preview"
+      : "tasks-center-label-config-smart-generate";
+
+    try {
+      return await api.callApi(methodName, {
+        ...(params ? { params } : {}),
+        ...(body ? { body } : {}),
+      });
+    } catch (error) {
+      const message = error?.message || "";
+      if (!message.includes("Method") || !message.includes("not found")) {
+        throw error;
+      }
+
+      const base = window.APP_SETTINGS?.hostname || "";
+      const path = isPreview
+        ? `/api/tasks-center/config/label-config-smart-generate/preview/?data_source_id=${encodeURIComponent(
+            params?.data_source_id || "",
+          )}`
+        : "/api/tasks-center/config/label-config-smart-generate/";
+      const url = `${base}${path}`;
+      const response = await fetch(url, {
+        method: isPreview ? "GET" : "POST",
+        headers: isPreview ? undefined : { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        ...(isPreview ? {} : { body: JSON.stringify(body || {}) }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.error || `Request failed (${response.status})`);
+      }
+      return data;
+    }
+  };
+
+  const buildPreviewTaskDataFromSmartSample = (sampleData) => {
+    if (!sampleData || typeof sampleData !== "object") return null;
+
+    const directPreviewTaskData = sampleData.preview_task_data;
+    if (directPreviewTaskData && typeof directPreviewTaskData === "object") {
+      return directPreviewTaskData;
+    }
+
+    const sampleType = String(sampleData.type || "").toLowerCase();
+    const sampleItems = Array.isArray(sampleData.items) ? sampleData.items : [];
+    const firstItem = sampleItems[0] && typeof sampleItems[0] === "object" ? sampleItems[0] : null;
+    const modelSamplePayload = sampleData.model_sample_payload && typeof sampleData.model_sample_payload === "object"
+      ? sampleData.model_sample_payload
+      : {};
+    const taskDataSchema = modelSamplePayload?.interface_schema?.task_data || {};
+    const keys = Object.keys(taskDataSchema || {})
+      .map((key) => String(key || "").trim())
+      .filter(Boolean)
+      .map((key) => (key.startsWith("$") ? key.slice(1) : key))
+      .filter(Boolean);
+    const previewUrl = firstItem?.preview_url || modelSamplePayload?.preview_url || "";
+
+    if (keys.length > 0 && previewUrl) {
+      return keys.reduce((result, key) => {
+        result[key] = previewUrl;
+        return result;
+      }, {});
+    }
+
+    if (sampleType === "structured" && firstItem && !firstItem.preview_url) {
+      return firstItem;
+    }
+
+    return null;
+  };
+
+  const fetchSmartPreviewData = async () => {
+    const response = await callSmartGenerateApiWithFallback({
+      action: "preview",
+      params: { data_source_id: selectedDataSource?.id },
+    });
+    const data = response?.response || response || {};
+    const normalized = {
+      supported: !!data.supported,
+      unsupported_reason: data.unsupported_reason || "",
+      sample_data: data.sample_data || { type: "", items: [] },
+      prompt_template: data.prompt_template || "",
+    };
+    setSmartPreviewData(normalized);
+    setPreviewTaskData(buildPreviewTaskDataFromSmartSample(normalized.sample_data));
+    return normalized;
+  };
+
+  useEffect(() => {
+    if (!open || !selectedDataSource?.id) {
+      setPreviewTaskData(null);
+      return;
+    }
+
+    let cancelled = false;
+    const loadPreviewTaskData = async () => {
+      try {
+        const normalized = await fetchSmartPreviewData();
+        if (cancelled) return;
+        if (!normalized.supported) {
+          setPreviewTaskData(null);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setPreviewTaskData(null);
+        }
+      }
+    };
+    loadPreviewTaskData();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, selectedDataSource?.id]);
+
+  const handleOpenSmartGenerateModal = async () => {
+    if (!smartGenerateSupport.supported) {
+      return;
+    }
+    setSmartGenerateModalOpen(true);
+    setSmartPreviewLoading(true);
+    try {
+      const normalized = await fetchSmartPreviewData();
+      setSmartPromptText(buildSmartGeneratePromptText(normalized));
+    } catch (error) {
+      console.error("Failed to load smart-generate preview:", error);
+      setSmartPreviewData({
+        supported: false,
+        unsupported_reason: "获取样例数据失败",
+        sample_data: { type: "", items: [] },
+        prompt_template: "",
+      });
+      setSmartPromptText("");
+    } finally {
+      setSmartPreviewLoading(false);
+    }
+  };
+
+  const handleSmartGenerateCode = async (promptTextOverride) => {
+    setSmartGenerating(true);
+    try {
+      const latestPromptText = typeof promptTextOverride === "string" ? promptTextOverride : smartPromptText;
+      const response = await callSmartGenerateApiWithFallback({
+        action: "generate",
+        body: {
+          data_source_id: selectedDataSource?.id,
+          template_category: formData?.template_category || template?.group || "",
+          template_name: template?.title || template?.name || "",
+          template_description: getTemplateDescription(),
+          label_config: configRef.current || config || "",
+          prompt_text: latestPromptText || "",
+        },
+      });
+      const data = response?.response || response || {};
+      const generatedCode = data.generated_code || "";
+      if (!generatedCode) {
+        throw new Error("未生成有效代码");
+      }
+      configRef.current = generatedCode;
+      setConfig(generatedCode);
+      // ConfigPage 组件内部只在初始挂载时读取 config，这里通过 key 强制重建以立即显示新代码
+      setConfigPageKey((prev) => prev + 1);
+      setHasChanges(true);
+      if (onUpdate) onUpdate(generatedCode);
+      setSmartGenerateModalOpen(false);
+      toast?.show({ message: "代码智能生成成功，已替换当前配置", type: ToastType.success });
+    } catch (error) {
+      console.error("Failed to smart-generate label config:", error);
+      toast?.show({ message: error?.message || "代码智能生成失败", type: ToastType.error });
+    } finally {
+      setSmartGenerating(false);
+    }
+  };
 
   // 创建一个虚拟项目对象用于ConfigPage
   // 如果任务ID不存在，使用临时ID（API调用可能会失败，但不影响配置编辑）
@@ -4270,7 +4616,7 @@ const TemplateConfigModal = ({
       >
         <div className={cn("task-config-wizard").elem("modal-header").toClassName()}>
           <div className={cn("task-config-wizard").elem("modal-title").toClassName()}>
-            {readOnly ? "查看模板配置" : "配置模板"} - {getTemplateChineseName()}
+            {readOnly ? "查看模板配置" : "配置模板"} - {resolveTemplateChineseName()}
             {!readOnly && hasChanges && <span style={{ color: "#ff4d4f", marginLeft: "8px" }}>*</span>}
           </div>
           <Button onClick={handleClose} look="ghost" size="small">
@@ -4282,7 +4628,23 @@ const TemplateConfigModal = ({
           className={cn("task-config-wizard").elem("modal-content").toClassName()}
           style={{ height: "calc(90vh - 120px)", overflow: "auto" }}
         >
+          <div className={cn("task-config-wizard").elem("smart-generate-toolbar").toClassName()}>
+            <span
+              className={cn("task-config-wizard").elem("smart-generate-trigger-wrap").toClassName()}
+              title={!smartGenerateSupport.supported ? smartGenerateSupport.reason : ""}
+            >
+              <Button
+                onClick={handleOpenSmartGenerateModal}
+                look="outlined"
+                size="small"
+                disabled={readOnly || !smartGenerateSupport.supported}
+              >
+                代码智能生成
+              </Button>
+            </span>
+          </div>
           <ConfigPage
+            key={`template-config-${configPageKey}`}
             config={config}
             columns={columns}
             project={virtualProject}
@@ -4294,6 +4656,8 @@ const TemplateConfigModal = ({
             api={api}
             hideDataSeriesButton={true}
             readOnly={readOnly}
+            sampleImage={template?.image || "/static/samples/sample.jpg"}
+            previewTaskData={previewTaskData}
           />
         </div>
 
@@ -4312,6 +4676,163 @@ const TemplateConfigModal = ({
               </Button>
             </>
           )}
+        </div>
+      </div>
+      <LabelConfigSmartGenerateModal
+        open={smartGenerateModalOpen}
+        loading={smartPreviewLoading}
+        generating={smartGenerating}
+        labelsConfigured={labelsConfigured}
+        previewData={smartPreviewData}
+        promptText={smartPromptText}
+        onPromptChange={setSmartPromptText}
+        onClose={() => setSmartGenerateModalOpen(false)}
+        onGenerate={handleSmartGenerateCode}
+      />
+    </div>
+  );
+};
+
+const LabelConfigSmartGenerateModal = ({
+  open,
+  loading = false,
+  generating = false,
+  labelsConfigured = false,
+  previewData,
+  promptText = "",
+  onPromptChange,
+  onClose,
+  onGenerate,
+}) => {
+  if (!open) return null;
+
+  const supported = !!previewData?.supported;
+  const unsupportedReason = previewData?.unsupported_reason || "";
+  const sampleItems = previewData?.sample_data?.items || [];
+  const modelSamplePayload = previewData?.sample_data?.model_sample_payload;
+  const sampleType = String(previewData?.sample_data?.type || "").toLowerCase();
+  const preferStructuredRecords = sampleType === "structured" && Array.isArray(sampleItems) && sampleItems.length > 0;
+  const previewPayload = preferStructuredRecords
+    ? sampleItems
+    : (modelSamplePayload && (Array.isArray(modelSamplePayload) ? modelSamplePayload.length > 0 : true)
+      ? modelSamplePayload
+      : sampleItems);
+  const hasPreviewPayload = Array.isArray(previewPayload)
+    ? previewPayload.length > 0
+    : Boolean(previewPayload && Object.keys(previewPayload).length > 0);
+  const firstMediaItem = Array.isArray(sampleItems) ? sampleItems[0] : null;
+  const mediaPreviewUrl = firstMediaItem?.preview_url || "";
+  const showMediaPreview = ["image", "audio", "video"].includes(sampleType) && !!mediaPreviewUrl;
+  const canGenerate = supported && hasPreviewPayload && !!String(promptText || "").trim() && !generating && !loading;
+
+  return (
+    <div className={cn("task-config-wizard").elem("modal-overlay").toClassName()} onClick={onClose}>
+      <div
+        className={cn("task-config-wizard").elem("smart-generate-modal").toClassName()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className={cn("task-config-wizard").elem("modal-header").toClassName()}>
+          <div className={cn("task-config-wizard").elem("modal-title").toClassName()}>代码智能生成确认</div>
+          <Button onClick={onClose} look="ghost" size="small">
+            ×
+          </Button>
+        </div>
+
+        <div className={cn("task-config-wizard").elem("modal-content").toClassName()}>
+          <div className={cn("task-config-wizard").elem("smart-generate-status").toClassName()}>
+            {labelsConfigured ? "标签已配置" : "标签未配置（仅提示，不影响本次智能生成）"}
+          </div>
+
+          {!supported && (
+            <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+              {unsupportedReason || "当前数据类型暂不支持代码智能生成"}
+            </div>
+          )}
+
+          {loading ? (
+            <div className={cn("task-config-wizard").elem("loading").toClassName()}>样例加载中...</div>
+          ) : (
+            <div className={cn("task-config-wizard").elem("smart-generate-content").toClassName()}>
+              <div className={cn("task-config-wizard").elem("smart-generate-preview").toClassName()}>
+                <div className={cn("task-config-wizard").elem("smart-generate-preview-title").toClassName()}>
+                  发送给大模型的范例数据预览（与实际发送一致）
+                </div>
+                {showMediaPreview && (
+                  <div className={cn("task-config-wizard").elem("smart-generate-media").toClassName()}>
+                    {sampleType === "image" && (
+                      <img
+                        src={mediaPreviewUrl}
+                        alt={firstMediaItem?.name || "sample-image"}
+                        className={cn("task-config-wizard").elem("smart-generate-image").toClassName()}
+                      />
+                    )}
+                    {sampleType === "audio" && (
+                      <audio
+                        src={mediaPreviewUrl}
+                        controls
+                        preload="metadata"
+                        className={cn("task-config-wizard").elem("smart-generate-audio").toClassName()}
+                      />
+                    )}
+                    {sampleType === "video" && (
+                      <video
+                        src={mediaPreviewUrl}
+                        controls
+                        preload="metadata"
+                        className={cn("task-config-wizard").elem("smart-generate-video").toClassName()}
+                      />
+                    )}
+                  </div>
+                )}
+                {hasPreviewPayload ? (
+                  <pre className={cn("task-config-wizard").elem("smart-generate-json").toClassName()}>
+                    {JSON.stringify(previewPayload, null, 2)}
+                  </pre>
+                ) : (
+                  <div className={cn("task-config-wizard").elem("empty-text").toClassName()}>未获取到可发送的范例数据</div>
+                )}
+              </div>
+
+              <div className={cn("task-config-wizard").elem("smart-generate-prompt-split").toClassName()}>
+                <div className={cn("task-config-wizard").elem("prompt-pane").toClassName()}>
+                  <div className={cn("task-config-wizard").elem("prompt-pane-title").toClassName()}>
+                    系统生成提示词（可编辑）
+                  </div>
+                  <div className={cn("task-config-wizard").elem("prompt-editor-wrap").toClassName()}>
+                    <TextArea
+                      value={promptText}
+                      onChange={(e) => onPromptChange?.(e.target.value)}
+                      rows={20}
+                      placeholder="请输入用于代码智能生成的提示词"
+                      className={cn("task-config-wizard").elem("prompt-editor-textarea").toClassName()}
+                    />
+                  </div>
+                </div>
+
+                <div className={cn("task-config-wizard").elem("prompt-pane").toClassName()}>
+                  <div className={cn("task-config-wizard").elem("prompt-pane-title").toClassName()}>提示词预览</div>
+                  <div className={cn("task-config-wizard").elem("prompt-preview-wrap").toClassName()}>
+                    <div className={cn("task-config-wizard").elem("markdown-content").toClassName()}>
+                      {promptText ? (
+                        <ReactMarkdown>{promptText}</ReactMarkdown>
+                      ) : (
+                        <div className={cn("task-config-wizard").elem("empty-text").toClassName()}>暂无提示词内容</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className={cn("task-config-wizard").elem("modal-footer").toClassName()}>
+          <Button onClick={onClose} look="outlined">
+            取消
+          </Button>
+          <Button onClick={() => onGenerate?.(promptText)} look="primary" disabled={!canGenerate} waiting={generating}>
+            {generating ? "生成中..." : "生成"}
+          </Button>
         </div>
       </div>
     </div>

@@ -1331,6 +1331,100 @@
     box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
   }
 
+  &__smart-generate-modal {
+    background: var(--color-neutral-background);
+    border-radius: 0;
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
+  }
+
+  &__smart-generate-content {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 0;
+  }
+
+  &__smart-generate-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 12px;
+  }
+
+  &__smart-generate-trigger-wrap {
+    display: inline-flex;
+  }
+
+  &__smart-generate-status {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    border-radius: 6px;
+    color: #166534;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  &__smart-generate-preview {
+    border: 1px solid var(--color-neutral-border);
+    border-radius: 8px;
+    padding: 12px;
+    background: var(--color-neutral-background-subtle);
+  }
+
+  &__smart-generate-preview-title {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    color: var(--color-neutral-content);
+  }
+
+  &__smart-generate-image {
+    width: 100%;
+    max-height: 320px;
+    object-fit: contain;
+    border: 1px solid var(--color-neutral-border);
+    border-radius: 6px;
+    background: #fff;
+  }
+
+  &__smart-generate-media {
+    margin-bottom: 10px;
+  }
+
+  &__smart-generate-audio {
+    width: 100%;
+    border: 1px solid var(--color-neutral-border);
+    border-radius: 6px;
+    background: #fff;
+  }
+
+  &__smart-generate-video {
+    width: 100%;
+    max-height: 320px;
+    border: 1px solid var(--color-neutral-border);
+    border-radius: 6px;
+    background: #000;
+  }
+
+  &__smart-generate-json {
+    margin: 0;
+    max-height: 280px;
+    overflow: auto;
+    border: 1px solid var(--color-neutral-border);
+    border-radius: 6px;
+    background: #fff;
+    padding: 10px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
   // 弹窗头部
   &__modal-header {
     display: flex;
@@ -1448,6 +1542,12 @@
     border-radius: 8px;
     background: var(--color-neutral-background);
     padding: 12px;
+  }
+
+  &__smart-generate-prompt-split {
+    display: flex;
+    gap: 16px;
+    min-height: 360px;
   }
 
   &__prompt-editor-textarea {

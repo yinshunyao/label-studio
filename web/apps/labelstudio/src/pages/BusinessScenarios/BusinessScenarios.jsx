@@ -332,19 +332,58 @@ export const BusinessScenariosPage = () => {
   const handleDelete = async (item) => {
     const ok = await ensureEditMode();
     if (!ok) return;
+
+    const requestDelete = async () =>
+      api.callApi("businessScenarioDelete", {
+        params: { id: item.id },
+        suppressError: true,
+      });
+
+    const requestCascadeDelete = async () =>
+      api.callApi("businessScenarioCascadeDelete", {
+        params: { id: item.id },
+        suppressError: true,
+      });
+
     confirm({
       title: "删除业务场景",
       body: `确定删除 "${item.name}" 吗？`,
       okText: "确认",
       cancelText: "取消",
       onOk: async () => {
-        const result = await api.callApi("businessScenarioDelete", {
-          params: { id: item.id },
-          suppressError: true,
-        });
-        if (result?.error || result?.response?.error) {
+        const result = await requestDelete();
+        const responseError = result?.response?.error || result?.error;
+        const hasChildren = !!result?.response?.has_children;
+
+        if (responseError && hasChildren) {
+          const childrenCount = Number(result?.response?.children_count || 0);
+          confirm({
+            title: "存在子场景",
+            body:
+              childrenCount > 0
+                ? `当前场景下存在 ${childrenCount} 个子场景，是否全部删除？`
+                : "当前场景下存在子场景，是否全部删除？",
+            okText: "全部删除",
+            cancelText: "取消",
+            onOk: async () => {
+              const cascadeResult = await requestCascadeDelete();
+              if (cascadeResult?.error || cascadeResult?.response?.error) {
+                toast?.show({
+                  message: cascadeResult?.response?.error || cascadeResult?.error || "删除失败",
+                  type: ToastType.error,
+                });
+                return;
+              }
+              toast?.show({ message: "删除成功", type: ToastType.success });
+              await fetchScenarios();
+            },
+          });
+          return;
+        }
+
+        if (responseError) {
           toast?.show({
-            message: result?.response?.error || result?.error || "删除失败",
+            message: responseError || "删除失败",
             type: ToastType.error,
           });
           return;

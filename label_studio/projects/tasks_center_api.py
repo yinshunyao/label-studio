@@ -3,7 +3,7 @@
 任务中心API - 支持不同角色查看任务列表
 """
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import HttpResponse
 from django_filters.rest_framework import CharFilter, DjangoFilterBackend, FilterSet
 from drf_spectacular.utils import extend_schema, OpenApiResponse
@@ -13,14 +13,18 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 import copy
+import csv
 from datetime import datetime
 import io
 import json
 import logging
+import os
 import pathlib
+import re
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
+from urllib.parse import quote
 import yaml
 import zipfile
 from xml.dom import minidom
@@ -35,6 +39,615 @@ from pre_annotate.config_utils import normalize_bool
 from users.models import User
 
 logger = logging.getLogger(__name__)
+
+SUPPORTED_CODE_GEN_CATEGORIES = {'image', 'audio', 'video', 'table', 'structure'}
+SUPPORTED_TIME_SERIES_DATA_STRUCTURES = {'time_series', 'time_series_multi'}
+IMAGE_FILE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tiff', '.tif'}
+AUDIO_FILE_EXTENSIONS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.wma'}
+VIDEO_FILE_EXTENSIONS = {'.mp4', '.webm', '.avi', '.mov', '.mkv', '.m4v', '.wmv', '.flv'}
+STRUCTURED_SAMPLE_MAX_CHARS = 5 * 1024
+
+
+def _normalize_file_type(file_type: str) -> str:
+    value = str(file_type or '').strip().lower()
+    if not value:
+        return ''
+    if value.startswith('.'):
+        return value
+    return f'.{value}'
+
+
+def _normalize_local_storage_path(relative_path: str) -> str:
+    from data_sources.local_storage_access import format_local_storage_path
+
+    if not relative_path:
+        return ''
+    return format_local_storage_path(relative_path)
+
+
+def _is_supported_for_label_code_generation(data_source):
+    if not data_source:
+        return False, '数据源不存在'
+
+    category = str(getattr(data_source, 'category', '') or '').strip().lower()
+    data_structure = str(getattr(data_source, 'data_structure', '') or '').strip().lower()
+
+    if data_structure in SUPPORTED_TIME_SERIES_DATA_STRUCTURES:
+        return True, ''
+    if category not in SUPPORTED_CODE_GEN_CATEGORIES:
+        return False, '当前数据类型暂不支持代码智能生成，仅支持图像/音频/视频、结构化和时间序列数据'
+    return True, ''
+
+
+def _build_preview_url(data_source_id: int, local_storage_path: str) -> str:
+    encoded_path = quote(local_storage_path, safe='')
+    return f'/api/data-sources/files/preview?path={encoded_path}&storage_type=client&data_source_id={data_source_id}'
+
+
+def _build_media_interface_schema(media_type: str) -> dict:
+    normalized_type = str(media_type or '').strip().lower()
+    media_key = normalized_type if normalized_type in {'image', 'audio', 'video'} else 'media'
+    return {
+        'task_data': {
+            f'${media_key}': 'string (可访问媒体URL)',
+        },
+        'notes': '大模型生成代码时仅可参考媒体类型与接口结构，不可假设能访问媒体内容本体',
+    }
+
+
+def _load_single_media_sample(data_source, *, media_type: str, allowed_extensions: set[str]):
+    from data_sources.models import DataSourceFile
+    from data_sources.utils import list_storage_files
+
+    scanned_records = (
+        DataSourceFile.objects.filter(data_source=data_source)
+        .order_by('relative_path')
+        .only('relative_path', 'file_type')[:50]
+    )
+
+    candidates = []
+    for record in scanned_records:
+        candidates.append(
+            {
+                'relative_path': record.relative_path or '',
+                'file_type': record.file_type or '',
+                'name': pathlib.Path(record.relative_path or '').name,
+            }
+        )
+
+    if not candidates:
+        storage_result = list_storage_files(data_source, limit=50, recursive=True)
+        if storage_result.get('success'):
+            for item in storage_result.get('files') or []:
+                if not isinstance(item, dict):
+                    continue
+                candidates.append(
+                    {
+                        'relative_path': item.get('relative_path') or item.get('path') or '',
+                        'file_type': item.get('file_type') or pathlib.Path(item.get('name') or '').suffix,
+                        'name': item.get('name') or '',
+                    }
+                )
+
+    for item in candidates:
+        relative_path = item.get('relative_path') or ''
+        if not relative_path:
+            continue
+        display_name = item.get('name') or pathlib.Path(relative_path).name or f'sample-{media_type}'
+        suffix = _normalize_file_type(item.get('file_type') or '') or pathlib.Path(relative_path).suffix.lower()
+        if suffix not in allowed_extensions:
+            continue
+
+        local_storage_path = _normalize_local_storage_path(relative_path)
+        if not local_storage_path:
+            continue
+
+        preview_url = _build_preview_url(data_source.id, local_storage_path)
+        return {
+            'type': media_type,
+            'items': [
+                {
+                    'name': display_name,
+                    'preview_url': preview_url,
+                    'relative_path': relative_path,
+                    'media_type': media_type,
+                }
+            ],
+            'media_type': media_type,
+            'model_sample_payload': {
+                'media_type': media_type,
+                'interface_schema': _build_media_interface_schema(media_type),
+                'sample_file_name': display_name,
+                'sample_file_suffix': suffix,
+            },
+        }
+
+    return {
+        'type': media_type,
+        'items': [],
+        'media_type': media_type,
+        'model_sample_payload': {
+            'media_type': media_type,
+            'interface_schema': _build_media_interface_schema(media_type),
+            'sample_file_name': '',
+            'sample_file_suffix': '',
+        },
+    }
+
+
+def _load_image_sample(data_source):
+    return _load_single_media_sample(data_source, media_type='image', allowed_extensions=IMAGE_FILE_EXTENSIONS)
+
+
+def _load_audio_sample(data_source):
+    return _load_single_media_sample(data_source, media_type='audio', allowed_extensions=AUDIO_FILE_EXTENSIONS)
+
+
+def _load_video_sample(data_source):
+    return _load_single_media_sample(data_source, media_type='video', allowed_extensions=VIDEO_FILE_EXTENSIONS)
+
+
+def _extract_records_from_json(data):
+    if isinstance(data, list):
+        return data[:2]
+    if isinstance(data, dict):
+        for key in ('data', 'results', 'items', 'records'):
+            value = data.get(key)
+            if isinstance(value, list):
+                return value[:2]
+        return [data]
+    return []
+
+
+def _extract_records_from_delimited_text(raw_text: str, *, delimiter: str = ',', max_rows: int = 2):
+    rows = []
+    reader = csv.DictReader(io.StringIO(raw_text), delimiter=delimiter)
+    for row in reader:
+        if not isinstance(row, dict):
+            continue
+        if not any(str(value or '').strip() for value in row.values()):
+            continue
+        rows.append(row)
+        if len(rows) >= max_rows:
+            break
+    return rows
+
+
+def _build_time_series_interface_schema(sample_rows):
+    first_row = sample_rows[0] if isinstance(sample_rows, list) and sample_rows else {}
+    if not isinstance(first_row, dict):
+        first_row = {}
+
+    field_names = [str(key) for key in first_row.keys() if str(key).strip()]
+    lowered_fields = {name.lower(): name for name in field_names}
+    default_time_candidates = ['time', 'timestamp', 'datetime', 'date', 'ts']
+    time_column = ''
+    for candidate in default_time_candidates:
+        if candidate in lowered_fields:
+            time_column = lowered_fields[candidate]
+            break
+    if not time_column and field_names:
+        time_column = field_names[0]
+
+    value_columns = [name for name in field_names if name != time_column]
+
+    return {
+        'task_data': {
+            '$csv': 'string (时间序列文件URL)',
+        },
+        'series_hint': {
+            'time_column': time_column,
+            'value_columns': value_columns,
+            'detected_fields': field_names,
+        },
+        'notes': '时间序列样例仅发送前两条记录和文件头部内容，不发送原始文件本体',
+    }
+
+
+def _load_structured_sample(data_source):
+    from data_sources.local_storage_access import read_file
+    from data_sources.models import DataSourceFile
+    from data_sources.utils import list_storage_files, parse_structured_task_data
+
+    scanned_records = (
+        DataSourceFile.objects.filter(data_source=data_source)
+        .order_by('relative_path')
+        .only('relative_path', 'file_type')[:100]
+    )
+
+    candidates = []
+    for record in scanned_records:
+        candidates.append(
+            {
+                'relative_path': record.relative_path or '',
+                'file_type': record.file_type or '',
+            }
+        )
+
+    if not candidates:
+        # 当扫描表无数据时，实时向数据源拉取文件列表兜底
+        storage_result = list_storage_files(data_source, limit=100, recursive=True)
+        if storage_result.get('success'):
+            for item in storage_result.get('files') or []:
+                if not isinstance(item, dict):
+                    continue
+                candidates.append(
+                    {
+                        'relative_path': item.get('relative_path') or item.get('path') or '',
+                        'file_type': item.get('file_type') or pathlib.Path(item.get('name') or '').suffix,
+                    }
+                )
+
+    for item in candidates:
+        relative_path = item.get('relative_path') or ''
+        if not relative_path:
+            continue
+        suffix = _normalize_file_type(item.get('file_type') or '') or pathlib.Path(relative_path).suffix.lower()
+        local_storage_path = _normalize_local_storage_path(relative_path)
+        if not local_storage_path:
+            continue
+
+        # 结构化场景优先复用“数据源已解析记录”，避免仅发送原始文件片段给大模型
+        parsed_records = parse_structured_task_data(
+            {'relative_path': relative_path, 'file_type': suffix.lstrip('.')},
+            data_source,
+            storage_type=getattr(data_source, 'storage_type', '') or '',
+        )
+        if parsed_records:
+            source_file = pathlib.Path(relative_path).name or relative_path
+            return {
+                'type': 'structured',
+                'items': parsed_records[:2],
+                'model_sample_payload': {
+                    'source_file': source_file,
+                    'sample_records': parsed_records[:2],
+                    'sample_source': 'structured_parsed_records',
+                    'truncated': len(parsed_records) > 2,
+                },
+            }
+
+        try:
+            raw_text = read_file(local_storage_path, mode='r')
+        except Exception:
+            continue
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            continue
+
+        sample_text = raw_text[:STRUCTURED_SAMPLE_MAX_CHARS]
+        source_file = pathlib.Path(relative_path).name or relative_path
+
+        try:
+            if suffix == '.json':
+                records = _extract_records_from_json(json.loads(raw_text))
+                return {
+                    'type': 'structured',
+                    'items': records[:2] if records else [],
+                    'model_sample_payload': {
+                        'source_file': source_file,
+                        'content_head_5k': sample_text,
+                        'truncated': len(raw_text) > STRUCTURED_SAMPLE_MAX_CHARS,
+                    },
+                }
+
+            if suffix == '.jsonl':
+                rows = []
+                for line in raw_text.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    rows.append(json.loads(line))
+                    if len(rows) >= 2:
+                        break
+                return {
+                    'type': 'structured',
+                    'items': rows,
+                    'model_sample_payload': {
+                        'source_file': source_file,
+                        'content_head_5k': sample_text,
+                        'truncated': len(raw_text) > STRUCTURED_SAMPLE_MAX_CHARS,
+                    },
+                }
+
+            if suffix == '.csv':
+                reader = csv.DictReader(io.StringIO(raw_text))
+                rows = []
+                for row in reader:
+                    rows.append(row)
+                    if len(rows) >= 2:
+                        break
+                return {
+                    'type': 'structured',
+                    'items': rows,
+                    'model_sample_payload': {
+                        'source_file': source_file,
+                        'content_head_5k': sample_text,
+                        'truncated': len(raw_text) > STRUCTURED_SAMPLE_MAX_CHARS,
+                    },
+                }
+        except Exception:
+            return {
+                'type': 'structured',
+                'items': [],
+                'model_sample_payload': {
+                    'source_file': source_file,
+                    'content_head_5k': sample_text,
+                    'truncated': len(raw_text) > STRUCTURED_SAMPLE_MAX_CHARS,
+                },
+            }
+
+    return {'type': 'structured', 'items': [], 'model_sample_payload': {}}
+
+
+def _load_time_series_sample(data_source):
+    from data_sources.local_storage_access import read_file
+    from data_sources.models import DataSourceFile
+    from data_sources.utils import list_storage_files
+
+    scanned_records = (
+        DataSourceFile.objects.filter(data_source=data_source)
+        .order_by('relative_path')
+        .only('relative_path', 'file_type')[:100]
+    )
+
+    candidates = []
+    for record in scanned_records:
+        candidates.append(
+            {
+                'relative_path': record.relative_path or '',
+                'file_type': record.file_type or '',
+            }
+        )
+
+    if not candidates:
+        storage_result = list_storage_files(data_source, limit=100, recursive=True)
+        if storage_result.get('success'):
+            for item in storage_result.get('files') or []:
+                if not isinstance(item, dict):
+                    continue
+                candidates.append(
+                    {
+                        'relative_path': item.get('relative_path') or item.get('path') or '',
+                        'file_type': item.get('file_type') or pathlib.Path(item.get('name') or '').suffix,
+                    }
+                )
+
+    sample_type = str(getattr(data_source, 'data_structure', '') or '').strip().lower() or 'time_series'
+    for item in candidates:
+        relative_path = item.get('relative_path') or ''
+        if not relative_path:
+            continue
+        suffix = _normalize_file_type(item.get('file_type') or '') or pathlib.Path(relative_path).suffix.lower()
+        local_storage_path = _normalize_local_storage_path(relative_path)
+        if not local_storage_path:
+            continue
+
+        try:
+            raw_text = read_file(local_storage_path, mode='r')
+        except Exception:
+            continue
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            continue
+
+        sample_text = raw_text[:STRUCTURED_SAMPLE_MAX_CHARS]
+        source_file = pathlib.Path(relative_path).name or relative_path
+        sample_rows = []
+
+        try:
+            if suffix == '.json':
+                sample_rows = _extract_records_from_json(json.loads(raw_text))[:2]
+            elif suffix == '.jsonl':
+                parsed_rows = []
+                for line in raw_text.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    parsed_rows.append(json.loads(line))
+                    if len(parsed_rows) >= 2:
+                        break
+                sample_rows = parsed_rows
+            elif suffix in {'.csv', '.tsv'}:
+                delimiter = ',' if suffix == '.csv' else '\t'
+                sample_rows = _extract_records_from_delimited_text(raw_text, delimiter=delimiter, max_rows=2)
+        except Exception:
+            sample_rows = []
+
+        preview_url = _build_preview_url(data_source.id, local_storage_path)
+        return {
+            'type': sample_type,
+            'items': sample_rows[:2] if sample_rows else [],
+            'model_sample_payload': {
+                'source_file': source_file,
+                'source_file_suffix': suffix,
+                'relative_path': relative_path,
+                'preview_url': preview_url,
+                'content_head_5k': sample_text,
+                'sample_records': sample_rows[:2] if sample_rows else [],
+                'truncated': len(raw_text) > STRUCTURED_SAMPLE_MAX_CHARS,
+                'media_type': 'time_series',
+                'interface_schema': _build_time_series_interface_schema(sample_rows[:2] if sample_rows else []),
+            },
+        }
+
+    return {
+        'type': sample_type,
+        'items': [],
+        'model_sample_payload': {
+            'media_type': 'time_series',
+            'interface_schema': _build_time_series_interface_schema([]),
+        },
+    }
+
+
+def _load_code_generation_sample(data_source):
+    data_structure = str(getattr(data_source, 'data_structure', '') or '').strip().lower()
+    if data_structure in SUPPORTED_TIME_SERIES_DATA_STRUCTURES:
+        return _load_time_series_sample(data_source)
+
+    category = str(getattr(data_source, 'category', '') or '').strip().lower()
+    if category == 'image':
+        return _load_image_sample(data_source)
+    if category == 'audio':
+        return _load_audio_sample(data_source)
+    if category == 'video':
+        return _load_video_sample(data_source)
+    return _load_structured_sample(data_source)
+
+
+def _build_preview_task_data(sample_data):
+    if not isinstance(sample_data, dict):
+        return {}
+
+    model_payload = sample_data.get('model_sample_payload')
+    if not isinstance(model_payload, dict):
+        model_payload = {}
+    interface_schema = model_payload.get('interface_schema')
+    if not isinstance(interface_schema, dict):
+        interface_schema = {}
+    task_data_schema = interface_schema.get('task_data')
+    if not isinstance(task_data_schema, dict):
+        task_data_schema = {}
+
+    data_keys = []
+    for key in task_data_schema.keys():
+        normalized = str(key or '').strip()
+        if not normalized:
+            continue
+        if normalized.startswith('$'):
+            normalized = normalized[1:]
+        if normalized:
+            data_keys.append(normalized)
+
+    sample_items = sample_data.get('items')
+    first_item = sample_items[0] if isinstance(sample_items, list) and sample_items else {}
+    if not isinstance(first_item, dict):
+        first_item = {}
+
+    preview_url = str(first_item.get('preview_url') or model_payload.get('preview_url') or '').strip()
+    if data_keys and preview_url:
+        return {key: preview_url for key in data_keys}
+
+    sample_type = str(sample_data.get('type') or '').strip().lower()
+    if sample_type == 'structured' and isinstance(first_item, dict):
+        return {str(k): v for k, v in first_item.items() if str(k or '').strip()}
+
+    return {}
+
+
+LABEL_CODE_GENERATION_PROMPT_TEMPLATE = """你将基于以下信息生成 Label Studio XML 标注配置代码。
+
+【模板类型】
+{template_category}
+
+【模板名称】
+{template_name}
+
+【模板用途描述】
+{template_description}
+
+【当前标注配置代码】
+{label_config}
+
+【当前标签列表】
+{labels}
+
+【媒体类型】
+{media_type}
+
+【接口数据结构】
+{interface_schema}
+
+【数据样例】
+{sample_items}
+
+严格要求：
+1) 只输出 XML 代码，不输出解释、markdown、注释。
+2) 输出必须以 <View> 开始并可被 XML 解析。
+3) 保持标签语义与当前标签列表一致，不新增无关标签。
+4) 生成代码必须符合 Label Studio 标注配置规范。
+5) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。"""
+
+
+def _render_prompt_template(template: str, prompt_values: dict) -> str:
+    text = str(template or '')
+    for key, value in (prompt_values or {}).items():
+        text = text.replace(f'{{{key}}}', value)
+    return text
+
+
+def _build_label_code_generation_prompt(payload, prompt_template: str = None):
+    values = {
+        'template_category': str(payload.get('template_category') or ''),
+        'template_name': str(payload.get('template_name') or ''),
+        'template_description': str(payload.get('template_description') or ''),
+        'label_config': str(payload.get('label_config') or ''),
+        'labels': json.dumps(payload.get('labels') or [], ensure_ascii=False),
+        'media_type': str(payload.get('media_type') or ''),
+        'interface_schema': json.dumps(payload.get('interface_schema') or {}, ensure_ascii=False, indent=2),
+        'sample_items': json.dumps(payload.get('sample_items') or [], ensure_ascii=False, indent=2),
+    }
+    template = prompt_template or LABEL_CODE_GENERATION_PROMPT_TEMPLATE
+    return _render_prompt_template(template, values)
+
+
+def _extract_generated_xml(raw_text: str) -> str:
+    text = (raw_text or '').strip()
+    if not text:
+        return ''
+
+    # 去除 markdown 代码块
+    if text.startswith('```'):
+        lines = text.split('\n')
+        if lines and lines[0].startswith('```'):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == '```':
+            lines = lines[:-1]
+        text = '\n'.join(lines).strip()
+
+    match = re.search(r'(<View[\s\S]*</View>)', text)
+    candidate = match.group(1).strip() if match else text
+    return candidate
+
+
+def _call_llm_generate_label_config(*, prompt_text: str) -> str:
+    try:
+        from litellm import completion
+    except ImportError as exc:
+        raise RuntimeError('智能生成依赖未安装：请安装 litellm') from exc
+
+    model = os.environ.get('LABEL_CONFIG_SMART_GENERATE_TEXT_MODEL', 'dashscope/qwen-max')
+
+    kwargs = {
+        'model': model,
+        'temperature': 0.1,
+        'messages': [
+            {
+                'role': 'system',
+                'content': (
+                    '你是 Label Studio 标注配置专家。'
+                    '你的唯一输出必须是可执行的 Label Studio XML 代码，不得包含任何解释性文本。'
+                ),
+            }
+        ],
+    }
+
+    if model.startswith('dashscope/') and not os.environ.get('DASHSCOPE_API_KEY'):
+        raise RuntimeError('未配置 DASHSCOPE_API_KEY，无法调用代码智能生成模型')
+
+    kwargs['messages'].append({'role': 'user', 'content': prompt_text})
+
+    response = completion(**kwargs)
+    message = response.choices[0].message.content
+    if isinstance(message, list):
+        chunks = []
+        for item in message:
+            if isinstance(item, dict):
+                text = item.get('text') or item.get('content') or ''
+            else:
+                text = str(item)
+            if text:
+                chunks.append(text)
+        return '\n'.join(chunks).strip()
+    return (message or '').strip()
 
 
 def _sync_small_model_api_url(organization_id: int, task_config: dict, strict: bool = False) -> dict:
@@ -215,6 +828,35 @@ def get_task_type_display(task_type):
     
     # 返回映射后的中文，如果找不到映射则返回原值
     return task_type_mapping.get(task_type, task_type or '标注任务')
+
+
+def get_template_name_display(template_name):
+    """
+    将模板名称（template_name/template_id）转换为中文展示
+    """
+    template_name_mapping = {
+        'Time Series Forecasting': '时间序列预测',
+        'Signal Quality': '信号质量',
+        'Outliers & Anomaly Detection': '异常值检测',
+        'outliers-anomaly-detection': '异常值检测',
+        'Change Point Detection': '变化点检测',
+        'Activity Recognition': '活动识别',
+    }
+
+    if not template_name:
+        return '-'
+    return template_name_mapping.get(template_name, template_name)
+
+
+def build_annotation_template_display(config):
+    """
+    统一构建任务卡片中的“标注模板”展示值，格式为：类型/模板
+    """
+    task_type_raw = config.get('template_category') or config.get('template_id') or '标注任务'
+    task_type = get_task_type_display(task_type_raw)
+    template_name_raw = config.get('template_name') or config.get('template_id')
+    template_name = get_template_name_display(template_name_raw)
+    return f'{task_type}/{template_name}', task_type, template_name
 
 
 def get_template_config_by_id(template_id):
@@ -443,12 +1085,26 @@ def _is_hidden_offline_import_project_config(config):
 
 def exclude_offline_import_projects_for_tasks_center(queryset):
     """Hide offline-import generated projects from tasks center list/search."""
+    from django.db import connection
+
+    # PostgreSQL 的 JSONB 查询稳定，优先走数据库过滤。
+    if connection.vendor == 'postgresql':
+        return queryset.exclude(
+            Q(task_config__hidden_from_tasks_center=True)
+            | Q(task_config_draft__hidden_from_tasks_center=True)
+            | Q(task_config__dataset_source__iexact='offline_dataset')
+            | Q(task_config_draft__dataset_source__iexact='offline_dataset')
+        )
+
+    # SQLite 等非 PostgreSQL 后端在 JSON 键路径查询上存在兼容差异。
+    # 为避免误过滤导致任务中心为空，这里降级为 Python 精确判断。
     hidden_ids = []
-    for project_id, task_config, task_config_draft in queryset.values_list('id', 'task_config', 'task_config_draft'):
-        if _is_hidden_offline_import_project_config(task_config) or _is_hidden_offline_import_project_config(
-            task_config_draft
+    for project in queryset.only('id', 'task_config', 'task_config_draft').iterator():
+        if _is_hidden_offline_import_project_config(project.task_config) or _is_hidden_offline_import_project_config(
+            project.task_config_draft
         ):
-            hidden_ids.append(project_id)
+            hidden_ids.append(project.id)
+
     if not hidden_ids:
         return queryset
     return queryset.exclude(id__in=hidden_ids)
@@ -519,195 +1175,35 @@ def get_status_filters_for_role(role):
 
 def filter_projects_by_status(queryset, status, role):
     """
-    根据状态和角色筛选项目
-    使用FSM状态进行筛选
+    根据状态和角色筛选项目（优先基于 Project.project_status 轻量过滤）
     """
-    # 使用FSM状态进行筛选（使用annotate添加状态注解，然后筛选）
-    # 如果是标注员、质检员或专家，即使状态是'all'，也要排除草稿状态的任务
-    if role in ['annotator', 'quality_inspector', 'expert'] and (not status or status == 'all'):
-        from fsm.state_choices import ProjectStateChoices
-        # 使用子查询来筛选状态，因为状态存储在FSM表中
-        from fsm.state_models import ProjectState
-        from django.db.models import Subquery, OuterRef
-        # 先添加状态注解
-        latest_state_subquery = Subquery(
-            ProjectState.objects.filter(
-                project_id=OuterRef('id')
-            ).order_by('-id').values('state')[:1]
-        )
-        queryset = queryset.annotate(_current_state=latest_state_subquery)
-        queryset = queryset.exclude(_current_state=ProjectStateChoices.CREATED)
-        return queryset
-    
+    role_set = {'annotator', 'quality_inspector', 'expert'}
+    if role in role_set and (not status or status == 'all'):
+        return queryset.exclude(project_status__in=['草稿', 'CREATED'])
+
     if not status or status == 'all':
         return queryset
-    
-    # 使用子查询来筛选状态，因为状态存储在FSM表中
-    from fsm.state_models import ProjectState
-    from django.db.models import Subquery, OuterRef, Q
-    from fsm.state_choices import ProjectStateChoices
-    
-    # 先添加状态注解
-    latest_state_subquery = Subquery(
-        ProjectState.objects.filter(
-            project_id=OuterRef('id')
-        ).order_by('-id').values('state')[:1]
-    )
-    queryset = queryset.annotate(_current_state=latest_state_subquery)
-    
-    # 根据角色和状态进行筛选
-    if role == 'annotator':
-        # 标注员：全部、标注中、整改中、质检中、复检中、审核中、复核中、已完成
-        if status == 'completed':
-            # 已完成：状态为 COMPLETED
-            queryset = queryset.filter(_current_state=ProjectStateChoices.COMPLETED)
-        elif status == 'annotating':
-            # 标注中：状态为 IN_PROGRESS 或 ANNOTATING
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.IN_PROGRESS) |
-                Q(_current_state=ProjectStateChoices.ANNOTATING) |
-                Q(_current_state='IN_PROGRESS') |
-                Q(_current_state='ANNOTATING') |
-                Q(_current_state='ANNOTATION_IN_PROGRESS')
-            )
-        elif status == 'correction':
-            # 整改中：状态为 CORRECTION
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.CORRECTION) |
-                Q(_current_state='CORRECTION')
-            )
-        elif status == 'quality_checking':
-            # 质检中：状态为 QUALITY_CHECKING
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.QUALITY_CHECKING) |
-                Q(_current_state='QUALITY_CHECKING')
-            )
-        elif status == 'recheck':
-            # 复检中：状态为 RECHECK
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.RECHECK) |
-                Q(_current_state='RECHECK')
-            )
-        elif status == 'reviewing':
-            # 审核中：状态为 REVIEWING
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.REVIEWING) |
-                Q(_current_state='REVIEWING')
-            )
-        elif status == 'rechecking':
-            # 复核中：状态为 RECHECKING
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.RECHECKING) |
-                Q(_current_state='RECHECKING')
-            )
-    elif role == 'quality_inspector':
-        # 质检员的状态筛选逻辑（与标注员类似，但可以查看质检中、复检中等状态）
-        if status == 'completed':
-            # 已完成：状态为 COMPLETED
-            queryset = queryset.filter(_current_state=ProjectStateChoices.COMPLETED)
-        elif status == 'annotating':
-            # 标注中：状态为 IN_PROGRESS 或 ANNOTATING
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.IN_PROGRESS) |
-                Q(_current_state=ProjectStateChoices.ANNOTATING) |
-                Q(_current_state='IN_PROGRESS') |
-                Q(_current_state='ANNOTATING') |
-                Q(_current_state='ANNOTATION_IN_PROGRESS')
-            )
-        elif status == 'correction':
-            # 整改中：状态为 CORRECTION
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.CORRECTION) |
-                Q(_current_state='CORRECTION')
-            )
-        elif status == 'quality_checking':
-            # 质检中：状态为 QUALITY_CHECKING
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.QUALITY_CHECKING) |
-                Q(_current_state='QUALITY_CHECKING')
-            )
-        elif status == 'recheck':
-            # 复检中：状态为 RECHECK
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.RECHECK) |
-                Q(_current_state='RECHECK')
-            )
-        elif status == 'reviewing':
-            # 审核中：状态为 REVIEWING
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.REVIEWING) |
-                Q(_current_state='REVIEWING')
-            )
-        elif status == 'rechecking':
-            # 复核中：状态为 RECHECKING
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.RECHECKING) |
-                Q(_current_state='RECHECKING')
-            )
-    elif role == 'expert':
-        # 专家的状态筛选逻辑（与质检员相同）
-        if status == 'completed':
-            queryset = queryset.filter(_current_state=ProjectStateChoices.COMPLETED)
-        elif status == 'annotating':
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.IN_PROGRESS) |
-                Q(_current_state=ProjectStateChoices.ANNOTATING) |
-                Q(_current_state='IN_PROGRESS') |
-                Q(_current_state='ANNOTATING') |
-                Q(_current_state='ANNOTATION_IN_PROGRESS')
-            )
-        elif status == 'correction':
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.CORRECTION) |
-                Q(_current_state='CORRECTION')
-            )
-        elif status == 'quality_checking':
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.QUALITY_CHECKING) |
-                Q(_current_state='QUALITY_CHECKING')
-            )
-        elif status == 'recheck':
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.RECHECK) |
-                Q(_current_state='RECHECK')
-            )
-        elif status == 'reviewing':
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.REVIEWING) |
-                Q(_current_state='REVIEWING')
-            )
-        elif status == 'rechecking':
-            queryset = queryset.filter(
-                Q(_current_state=ProjectStateChoices.RECHECKING) |
-                Q(_current_state='RECHECKING')
-            )
-    elif role == 'reviewer':
-        # 审核员的状态筛选逻辑
-        if status == 'completed':
-            queryset = queryset.filter(_current_state=ProjectStateChoices.COMPLETED)
-    elif role == 'admin' or role == 'super_admin':
-        # 管理员和超级管理员可以使用所有状态筛选
-        state_mapping = {
-            'draft': ProjectStateChoices.CREATED,
-            'starting': ProjectStateChoices.STARTING,
-            'pre_annotating': ProjectStateChoices.PRE_ANNOTATING,
-            'annotating': [ProjectStateChoices.IN_PROGRESS, ProjectStateChoices.ANNOTATING],
-            'correction': ProjectStateChoices.CORRECTION,
-            'quality_checking': ProjectStateChoices.QUALITY_CHECKING,
-            'recheck': ProjectStateChoices.RECHECK,
-            'reviewing': ProjectStateChoices.REVIEWING,
-            'rechecking': ProjectStateChoices.RECHECKING,
-            'completed': ProjectStateChoices.COMPLETED,
-        }
-        if status in state_mapping:
-            target_states = state_mapping[status]
-            if isinstance(target_states, list):
-                # 支持多个状态值（如标注中可以是IN_PROGRESS或ANNOTATING）
-                queryset = queryset.filter(_current_state__in=target_states)
-            else:
-                queryset = queryset.filter(_current_state=target_states)
-    
-    return queryset
+
+    state_mapping = {
+        'draft': ['草稿', 'CREATED'],
+        'starting': ['启动中', 'STARTING'],
+        'pre_annotating': ['预标注', 'PRE_ANNOTATING'],
+        'annotating': ['标注中', 'IN_PROGRESS', 'ANNOTATING', 'ANNOTATION_IN_PROGRESS'],
+        'correction': ['整改中', 'CORRECTION'],
+        'quality_checking': ['质检中', 'QUALITY_CHECKING'],
+        'recheck': ['复检中', 'RECHECK'],
+        'reviewing': ['审核中', 'REVIEWING'],
+        'rechecking': ['复核中', 'RECHECKING'],
+        'completed': ['已完成', 'COMPLETED'],
+        # 审核员端筛选项兼容
+        'pending_review': ['审核中', 'REVIEWING'],
+        'pending_recheck': ['复核中', 'RECHECKING'],
+    }
+
+    target_states = state_mapping.get(status)
+    if not target_states:
+        return queryset
+    return queryset.filter(project_status__in=target_states)
 
 
 def _is_admin_or_super_admin(user):
@@ -959,17 +1455,7 @@ class TasksCenterListAPI(generics.ListAPIView):
 
         queryset = exclude_offline_import_projects_for_tasks_center(queryset)
         
-        # 添加统计信息
-        from projects.models import ProjectManager
-        queryset = ProjectManager.with_counts_annotate(queryset, fields=[
-            'id',
-            'title',
-            'task_number',
-            'finished_task_number',
-            'total_annotations_number',
-        ])
-        
-        # 根据状态筛选（需要在with_counts_annotate之后调用，因为需要确保queryset有with_state方法）
+        # 根据状态筛选
         status = self.request.query_params.get('status', 'all')
         queryset = filter_projects_by_status(queryset, status, role)
         
@@ -977,7 +1463,7 @@ class TasksCenterListAPI(generics.ListAPIView):
         filterset = self.filterset_class(self.request.GET, queryset=queryset)
         queryset = filterset.qs
         
-        return queryset.prefetch_related('members', 'created_by')
+        return queryset.select_related('created_by').prefetch_related('members')
 
     def list(self, request, *args, **kwargs):
         """重写list方法，添加角色和筛选选项信息"""
@@ -1008,6 +1494,16 @@ class TasksCenterListAPI(generics.ListAPIView):
             from django.db import connection
             from django.db.models.expressions import RawSQL
             import json as json_lib
+
+            # 兼容 JSON 中 user_id 既可能是数字也可能是字符串
+            def _matches_user_id(raw_user_id):
+                if raw_user_id is None:
+                    return False
+                try:
+                    normalized = int(raw_user_id) if isinstance(raw_user_id, str) else raw_user_id
+                except (TypeError, ValueError):
+                    return False
+                return normalized == user.id
             
             if role == 'annotator':
                 # 标注员：通过task_config.task_members查询
@@ -1016,16 +1512,19 @@ class TasksCenterListAPI(generics.ListAPIView):
                     # PostgreSQL: 使用JSONB查询，检查数组中的字典是否包含user_id
                     # 使用参数化查询避免SQL注入
                     user_dict_json = json_lib.dumps([{'user_id': user.id}])
+                    user_dict_str_json = json_lib.dumps([{'user_id': str(user.id)}])
                     assigned_by_config = Project.objects.filter(
                         organization=organization
                     ).exclude(id__in=manager_project_ids).extra(
                         where=[
                             """
                             (task_config->'task_members' @> %s::jsonb
+                             OR task_config_draft->'task_members' @> %s::jsonb
+                             OR task_config->'task_members' @> %s::jsonb
                              OR task_config_draft->'task_members' @> %s::jsonb)
                             """,
                         ],
-                        params=[user_dict_json, user_dict_json]
+                        params=[user_dict_json, user_dict_json, user_dict_str_json, user_dict_str_json]
                     ).values_list('id', flat=True)
                     assigned_project_ids.update(assigned_by_config)
                 else:
@@ -1039,7 +1538,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                         task_members = config.get('task_members', [])
                         if isinstance(task_members, list):
                             for member in task_members:
-                                if isinstance(member, dict) and member.get('user_id') == user.id:
+                                if isinstance(member, dict) and _matches_user_id(member.get('user_id')):
                                     assigned_project_ids.add(project.id)
                                     break
             elif role == 'quality_inspector':
@@ -1052,21 +1551,25 @@ class TasksCenterListAPI(generics.ListAPIView):
                     # PostgreSQL: 使用JSONB查询
                     # 先查询整数列表格式（最常见）：检查数组是否包含用户ID
                     user_id_json = json_lib.dumps([user.id])
+                    user_id_str_json = json_lib.dumps([str(user.id)])
                     assigned_by_int_list = Project.objects.filter(
                         organization=organization
                     ).exclude(id__in=manager_project_ids).extra(
                         where=[
                             """
                             (task_config->'quality_checkers' @> %s::jsonb
+                             OR task_config_draft->'quality_checkers' @> %s::jsonb
+                             OR task_config->'quality_checkers' @> %s::jsonb
                              OR task_config_draft->'quality_checkers' @> %s::jsonb)
                             """,
                         ],
-                        params=[user_id_json, user_id_json]
+                        params=[user_id_json, user_id_json, user_id_str_json, user_id_str_json]
                     ).values_list('id', flat=True)
                     assigned_project_ids.update(assigned_by_int_list)
                     
                     # 再查询字典列表格式（向后兼容）：检查数组中的字典是否包含user_id
                     user_dict_json = json_lib.dumps([{'user_id': user.id}])
+                    user_dict_str_json = json_lib.dumps([{'user_id': str(user.id)}])
                     assigned_by_dict_list = Project.objects.filter(
                         organization=organization
                     ).exclude(id__in=manager_project_ids).exclude(
@@ -1075,10 +1578,12 @@ class TasksCenterListAPI(generics.ListAPIView):
                         where=[
                             """
                             (task_config->'quality_checkers' @> %s::jsonb
+                             OR task_config_draft->'quality_checkers' @> %s::jsonb
+                             OR task_config->'quality_checkers' @> %s::jsonb
                              OR task_config_draft->'quality_checkers' @> %s::jsonb)
                             """,
                         ],
-                        params=[user_dict_json, user_dict_json]
+                        params=[user_dict_json, user_dict_json, user_dict_str_json, user_dict_str_json]
                     ).values_list('id', flat=True)
                     assigned_project_ids.update(assigned_by_dict_list)
                     
@@ -1099,7 +1604,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                                     member_user_id = member.get('user_id')
                                     member_role = member.get('role', '')
                                     # 检查是否是质检员且用户ID匹配
-                                    if (member_role == '质检员' or member_role == 'quality_inspector' or member_role == 'quality_checker') and member_user_id == user.id:
+                                    if (member_role == '质检员' or member_role == 'quality_inspector' or member_role == 'quality_checker') and _matches_user_id(member_user_id):
                                         assigned_project_ids.add(project.id)
                                         break
                 else:
@@ -1149,7 +1654,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                                     member_user_id = member.get('user_id')
                                     member_role = member.get('role', '')
                                     # 检查是否是质检员且用户ID匹配
-                                    if (member_role == '质检员' or member_role == 'quality_inspector' or member_role == 'quality_checker') and member_user_id == user.id:
+                                    if (member_role == '质检员' or member_role == 'quality_inspector' or member_role == 'quality_checker') and _matches_user_id(member_user_id):
                                         assigned_project_ids.add(project.id)
                                         break
             elif role == 'expert':
@@ -1178,21 +1683,25 @@ class TasksCenterListAPI(generics.ListAPIView):
                 if connection.vendor == 'postgresql':
                     # PostgreSQL: 使用JSONB查询
                     user_id_json = json_lib.dumps([user.id])
+                    user_id_str_json = json_lib.dumps([str(user.id)])
                     assigned_by_int_list = Project.objects.filter(
                         organization=organization
                     ).exclude(id__in=manager_project_ids).extra(
                         where=[
                             """
                             (task_config->'reviewers' @> %s::jsonb
+                             OR task_config_draft->'reviewers' @> %s::jsonb
+                             OR task_config->'reviewers' @> %s::jsonb
                              OR task_config_draft->'reviewers' @> %s::jsonb)
                             """,
                         ],
-                        params=[user_id_json, user_id_json]
+                        params=[user_id_json, user_id_json, user_id_str_json, user_id_str_json]
                     ).values_list('id', flat=True)
                     assigned_project_ids.update(assigned_by_int_list)
                     
                     # 字典列表格式
                     user_dict_json = json_lib.dumps([{'user_id': user.id}])
+                    user_dict_str_json = json_lib.dumps([{'user_id': str(user.id)}])
                     assigned_by_dict_list = Project.objects.filter(
                         organization=organization
                     ).exclude(id__in=manager_project_ids).exclude(
@@ -1201,10 +1710,12 @@ class TasksCenterListAPI(generics.ListAPIView):
                         where=[
                             """
                             (task_config->'reviewers' @> %s::jsonb
+                             OR task_config_draft->'reviewers' @> %s::jsonb
+                             OR task_config->'reviewers' @> %s::jsonb
                              OR task_config_draft->'reviewers' @> %s::jsonb)
                             """,
                         ],
-                        params=[user_dict_json, user_dict_json]
+                        params=[user_dict_json, user_dict_json, user_dict_str_json, user_dict_str_json]
                     ).values_list('id', flat=True)
                     assigned_project_ids.update(assigned_by_dict_list)
                     
@@ -1223,7 +1734,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                                 if isinstance(member, dict):
                                     member_user_id = member.get('user_id')
                                     member_role = member.get('role', '')
-                                    if (member_role == '审核员' or member_role == 'reviewer') and member_user_id == user.id:
+                                    if (member_role == '审核员' or member_role == 'reviewer') and _matches_user_id(member_user_id):
                                         assigned_project_ids.add(project.id)
                                         break
                 else:
@@ -1265,7 +1776,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                                 if isinstance(member, dict):
                                     member_user_id = member.get('user_id')
                                     member_role = member.get('role', '')
-                                    if (member_role == '审核员' or member_role == 'reviewer') and member_user_id == user.id:
+                                    if (member_role == '审核员' or member_role == 'reviewer') and _matches_user_id(member_user_id):
                                         assigned_project_ids.add(project.id)
                                         break
             
@@ -1282,17 +1793,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                     id__in=all_project_ids
                 ).order_by('-created_at')
                 
-                # 重新应用统计信息
-                from projects.models import ProjectManager
-                queryset = ProjectManager.with_counts_annotate(queryset, fields=[
-                    'id',
-                    'title',
-                    'task_number',
-                    'finished_task_number',
-                    'total_annotations_number',
-                ])
-                
-                # 应用状态筛选（必须在统计信息之后，因为需要状态注解）
+                # 应用状态筛选
                 status = request.query_params.get('status', 'all')
                 queryset = filter_projects_by_status(queryset, status, role)
                 
@@ -1300,7 +1801,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                 filterset = self.filterset_class(request.GET, queryset=queryset)
                 queryset = filterset.qs
                 queryset = exclude_offline_import_projects_for_tasks_center(queryset)
-                queryset = queryset.prefetch_related('members', 'created_by')
+                queryset = queryset.select_related('created_by').prefetch_related('members')
         else:
             # 非标注员角色，使用原始的get_queryset逻辑
             queryset = self.filter_queryset(self.get_queryset())
@@ -1346,6 +1847,55 @@ class TasksCenterListAPI(generics.ListAPIView):
                 for d in datasets
             }
         
+        from tasks.models import Task
+        from tasks.choices import TaskStatusChoices
+
+        project_ids = [instance.id for instance in instances_list]
+        total_tasks_by_project = {}
+        annotated_count_by_project = {}
+        quality_checked_count_by_project = {}
+        first_pass_count_by_project = {}
+        correction_count_by_project = {}
+        if project_ids:
+            task_queryset = Task.objects.filter(project_id__in=project_ids)
+            total_tasks_by_project = dict(
+                task_queryset.values_list('project_id').annotate(total=Count('id'))
+            )
+            annotated_count_by_project = dict(
+                task_queryset
+                .filter(
+                    task_status__in=[
+                        TaskStatusChoices.QUALITY_CHECKING,
+                        TaskStatusChoices.RECHECK,
+                        TaskStatusChoices.REVIEWING,
+                        TaskStatusChoices.RECHECKING,
+                    ]
+                )
+                .values_list('project_id')
+                .annotate(total=Count('id'))
+            )
+            quality_checked_count_by_project = dict(
+                task_queryset.exclude(quality_result=0)
+                .exclude(
+                    task_status__in=[
+                        TaskStatusChoices.QUALITY_CHECKING,
+                        TaskStatusChoices.RECHECK,
+                        TaskStatusChoices.CORRECTION,
+                    ]
+                )
+                .values_list('project_id')
+                .annotate(total=Count('id'))
+            )
+            first_pass_count_by_project = dict(
+                task_queryset.filter(quality_result__in=(8, 9)).values_list('project_id').annotate(total=Count('id'))
+            )
+            correction_count_by_project = dict(
+                task_queryset
+                .filter(task_status=TaskStatusChoices.CORRECTION)
+                .values_list('project_id')
+                .annotate(total=Count('id'))
+            )
+
         if page is not None:
             serializer = self.get_serializer(page, many=True)
             # 为每个任务添加task_config和task_members信息
@@ -1397,44 +1947,13 @@ class TasksCenterListAPI(generics.ListAPIView):
                             )
                             break
                 
-                # 获取任务类型（从模板分类或模板ID推断）
-                task_type_raw = config.get('template_category') or config.get('template_id') or '标注任务'
-                # 将任务类型转换为中文显示
-                task_type = get_task_type_display(task_type_raw)
+                annotation_template_display, task_type, template_name = build_annotation_template_display(config)
                 
-                # 统计标注进度和质检进度（统计子任务状态）
-                from tasks.models import Task
-                from tasks.choices import TaskStatusChoices
-                
-                total_tasks = instance.task_number or 0
-                
-                # 标注进度X1：统计"质检中"、"复检中"、"审核中"、"复核中"状态的子任务总数
-                annotated_count = Task.objects.filter(
-                    project=instance,
-                    task_status__in=[
-                        TaskStatusChoices.QUALITY_CHECKING,  # 质检中
-                        TaskStatusChoices.RECHECK,  # 复检中
-                        TaskStatusChoices.REVIEWING,  # 审核中
-                        TaskStatusChoices.RECHECKING,  # 复核中
-                    ]
-                ).count()
-                
-                # 质检进度：已质检的子任务数 = quality_result 非 0 且已离开质检流程的子任务数
-                quality_checked_count = (
-                    Task.objects.filter(project=instance)
-                    .exclude(quality_result=0)
-                    .exclude(task_status__in=[
-                        TaskStatusChoices.QUALITY_CHECKING,
-                        TaskStatusChoices.RECHECK,
-                        TaskStatusChoices.CORRECTION,
-                    ])
-                    .count()
-                )
-                # 质检第一次通过数：quality_result 为 8、9 的子任务数
-                first_pass_count = Task.objects.filter(
-                    project=instance,
-                    quality_result__in=(8, 9),
-                ).count()
+                total_tasks = total_tasks_by_project.get(instance.id, 0)
+                project_id = instance.id
+                annotated_count = annotated_count_by_project.get(project_id, 0)
+                quality_checked_count = quality_checked_count_by_project.get(project_id, 0)
+                first_pass_count = first_pass_count_by_project.get(project_id, 0)
                 # 质量分数 = 质检第一次通过数 / 已质检子任务数 * 100，保留两位四舍五入；未启动质检不展示
                 if quality_checked_count > 0:
                     quality_score = round(float(first_pass_count) / quality_checked_count * 100, 2)
@@ -1450,10 +1969,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                 # 整改中子任务数：用于质检中/复检中状态下标注员判断是否展示"标注"按钮
                 has_correction_tasks = 0
                 if project_status in ('质检中', '复检中', 'QUALITY_CHECKING', 'RECHECK'):
-                    has_correction_tasks = Task.objects.filter(
-                        project=instance,
-                        task_status=TaskStatusChoices.CORRECTION,
-                    ).count()
+                    has_correction_tasks = correction_count_by_project.get(project_id, 0)
                 
                 # 添加额外字段；manual_check_percentage 不可为 null，默认 25 表示 25%
                 item['task_config'] = {
@@ -1465,6 +1981,8 @@ class TasksCenterListAPI(generics.ListAPIView):
                 item['data_source_name'] = data_source_name
                 item['dataset_name'] = data_source_name
                 item['task_type'] = task_type
+                item['template_name'] = template_name
+                item['annotation_template_display'] = annotation_template_display
                 item['project_status'] = project_status
                 item['annotation_progress'] = annotated_count  # 已标注的子任务数
                 item['quality_progress'] = quality_checked_count  # 已质检的子任务数
@@ -1530,44 +2048,13 @@ class TasksCenterListAPI(generics.ListAPIView):
                         )
                         break
             
-            # 获取任务类型
-            task_type_raw = config.get('template_category') or config.get('template_id') or '标注任务'
-            # 将任务类型转换为中文显示
-            task_type = get_task_type_display(task_type_raw)
+            annotation_template_display, task_type, template_name = build_annotation_template_display(config)
             
-            # 统计标注进度和质检进度（统计子任务状态）
-            from tasks.models import Task
-            from tasks.choices import TaskStatusChoices
-            
-            total_tasks = instance.task_number or 0
-            
-            # 标注进度X1：统计"质检中"、"复检中"、"审核中"、"复核中"状态的子任务总数
-            annotated_count = Task.objects.filter(
-                project=instance,
-                task_status__in=[
-                    TaskStatusChoices.QUALITY_CHECKING,  # 质检中
-                    TaskStatusChoices.RECHECK,  # 复检中
-                    TaskStatusChoices.REVIEWING,  # 审核中
-                    TaskStatusChoices.RECHECKING,  # 复核中
-                ]
-            ).count()
-            
-            # 质检进度：已质检的子任务数 = quality_result 非 0 且已离开质检流程的子任务数
-            quality_checked_count = (
-                Task.objects.filter(project=instance)
-                .exclude(quality_result=0)
-                .exclude(task_status__in=[
-                    TaskStatusChoices.QUALITY_CHECKING,
-                    TaskStatusChoices.RECHECK,
-                    TaskStatusChoices.CORRECTION,
-                ])
-                .count()
-            )
-            # 质检第一次通过数：quality_result 为 8、9 的子任务数
-            first_pass_count = Task.objects.filter(
-                project=instance,
-                quality_result__in=(8, 9),
-            ).count()
+            total_tasks = total_tasks_by_project.get(instance.id, 0)
+            project_id = instance.id
+            annotated_count = annotated_count_by_project.get(project_id, 0)
+            quality_checked_count = quality_checked_count_by_project.get(project_id, 0)
+            first_pass_count = first_pass_count_by_project.get(project_id, 0)
             # 质量分数 = 质检第一次通过数 / 已质检子任务数 * 100，保留两位四舍五入；未启动质检不展示
             if quality_checked_count > 0:
                 quality_score = round(float(first_pass_count) / quality_checked_count * 100, 2)
@@ -1583,10 +2070,7 @@ class TasksCenterListAPI(generics.ListAPIView):
             # 整改中子任务数
             has_correction_tasks = 0
             if project_status in ('质检中', '复检中', 'QUALITY_CHECKING', 'RECHECK'):
-                has_correction_tasks = Task.objects.filter(
-                    project=instance,
-                    task_status=TaskStatusChoices.CORRECTION,
-                ).count()
+                has_correction_tasks = correction_count_by_project.get(project_id, 0)
             
             # 添加额外字段
             item['task_config'] = config
@@ -1595,6 +2079,8 @@ class TasksCenterListAPI(generics.ListAPIView):
             item['data_source_name'] = data_source_name
             item['dataset_name'] = data_source_name
             item['task_type'] = task_type
+            item['template_name'] = template_name
+            item['annotation_template_display'] = annotation_template_display
             item['project_status'] = project_status
             item['annotation_progress'] = annotated_count  # 已标注的子任务数
             item['quality_progress'] = quality_checked_count  # 已质检的子任务数
@@ -1640,6 +2126,7 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
         # 兼容旧字段data_source_id，优先使用dataset_id
         dataset_id = data.get('dataset_id') or data.get('data_source_id')
         template_id = data.get('template_id')
+        template_name = data.get('template_name') or template_id
         labels = data.get('labels', [])
         
         # 处理label_config：优先使用前端提供的完整配置，否则从模板生成（有标签则合并，无标签则用模板默认）
@@ -1669,6 +2156,7 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'consistency_threshold': data.get('consistency_threshold', 70),
             'template_category': data.get('template_category'),
             'template_id': template_id,
+            'template_name': template_name,
             'preannotation_enabled': data.get('preannotation_enabled', False),
             'preannotation_model': data.get('preannotation_model'),
             'preannotation_llm_enabled': data.get('preannotation_llm_enabled', True),
@@ -1974,6 +2462,10 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'consistency_threshold': data.get('consistency_threshold', 70) if data_has_field('consistency_threshold') else existing_config.get('consistency_threshold', 70),
             'template_category': data.get('template_category') if data_has_field('template_category') else existing_config.get('template_category'),
             'template_id': template_id,
+            'template_name': (
+                data.get('template_name') if data_has_field('template_name')
+                else existing_config.get('template_name') or template_id
+            ),
             'preannotation_enabled': data.get('preannotation_enabled', False) if data_has_field('preannotation_enabled') else existing_config.get('preannotation_enabled', False),
             'preannotation_model': data.get('preannotation_model') if data_has_field('preannotation_model') else existing_config.get('preannotation_model') or existing_config.get('preannotation_model_id'),
             'preannotation_llm_enabled': data.get('preannotation_llm_enabled', True) if data_has_field('preannotation_llm_enabled') else existing_config.get('preannotation_llm_enabled', True),
@@ -2178,6 +2670,146 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
         }
         
         return Response(response_data)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='获取代码智能生成样例预览',
+    description='根据数据源实时返回代码智能生成所需的样例预览（多媒体首条、结构化/时间序列前两条）',
+    responses={
+        200: OpenApiResponse(description='样例预览获取成功'),
+        400: OpenApiResponse(description='参数错误或不支持的类型'),
+    },
+)
+class TaskLabelConfigSmartGeneratePreviewAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def get(self, request):
+        from data_sources.models import DataSource
+
+        data_source_id = request.query_params.get('data_source_id')
+        if not data_source_id:
+            return Response({'error': 'data_source_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            data_source_id = int(data_source_id)
+        except (TypeError, ValueError):
+            return Response({'error': 'data_source_id 必须是整数'}, status=status.HTTP_400_BAD_REQUEST)
+
+        data_source = DataSource.objects.filter(id=data_source_id).first()
+        if not data_source:
+            return Response({'error': '数据源不存在'}, status=status.HTTP_404_NOT_FOUND)
+
+        supported, unsupported_reason = _is_supported_for_label_code_generation(data_source)
+        sample_data = _load_code_generation_sample(data_source) if supported else {'type': '', 'items': []}
+        if supported and isinstance(sample_data, dict):
+            sample_data['preview_task_data'] = _build_preview_task_data(sample_data)
+
+        return Response(
+            {
+                'supported': supported,
+                'unsupported_reason': unsupported_reason,
+                'sample_data': sample_data,
+                'prompt_template': LABEL_CODE_GENERATION_PROMPT_TEMPLATE,
+            }
+        )
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='代码智能生成（标注配置）',
+    description='基于模板信息、当前配置、标签与样例数据调用大模型生成 Label Studio XML 代码',
+    responses={
+        200: OpenApiResponse(description='代码智能生成成功'),
+        400: OpenApiResponse(description='入参错误或生成失败'),
+    },
+)
+class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.projects_change)
+
+    def post(self, request):
+        from data_sources.models import DataSource
+
+        data_source_id = request.data.get('data_source_id')
+        template_category = request.data.get('template_category') or ''
+        template_name = request.data.get('template_name') or ''
+        template_description = request.data.get('template_description') or ''
+        label_config = request.data.get('label_config') or ''
+        prompt_text = request.data.get('prompt_text')
+
+        if not data_source_id:
+            return Response({'error': 'data_source_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(label_config, str) or not label_config.strip():
+            return Response({'error': 'label_config 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            data_source_id = int(data_source_id)
+        except (TypeError, ValueError):
+            return Response({'error': 'data_source_id 必须是整数'}, status=status.HTTP_400_BAD_REQUEST)
+
+        data_source = DataSource.objects.filter(id=data_source_id).first()
+        if not data_source:
+            return Response({'error': '数据源不存在'}, status=status.HTTP_404_NOT_FOUND)
+
+        supported, unsupported_reason = _is_supported_for_label_code_generation(data_source)
+        if not supported:
+            return Response({'error': unsupported_reason}, status=status.HTTP_400_BAD_REQUEST)
+
+        labels = extract_labels_from_config(label_config)
+
+        sample_data = _load_code_generation_sample(data_source)
+        sample_type = str(sample_data.get('type') or '').strip().lower()
+        sample_items = sample_data.get('items') or []
+        model_sample_payload = sample_data.get('model_sample_payload')
+        if sample_type == 'structured' and sample_items:
+            model_sample_payload = sample_items[:2]
+        elif model_sample_payload in (None, '', {}):
+            model_sample_payload = sample_items
+        interface_schema = {}
+        media_type = ''
+        if isinstance(model_sample_payload, dict):
+            interface_schema = model_sample_payload.get('interface_schema') or {}
+            media_type = model_sample_payload.get('media_type') or ''
+        if not sample_items and not model_sample_payload:
+            return Response({'error': '未获取到可用样例数据，暂无法智能生成'}, status=status.HTTP_400_BAD_REQUEST)
+
+        payload = {
+            'template_category': template_category,
+            'template_name': template_name,
+            'template_description': template_description,
+            'label_config': label_config,
+            'labels': labels,
+            'sample_items': model_sample_payload,
+            'media_type': media_type,
+            'interface_schema': interface_schema,
+        }
+        if isinstance(prompt_text, str) and prompt_text.strip():
+            prompt_text = prompt_text.strip()
+        else:
+            prompt_text = _build_label_code_generation_prompt(payload)
+
+        try:
+            raw_output = _call_llm_generate_label_config(
+                prompt_text=prompt_text,
+            )
+            generated_code = _extract_generated_xml(raw_output)
+            if not generated_code:
+                raise ValueError('模型未返回有效代码')
+            root = ET.fromstring(generated_code)
+            if str(root.tag).lower() != 'view':
+                raise ValueError('生成结果不是有效的 Label Studio View 配置')
+        except Exception as exc:
+            logger.exception('Label config smart generate failed')
+            return Response({'error': f'代码智能生成失败: {str(exc)}'}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {
+                'generated_code': generated_code,
+                'sample_type': sample_data.get('type') or '',
+            }
+        )
 
 
 @extend_schema(
@@ -2891,32 +3523,27 @@ class TaskStartAPI(generics.GenericAPIView):
                         for u in users
                     ])
                 
-                # 处理label_config：优先根据 task_config.labels 与模板/现有配置同步，
-                # 避免“重置后新增标签未生效”。
-                task_labels = task_config.get('labels') or []
+                # 处理 label_config：
+                # - 已保存有效代码时，必须保留用户修改，避免启动后被模板覆盖
+                # - 仅在 label_config 为空时，才允许按模板（可选合并 labels）初始化
                 existing_label_config = project.label_config
-                if project.task_config:
-                    template_id = task_config.get('template_id')
-                    base_config = None
-                    if template_id:
-                        base_config = get_template_config_by_id(template_id)
-                    if not base_config:
-                        base_config = existing_label_config
-                    if base_config and task_labels:
-                        merged_label_config = merge_labels_into_config(base_config, task_labels)
-                        if merged_label_config and merged_label_config != existing_label_config:
-                            project.label_config = merged_label_config
-                            logger.info(f"Synchronized label_config from task_config.labels for project {project.id}")
-                    elif not existing_label_config or (isinstance(existing_label_config, str) and not existing_label_config.strip()):
-                        # label_config为空时，且无法同步 labels，回退为模板配置（如可用）
-                        if template_id and base_config:
-                            project.label_config = base_config
-                            logger.info(f"Generated label_config from template for project {project.id}")
-                        elif task_labels:
-                            logger.warning(f"Template {template_id} not found when starting task, cannot merge labels")
+                has_saved_label_config = isinstance(existing_label_config, str) and bool(existing_label_config.strip())
+                if has_saved_label_config:
+                    logger.info(f"Preserving saved label_config for project {project.id}")
                 else:
-                    # label_config已存在，保留用户在标注界面配置中修改的代码
-                    logger.info(f"Using existing label_config for project {project.id} (preserving user modifications)")
+                    task_labels = task_config.get('labels') or []
+                    template_id = task_config.get('template_id')
+                    template_config = get_template_config_by_id(template_id) if template_id else None
+                    if template_config and task_labels:
+                        merged_label_config = merge_labels_into_config(template_config, task_labels)
+                        if merged_label_config:
+                            project.label_config = merged_label_config
+                            logger.info(f"Initialized empty label_config from template + labels for project {project.id}")
+                    elif template_config:
+                        project.label_config = template_config
+                        logger.info(f"Initialized empty label_config from template for project {project.id}")
+                    elif task_labels:
+                        logger.warning(f"Template {template_id} not found when starting task, cannot merge labels")
                 
                 project.save()
                 logger.info(f"Project {project.id} saved successfully after state transition to STARTING")
@@ -3213,6 +3840,105 @@ class TaskResetAPI(generics.GenericAPIView):
                 )
         
         return Response({'message': '任务重置成功', 'id': project.id}, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='克隆任务',
+    description='复制任务配置并创建新的草稿任务，仅管理员和超级管理员可操作',
+    responses={
+        200: OpenApiResponse(description='任务克隆成功'),
+        403: OpenApiResponse(description='无权限，仅管理员和超级管理员可克隆'),
+    },
+)
+class TaskCloneAPI(generics.GenericAPIView):
+    """克隆任务API - 复制任务配置并创建新的草稿任务"""
+    queryset = Project.objects.all()
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.projects_create)
+
+    def get_queryset(self):
+        return Project.objects.filter(organization=self.request.user.active_organization)
+
+    def post(self, request, pk):
+        role = get_user_role(request.user)
+        if role != 'admin':
+            return Response(
+                {'error': '仅管理员和超级管理员可以克隆任务'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        source_project = self.get_object()
+        if source_project.is_draft and source_project.task_config_draft:
+            source_config = copy.deepcopy(source_project.task_config_draft)
+        else:
+            source_config = copy.deepcopy(source_project.task_config or source_project.task_config_draft or {})
+        if not isinstance(source_config, dict):
+            source_config = {}
+
+        source_title = (source_project.title or '未命名任务').strip()
+        cloned_title = f'{source_title}-克隆'
+
+        from projects.choices import ProjectStatusChoices
+        cloned_project = Project.objects.create(
+            title=cloned_title,
+            description=source_project.description or '',
+            planned_start_time=source_project.planned_start_time,
+            planned_end_time=source_project.planned_end_time,
+            task_config_draft=source_config,
+            label_config=source_project.label_config,
+            is_draft=True,
+            project_status=ProjectStatusChoices.CREATED,
+            organization=request.user.active_organization,
+            created_by=request.user,
+        )
+
+        task_managers = source_config.get('task_managers') or []
+        manager_ids = []
+        if isinstance(task_managers, list):
+            for manager_id in task_managers:
+                try:
+                    manager_ids.append(int(manager_id))
+                except (TypeError, ValueError):
+                    continue
+        if manager_ids:
+            managers = User.objects.filter(
+                id__in=manager_ids,
+                active_organization=request.user.active_organization
+            )
+            if managers.exists():
+                ProjectMember.objects.bulk_create([
+                    ProjectMember(project=cloned_project, user=manager, enabled=True)
+                    for manager in managers
+                ])
+
+        from fsm.state_manager import StateManager
+        from fsm.state_choices import ProjectStateChoices
+        from core.current_request import CurrentContext
+        CurrentContext.set_user(request.user)
+        try:
+            current_state = StateManager.get_current_state_value(cloned_project)
+            if current_state is None or current_state != ProjectStateChoices.CREATED:
+                StateManager.transition_state(
+                    entity=cloned_project,
+                    new_state=ProjectStateChoices.CREATED,
+                    transition_name='project_initialized',
+                    user=request.user,
+                    organization_id=request.user.active_organization_id,
+                    reason='克隆任务后初始化草稿状态',
+                    force_state_record=True,
+                )
+        except Exception as e:
+            logger.warning(f"Failed to set cloned project state to CREATED: {e}")
+
+        logger.info(
+            f"Task center clone: source_project_id={source_project.id}, "
+            f"cloned_project_id={cloned_project.id}, user_id={request.user.id}"
+        )
+        return Response(
+            {'message': '任务克隆成功，已创建草稿', 'id': cloned_project.id},
+            status=status.HTTP_200_OK
+        )
 
 
 @extend_schema(

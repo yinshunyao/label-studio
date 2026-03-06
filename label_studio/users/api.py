@@ -221,6 +221,14 @@ class UserAPI(viewsets.ModelViewSet):
             organization = request.user.active_organization
             if organization:
                 queryset = User.objects.filter(organizations=organization).select_related('role')
+                # 任务成员选择排除预标注系统用户，避免被误选为任务成员
+                queryset = queryset.exclude(
+                    Q(role__code='pre_annotator')
+                    | Q(role__name='预标注员')
+                    | Q(first_name='预标注员')
+                    | Q(username='预标注员')
+                    | (Q(email__istartswith='pre_annotate_') & Q(email__iendswith='@system.local'))
+                )
             else:
                 queryset = User.objects.none()
         else:

@@ -350,14 +350,37 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             self._maybe_apply_selected_files(instance)
 
     def _maybe_apply_selected_files(self, data_source):
-        """If connection_config has selected_data_items, set status to 启用中 and trigger async apply.
-        Async task on success sets 已启用, on exception sets 异常.
+        """Apply create/update publish policy.
+
+        - Only run async task when connection_config.publish_now is true.
+        - Prefer selected_data_items when non-empty.
+        - Fallback to full scan when no selected items.
         """
         config = data_source.connection_config or {}
+        publish_now = bool(config.get('publish_now'))
+        if not publish_now:
+            return
+
+        selected = config.get('selected_data_items')
+        has_selected = isinstance(selected, list) and len(selected) > 0
+        if has_selected:
+            data_source.enable_status = DataSource.EnableStatus.SCANNING
+            data_source.is_enabled = False
+            data_source.save(update_fields=['enable_status', 'is_enabled'])
+            start_job_async_or_sync(
+                apply_selected_files_async,
+                data_source.id,
+                queue_name='default',
+                job_timeout=3600,
+                redis=True,
+            )
+            logger.info(
+                f'Queued apply_selected_files for data source {data_source.id} '
+                f'({len(selected)} items), status=启用中'
+            )
+            return
+
         if data_source.storage_type == DataSource.StorageType.GOVERNANCE_PLATFORM:
-            publish_now = bool(config.get('publish_now'))
-            if not publish_now:
-                return
             try:
                 preview = preview_governance_files(config, limit=1)
             except Exception as exc:
@@ -377,20 +400,17 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             logger.info(f'Queued governance scan for data source {data_source.id}, status=启用中')
             return
 
-        selected = config.get('selected_data_items')
-        if selected is None or not isinstance(selected, list):
-            return
         data_source.enable_status = DataSource.EnableStatus.SCANNING
         data_source.is_enabled = False
         data_source.save(update_fields=['enable_status', 'is_enabled'])
         start_job_async_or_sync(
-            apply_selected_files_async,
+            scan_data_source_files_async,
             data_source.id,
             queue_name='default',
-            job_timeout=3600,
+            job_timeout=3600 * 2,
             redis=True,
         )
-        logger.info(f'Queued apply_selected_files for data source {data_source.id} ({len(selected)} items), status=启用中')
+        logger.info(f'Queued full scan for data source {data_source.id}, status=启用中')
 
     @extend_schema(
         summary='List business scenarios',
@@ -548,20 +568,40 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             data_source.enable_status = DataSource.EnableStatus.SCANNING
             data_source.is_enabled = False
             data_source.save(update_fields=['enable_status', 'is_enabled'])
-            
-            # 启动异步扫描任务
-            logger.info(f'启动异步扫描任务: {data_source.name} (ID: {data_source.id})')
-            start_job_async_or_sync(
-                scan_data_source_files_async,
-                data_source.id,
-                queue_name='default',
-                job_timeout=3600 * 2,  # 2 hours timeout for large scans
-                redis=True
-            )
-            
+
+            config = data_source.connection_config or {}
+            selected_items = config.get('selected_data_items')
+            has_selected_items = isinstance(selected_items, list) and len(selected_items) > 0
+
+            # 若存在已选文件配置，优先按已选文件重建，避免重启时被全量扫描覆盖。
+            if has_selected_items:
+                logger.info(
+                    f'启动已选文件应用任务: {data_source.name} (ID: {data_source.id}), '
+                    f'selected_items={len(selected_items)}'
+                )
+                start_job_async_or_sync(
+                    apply_selected_files_async,
+                    data_source.id,
+                    queue_name='default',
+                    job_timeout=3600,
+                    redis=True
+                )
+                message = '数据源启用中，正在按已选文件重新处理...'
+            else:
+                # 启动异步扫描任务
+                logger.info(f'启动异步扫描任务: {data_source.name} (ID: {data_source.id})')
+                start_job_async_or_sync(
+                    scan_data_source_files_async,
+                    data_source.id,
+                    queue_name='default',
+                    job_timeout=3600 * 2,  # 2 hours timeout for large scans
+                    redis=True
+                )
+                message = '数据源启用中，正在扫描文件...'
+
             return Response({
                 'success': True,
-                'message': '数据源启用中，正在扫描文件...',
+                'message': message,
                 'enable_status': DataSource.EnableStatus.SCANNING,
                 'is_enabled': False,
             }, status=status.HTTP_200_OK)
@@ -855,11 +895,66 @@ class BusinessScenarioViewSet(viewsets.ModelViewSet):
             return lock_error
         instance = self.get_object()
         if instance.children.exists():
-            return Response({'error': '当前场景存在子场景，无法删除'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {
+                    'error': '当前场景存在子场景，是否全部删除',
+                    'has_children': True,
+                    'children_count': instance.children.count(),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             return super().destroy(request, *args, **kwargs)
         except ProtectedError:
             return Response({'error': '当前场景被其他数据引用，无法删除'}, status=status.HTTP_400_BAD_REQUEST)
+
+    def _collect_descendant_ids(self, root_id):
+        parent_to_children = {}
+        for row in BusinessScenario.objects.values('id', 'parent_id'):
+            parent_id = row.get('parent_id')
+            if not parent_id:
+                continue
+            parent_to_children.setdefault(parent_id, []).append(row['id'])
+
+        descendants = []
+        queue = list(parent_to_children.get(root_id, []))
+        while queue:
+            current_id = queue.pop(0)
+            descendants.append(current_id)
+            queue.extend(parent_to_children.get(current_id, []))
+        return descendants
+
+    @extend_schema(
+        summary='Cascade delete business scenario',
+        responses={200: OpenApiResponse(description='Cascade delete success'), 400: OpenApiResponse(description='Cascade delete failed')},
+    )
+    @action(detail=True, methods=['post'], url_path='cascade-delete')
+    def cascade_delete(self, request, pk=None):
+        lock_error = self._ensure_lock_owned(request.user)
+        if lock_error:
+            return lock_error
+
+        instance = self.get_object()
+        descendant_ids = self._collect_descendant_ids(instance.id)
+        delete_ids = [instance.id, *descendant_ids]
+        to_delete = list(
+            BusinessScenario.objects.filter(id__in=delete_ids).order_by('-level', '-sort_order', '-id')
+        )
+
+        try:
+            with transaction.atomic():
+                for item in to_delete:
+                    item.delete()
+        except ProtectedError:
+            return Response({'error': '当前场景或其子场景被其他数据引用，无法删除'}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {
+                'success': True,
+                'deleted_count': len(to_delete),
+            },
+            status=status.HTTP_200_OK,
+        )
 
     @extend_schema(
         summary='Get business scenario lock status',

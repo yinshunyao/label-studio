@@ -2,7 +2,6 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState } from
 import { useHistory } from "react-router";
 import { StaticContent } from "../../app/StaticContent/StaticContent";
 import {
-  IconBook,
   IconPersonInCircle,
   IconTerminal,
   IconDoor,
@@ -106,7 +105,6 @@ const getFullMenuConfig = () => [
     children: [
       { title: "角色管理", path: "/roles", page: "RoleManagementPage", icon: IconUserEdit },
       { title: "用户管理", path: "/user-management", page: "UserManagementPage", icon: IconUserAdd },
-      { title: "质量基准库", path: "/quality-benchmark", page: "QualityBenchmarkPage", icon: IconBook },
     ],
   },
 ];

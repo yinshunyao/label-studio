@@ -503,6 +503,7 @@ class TaskConfigSerializer(serializers.Serializer):
     # 步骤3: 模板选择
     template_category = serializers.CharField(required=False, allow_blank=True, allow_null=True, help_text='模板分类')
     template_id = serializers.CharField(required=False, allow_blank=True, allow_null=True, help_text='模板ID')
+    template_name = serializers.CharField(required=False, allow_blank=True, allow_null=True, help_text='模板名称')
     
     # 步骤4: 标注配置
     preannotation_enabled = serializers.BooleanField(required=False, default=False, help_text='是否开启预标注')

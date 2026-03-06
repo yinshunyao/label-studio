@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Button, useToast, ToastType, Tooltip } from "@humansignal/ui";
+import { Button, useToast, ToastType, Tooltip, IconFileCopy } from "@humansignal/ui";
 import { IconSettings } from "@humansignal/icons";
 import { confirm } from "@humansignal/ui/lib/modal";
 import { cn } from "../../utils/bem";
@@ -9,13 +9,14 @@ import { ApiContext } from "../../providers/ApiProvider";
  * 任务卡片组件
  * 根据不同用户角色显示不同的任务信息和操作按钮
  */
-export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDeleted }) => {
+export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDeleted, onTaskCloned }) => {
   const api = React.useContext(ApiContext);
   const toast = useToast();
   const [starting, setStarting] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [cloning, setCloning] = useState(false);
 
   // 获取任务状态
   const taskState = task.project_status || task.state || "草稿";
@@ -26,6 +27,9 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
 
   // 任务类型显示
   const taskType = task.task_type || "标注任务";
+  const templateName =
+    task.template_name || task.task_config?.template_name || task.task_config?.template_id || task.template_id || "-";
+  const annotationTemplateDisplay = task.annotation_template_display || `${taskType}/${templateName || "-"}`;
 
   // 进度信息
   const annotationProgress = task.annotation_progress || 0; // 已标注的子任务数
@@ -36,40 +40,105 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
   const showQualityScore = qualityProgress > 0 && qualityScore != null;
   const qualityScorePass = showQualityScore && (minQualityScore == null || qualityScore >= minQualityScore);
 
-  // 渲染配置按钮（所有状态都在右上角，图标按钮）
-  const renderConfigButton = () => {
+  // 渲染右上角配置/克隆按钮
+  const renderTopRightButtons = () => {
     // 草稿状态且是管理员：可以编辑，其他情况：只读
     const readOnly = !(isDraft && isAdmin);
 
     return (
-      <Tooltip title="配置">
-        <Button
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onConfigTask?.(task.id, readOnly);
-          }}
-          size="small"
-          variant="neutral"
-          look="string"
-          className={cn("task-card").elem("config-btn").toClassName()}
-          style={{
-            position: "absolute",
-            top: "12px",
-            right: "12px",
-            padding: "4px",
-            minWidth: "auto",
-            width: "24px",
-            height: "24px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-          aria-label="配置"
-        >
-          <IconSettings />
-        </Button>
-      </Tooltip>
+      <>
+        {isAdmin && (
+          <Tooltip title="克隆">
+            <Button
+              onClick={async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (cloning) return;
+                setCloning(true);
+                try {
+                  const result = await api.callApi("tasks-center-clone", {
+                    params: { pk: task.id },
+                    suppressError: true,
+                  });
+                  if (result?.error) {
+                    const errorMessage = result?.response?.error || result?.error || "克隆任务失败，请稍后重试";
+                    toast?.show({
+                      message: errorMessage,
+                      type: ToastType.error,
+                      duration: 5000,
+                    });
+                  } else {
+                    toast?.show({
+                      message: "任务克隆成功，已创建草稿",
+                      type: ToastType.success,
+                      duration: 3000,
+                    });
+                    onTaskCloned?.();
+                  }
+                } catch (error) {
+                  console.error("克隆任务失败:", error);
+                  const errorMessage = error?.response?.error || error?.error || "克隆任务失败，请稍后重试";
+                  toast?.show({
+                    message: errorMessage,
+                    type: ToastType.error,
+                    duration: 5000,
+                  });
+                } finally {
+                  setCloning(false);
+                }
+              }}
+              size="small"
+              variant="neutral"
+              look="string"
+              className={cn("task-card").elem("config-btn").toClassName()}
+              style={{
+                position: "absolute",
+                top: "12px",
+                right: "12px",
+                padding: "4px",
+                minWidth: "auto",
+                width: "24px",
+                height: "24px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+              disabled={cloning}
+              aria-label="克隆"
+            >
+              <IconFileCopy />
+            </Button>
+          </Tooltip>
+        )}
+        <Tooltip title="配置">
+          <Button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onConfigTask?.(task.id, readOnly);
+            }}
+            size="small"
+            variant="neutral"
+            look="string"
+            className={cn("task-card").elem("config-btn").toClassName()}
+            style={{
+              position: "absolute",
+              top: "12px",
+              right: isAdmin ? "44px" : "12px",
+              padding: "4px",
+              minWidth: "auto",
+              width: "24px",
+              height: "24px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+            aria-label="配置"
+          >
+            <IconSettings />
+          </Button>
+        </Tooltip>
+      </>
     );
   };
 
@@ -84,6 +153,10 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
         <div className={cn("task-card").elem("info-item").toClassName()}>
           <span className={cn("task-card").elem("label").toClassName()}>任务类型：</span>
           <span>{taskType}</span>
+        </div>
+        <div className={cn("task-card").elem("info-item").toClassName()}>
+          <span className={cn("task-card").elem("label").toClassName()}>标注模板：</span>
+          <span>{annotationTemplateDisplay}</span>
         </div>
         <div className={cn("task-card").elem("info-item").toClassName()}>
           <span className={cn("task-card").elem("label").toClassName()}>关联数据源：</span>
@@ -589,7 +662,7 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
 
   return (
     <div className={cn("task-card").toClassName()} style={{ position: "relative" }}>
-      {renderConfigButton()}
+      {renderTopRightButtons()}
       <div
         className={cn("task-card").elem("header").toClassName()}
         style={{ display: "flex", alignItems: "center" }}

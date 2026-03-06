@@ -25,7 +25,7 @@ const wizardClass = cn("wizard");
 const configClass = cn("configure");
 
 // 从配置生成示例任务的辅助函数
-const generateSampleTaskFromConfig = (config) => {
+const generateSampleTaskFromConfig = (config, sampleImage = "") => {
   if (!config || !config.trim()) {
     return { id: 1, data: {}, annotations: [{ id: 1, result: [] }], predictions: [] };
   }
@@ -40,7 +40,7 @@ const generateSampleTaskFromConfig = (config) => {
 
     // 示例数据映射
     const SAMPLE_DATA = {
-      image: "/static/samples/sample.jpg",
+      image: sampleImage || "/static/samples/sample.jpg",
       audio: "https://upload.wikimedia.org/wikipedia/commons/9/9d/Bach_-_Cello_Suite_no._1_in_G_major,_BWV_1007_-_I._Pr%C3%A9lude.ogg",
       video: "/static/samples/sample.mp4",
       text: "这是一段示例文本，用于演示标注界面。",
@@ -615,6 +615,8 @@ const Configurator = ({
   hideDataSeriesButton = false,
   readOnly = false,
   stableCodeEditor = false,
+  sampleImage = "",
+  previewTaskData = null,
 }) => {
   const [configure, setConfigure] = React.useState(isEmptyConfig(config) ? "code" : "visual");
   const [visualLoaded, loadVisual] = React.useState(configure === "visual");
@@ -675,7 +677,10 @@ const Configurator = ({
       const isTempProject = projectIdStr && (projectIdStr.startsWith("temp-") || projectIdStr === "temp");
       if (isTempProject) {
         // 对于临时项目，生成示例数据用于预览
-        const sampleTask = generateSampleTaskFromConfig(configToCheck);
+        const sampleTask =
+          previewTaskData && typeof previewTaskData === "object"
+            ? { id: 1, data: previewTaskData, annotations: [{ id: 1, result: [] }], predictions: [] }
+            : generateSampleTaskFromConfig(configToCheck, sampleImage);
         setData(sampleTask);
         setConfigToDisplay(configToCheck);
         setError(null);
@@ -717,7 +722,7 @@ const Configurator = ({
       }
     };
     validate();
-  }, [configToCheck]);
+  }, [configToCheck, sampleImage, previewTaskData]);
 
   // code should be reloaded on every render because of uncontrolled codemirror
   // visuals should be always rendered after first render
@@ -922,6 +927,8 @@ export const ConfigPage = ({
   hideDataSeriesButton = false,
   readOnly = false,
   stableCodeEditor = false,
+  sampleImage = "",
+  previewTaskData = null,
 }) => {
   const [config, _setConfig] = React.useState("");
   const [mode, setMode] = React.useState("list"); // view | list
@@ -1056,6 +1063,8 @@ export const ConfigPage = ({
           hideDataSeriesButton={hideDataSeriesButton}
           readOnly={readOnly}
           stableCodeEditor={stableCodeEditor}
+          sampleImage={sampleImage}
+          previewTaskData={previewTaskData}
         />
       )}
     </div>

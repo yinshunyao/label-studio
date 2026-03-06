@@ -280,6 +280,8 @@ class Task(TaskMixin, FsmHistoryStateModel):
         indexes = [
             models.Index(fields=['project', 'is_labeled']),
             models.Index(fields=['project', 'inner_id']),
+            models.Index(fields=['project', 'task_status'], name='task_project_status_idx'),
+            models.Index(fields=['project', 'quality_result'], name='task_project_quality_idx'),
             models.Index(fields=['id', 'project']),
             models.Index(fields=['id', 'overlap']),
             models.Index(fields=['overlap']),

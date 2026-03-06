@@ -71,6 +71,16 @@ _api_urlpatterns_tasks_center = [
     path('config/<int:pk>/', tasks_center_api.TaskConfigUpdateAPI.as_view(), name='task-config-update'),
     path('config/<int:pk>/retrieve/', tasks_center_api.TaskConfigRetrieveAPI.as_view(), name='task-config-retrieve'),
     path(
+        'config/label-config-smart-generate/preview/',
+        tasks_center_api.TaskLabelConfigSmartGeneratePreviewAPI.as_view(),
+        name='task-label-config-smart-generate-preview',
+    ),
+    path(
+        'config/label-config-smart-generate/',
+        tasks_center_api.TaskLabelConfigSmartGenerateAPI.as_view(),
+        name='task-label-config-smart-generate',
+    ),
+    path(
         'config/<int:pk>/preannotation-prompt/generate/',
         tasks_center_api.TaskPreAnnotatePromptGenerateAPI.as_view(),
         name='task-preannotation-prompt-generate',
@@ -82,6 +92,7 @@ _api_urlpatterns_tasks_center = [
     ),
     path('<int:pk>/start/', tasks_center_api.TaskStartAPI.as_view(), name='task-start'),
     path('<int:pk>/reset/', tasks_center_api.TaskResetAPI.as_view(), name='task-reset'),
+    path('<int:pk>/clone/', tasks_center_api.TaskCloneAPI.as_view(), name='task-clone'),
     path('<int:pk>/delete/', tasks_center_api.TaskDeleteAPI.as_view(), name='task-delete'),
     path('<int:pk>/submit/', tasks_center_api.TaskSubmitAPI.as_view(), name='task-submit'),
     path('annotators/', tasks_center_api.AnnotatorsListAPI.as_view(), name='annotators-list'),

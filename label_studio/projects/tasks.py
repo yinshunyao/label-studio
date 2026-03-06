@@ -3,6 +3,7 @@
 异步任务：从数据集迁移文件到项目的标注文件列表
 """
 import logging
+from pathlib import Path
 from typing import List, Dict, Any
 from django.db import transaction
 from django.conf import settings
@@ -15,8 +16,14 @@ from fsm.state_models import ProjectState
 from core.current_request import CurrentContext
 from pre_annotate.config_utils import normalize_bool
 from users.models import User
+from data_sources.utils import parse_structured_task_data, get_category_file_extensions
 
 logger = logging.getLogger(__name__)
+
+IMAGE_EXTENSIONS = {ext.lstrip('.').lower() for ext in get_category_file_extensions('image')}
+AUDIO_EXTENSIONS = {ext.lstrip('.').lower() for ext in get_category_file_extensions('audio')}
+VIDEO_EXTENSIONS = {ext.lstrip('.').lower() for ext in get_category_file_extensions('video')}
+TIME_SERIES_FILE_EXTENSIONS = {'csv', 'tsv', 'json', 'jsonl'}
 
 
 def get_file_url_from_data_source(data_source, relative_path: str) -> str:
@@ -56,6 +63,44 @@ def get_file_url_from_data_source(data_source, relative_path: str) -> str:
         return relative_path
 
 
+def _normalize_file_extension(file_info: Dict[str, Any]) -> str:
+    raw_ext = str(file_info.get('file_type') or '').strip().lower().lstrip('.')
+    if raw_ext:
+        return raw_ext
+    relative_path = str(file_info.get('relative_path') or '').strip()
+    return Path(relative_path).suffix.lower().lstrip('.')
+
+
+def _infer_task_data_keys(file_info: Dict[str, Any], data_source) -> List[str]:
+    keys: List[str] = []
+    data_structure = str(getattr(data_source, 'data_structure', '') or '').strip().lower()
+    category = str(getattr(data_source, 'category', '') or '').strip().lower()
+    ext = _normalize_file_extension(file_info)
+
+    # 时间序列场景：兼容模板常见变量（$csv / $timeseriesUrl）与后缀变量
+    if data_structure in {'time_series', 'time_series_multi'}:
+        if ext in TIME_SERIES_FILE_EXTENSIONS:
+            keys.append('csv')
+            keys.append('timeseriesUrl')
+            keys.append(ext)
+        return list(dict.fromkeys([k for k in keys if k]))
+
+    if category in {'image', 'audio', 'video'}:
+        keys.append(category)
+        return keys
+
+    if not ext:
+        return []
+
+    if ext in IMAGE_EXTENSIONS:
+        keys.append('image')
+    if ext in AUDIO_EXTENSIONS:
+        keys.append('audio')
+    if ext in VIDEO_EXTENSIONS:
+        keys.append('video')
+    return keys
+
+
 def build_task_data_from_file(project: Project, file_info: Dict[str, Any], data_source) -> Dict[str, Any]:
     """根据项目配置和文件信息，构建Task的data字段
     
@@ -70,13 +115,30 @@ def build_task_data_from_file(project: Project, file_info: Dict[str, Any], data_
     relative_path = file_info.get('relative_path', '')
     file_url = get_file_url_from_data_source(data_source, relative_path)
     
-    # 统一使用 data_file 字段存储数据文件地址
-    # 格式：{"data_file": "local-storage://time/ts_data_1.json"}
+    # 保留 data_file 作为统一文件字段，兼容现有列表/文件名提取逻辑
     task_data = {
         'data_file': file_url
     }
+
+    # 补齐媒体/时间序列字段，确保模板 value="$audio|$image|$video|$csv|$timeseriesUrl" 命中任务数据
+    for key in _infer_task_data_keys(file_info, data_source):
+        task_data[key] = file_url
     
     return task_data
+
+
+def _build_task_data_batch_from_file(project: Project, file_info: Dict[str, Any], data_source) -> List[Dict[str, Any]]:
+    """Return one or many task.data records from one file entry."""
+    if str(getattr(data_source, 'data_structure', 'media') or 'media') == 'structured':
+        parsed = parse_structured_task_data(
+            file_info,
+            data_source,
+            storage_type=getattr(data_source, 'storage_type', ''),
+        )
+        if parsed:
+            return parsed
+        return []
+    return [build_task_data_from_file(project, file_info, data_source)]
 
 
 def get_files_from_dataset(dataset: Dataset) -> List[Dict[str, Any]]:
@@ -374,23 +436,28 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
         # 批量创建Task对象
         tasks_to_create = []
         batch_size = 1000  # 每批创建1000个任务
+        created_task_total = 0
         
         for file_info in files:
             try:
-                task_data = build_task_data_from_file(project, file_info, data_source)
-                
-                # 创建Task对象（不保存，先收集）
-                task = Task(
-                    data=task_data,
-                    project=project,
-                    overlap=overlap_value,
-                    is_labeled=False,
-                    total_predictions=0,
-                    total_annotations=0,
-                    cancelled_annotations=0,
-                    allow_skip=project.show_skip_button,
-                )
-                tasks_to_create.append(task)
+                task_data_batch = _build_task_data_batch_from_file(project, file_info, data_source)
+                if not task_data_batch:
+                    continue
+
+                for task_data in task_data_batch:
+                    # 创建Task对象（不保存，先收集）
+                    task = Task(
+                        data=task_data,
+                        project=project,
+                        overlap=overlap_value,
+                        is_labeled=False,
+                        total_predictions=0,
+                        total_annotations=0,
+                        cancelled_annotations=0,
+                        allow_skip=project.show_skip_button,
+                    )
+                    tasks_to_create.append(task)
+                    created_task_total += 1
                 
                 # 批量创建
                 if len(tasks_to_create) >= batch_size:
@@ -407,7 +474,10 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
             Task.objects.bulk_create(tasks_to_create, ignore_conflicts=True)
             logger.info(f"Created {len(tasks_to_create)} tasks for project {project_id}")
         
-        logger.info(f"Successfully synced {len(files)} files from dataset/data_source {config_id} to project {project_id}")
+        logger.info(
+            f"Successfully synced files from dataset/data_source {config_id} to project {project_id}, "
+            f"source_files={len(files)}, created_tasks={created_task_total}"
+        )
         
         # 检查是否开启预标注
         if _should_pre_annotate(project):
