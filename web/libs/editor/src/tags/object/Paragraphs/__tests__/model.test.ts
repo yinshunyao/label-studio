@@ -102,3 +102,15 @@ describe("Paragraphs phrases", () => {
   });
   ff.reset();
 });
+
+describe("Paragraphs value binding safety", () => {
+  it("should not crash when Paragraphs value is null", () => {
+    const model = ParagraphsModel.create({ name: "phrases", value: null });
+    const store = MockStore.create({ paragraphs: model });
+
+    store.task.dataObj = {};
+
+    expect(() => model.updateValue(store)).not.toThrow();
+    expect(model._value).toEqual([]);
+  });
+});

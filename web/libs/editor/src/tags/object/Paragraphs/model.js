@@ -591,57 +591,66 @@ const ParagraphsLoadingModel = types.model().actions((self) => ({
   },
 
   updateValue(store) {
+    const valueBinding = typeof self.value === "string" ? self.value : "";
+    const isHumanMachineDialogue =
+      valueBinding === "$humanMachineDialogue" || valueBinding.includes("humanMachineDialogue");
+
     // Debug: log task structure before parsing
-    if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+    if (isHumanMachineDialogue) {
       console.log("[Paragraphs] updateValue - task structure:", store.task);
       console.log("[Paragraphs] updateValue - task.dataObj:", store.task.dataObj);
       console.log("[Paragraphs] updateValue - task.dataObj.humanMachineDialogue:", store.task.dataObj?.humanMachineDialogue);
       console.log("[Paragraphs] updateValue - task.dataObj.data:", store.task.dataObj?.data);
       console.log("[Paragraphs] updateValue - task.dataObj.data?.humanMachineDialogue:", store.task.dataObj?.data?.humanMachineDialogue);
     }
-    
-    let value = parseValue(self.value, store.task.dataObj);
-    const fieldName = self.value.slice(1); // Remove $ prefix
-    
+
+    let value = parseValue(valueBinding, store.task.dataObj);
+    const fieldName = valueBinding.startsWith("$") ? valueBinding.slice(1) : valueBinding;
+
     // If parseValue returned "待输入" or value is not an array (which Paragraphs needs), try multiple paths
     if (value === "待输入" || value === null || value === undefined || !Array.isArray(value)) {
-      if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+      if (isHumanMachineDialogue) {
         console.log("[Paragraphs] updateValue - parseValue returned:", value, "type:", typeof value, "isArray:", Array.isArray(value));
         console.log("[Paragraphs] updateValue - trying alternative paths for field:", fieldName);
       }
-      
+
       // Try direct access on dataObj
-      if (store.task.dataObj && store.task.dataObj[fieldName] && Array.isArray(store.task.dataObj[fieldName])) {
+      if (fieldName && store.task.dataObj && store.task.dataObj[fieldName] && Array.isArray(store.task.dataObj[fieldName])) {
         value = store.task.dataObj[fieldName];
-        if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+        if (isHumanMachineDialogue) {
           console.log("[Paragraphs] updateValue - found data via direct access on dataObj, value:", value);
         }
       }
       // Try nested data path (dataObj.data)
-      else if (store.task.dataObj?.data && store.task.dataObj.data[fieldName] && Array.isArray(store.task.dataObj.data[fieldName])) {
+      else if (
+        fieldName &&
+        store.task.dataObj?.data &&
+        store.task.dataObj.data[fieldName] &&
+        Array.isArray(store.task.dataObj.data[fieldName])
+      ) {
         value = store.task.dataObj.data[fieldName];
-        if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+        if (isHumanMachineDialogue) {
           console.log("[Paragraphs] updateValue - found data via dataObj.data path, value:", value);
         }
       }
       // Try task.data directly (if dataObj is the full task object)
-      else if (store.task.data) {
+      else if (fieldName && store.task.data) {
         try {
-          const taskData = typeof store.task.data === 'string' ? JSON.parse(store.task.data) : store.task.data;
+          const taskData = typeof store.task.data === "string" ? JSON.parse(store.task.data) : store.task.data;
           if (taskData[fieldName] && Array.isArray(taskData[fieldName])) {
             value = taskData[fieldName];
-            if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+            if (isHumanMachineDialogue) {
               console.log("[Paragraphs] updateValue - found data via task.data, value:", value);
             }
           }
         } catch (e) {
-          if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+          if (isHumanMachineDialogue) {
             console.error("[Paragraphs] updateValue - error parsing task.data:", e);
           }
         }
       }
-      
-      if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+
+      if (isHumanMachineDialogue) {
         if (!Array.isArray(value) && value !== "待输入" && value !== null && value !== undefined) {
           console.warn("[Paragraphs] updateValue - value is not an array after all attempts:", value, "type:", typeof value);
         } else if (value === "待输入" || value === null || value === undefined) {
@@ -651,13 +660,13 @@ const ParagraphsLoadingModel = types.model().actions((self) => ({
     }
 
     // Debug: log the value type and content for troubleshooting
-    if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+    if (isHumanMachineDialogue) {
       console.log("[Paragraphs] updateValue - value type:", typeof value, "isArray:", Array.isArray(value), "value:", value);
       console.log("[Paragraphs] self.valuetype:", self.valuetype, "LS_SECURE_MODE:", window.LS_SECURE_MODE);
     }
 
     if (self.valuetype === "url") {
-      if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+      if (isHumanMachineDialogue) {
         console.log("[Paragraphs] updateValue - valuetype is 'url', treating value as URL");
       }
       
@@ -665,7 +674,7 @@ const ParagraphsLoadingModel = types.model().actions((self) => ({
       // This can happen when valuetype is set to "url" by default (e.g., in secure mode)
       // but the data is actually provided as JSON array
       if (Array.isArray(value)) {
-        if (self.value === "$humanMachineDialogue" || self.value?.includes("humanMachineDialogue")) {
+        if (isHumanMachineDialogue) {
           console.log("[Paragraphs] updateValue - value is array but valuetype is 'url', treating as JSON data");
         }
         self.setRemoteValue(value);
