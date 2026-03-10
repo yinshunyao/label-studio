@@ -1411,21 +1411,71 @@ class DatasetViewSet(viewsets.ModelViewSet):
 
         user = request.user
         queryset = Project.objects.all()
+        trace_id = request.META.get('HTTP_X_REQUEST_ID') or request.META.get('HTTP_X_TRACE_ID') or '-'
+
+        def _safe_count(qs):
+            try:
+                return qs.count()
+            except Exception:
+                return -1
+
+        logger.info(
+            '[datasets.importable_tasks] start user_id=%s org_id=%s trace_id=%s raw_params=%s',
+            getattr(user, 'id', None),
+            getattr(getattr(user, 'active_organization', None), 'id', None),
+            trace_id,
+            dict(request.query_params),
+        )
+        logger.info('[datasets.importable_tasks] step=initial count=%s', _safe_count(queryset))
 
         if user.active_organization:
             queryset = queryset.filter(organization=user.active_organization)
+            logger.info(
+                '[datasets.importable_tasks] step=org_filter organization_id=%s count=%s',
+                getattr(user.active_organization, 'id', None),
+                _safe_count(queryset),
+            )
         else:
-            queryset = queryset.filter(created_by=user)
+            logger.info('[datasets.importable_tasks] step=org_filter skipped reason=no_active_organization count=%s', _safe_count(queryset))
 
         # 仅已完成任务
         queryset = queryset.filter(project_status__in=[ProjectStatusChoices.COMPLETED, 'COMPLETED', '已完成'])
+        logger.info('[datasets.importable_tasks] step=status_filter statuses=%s count=%s', ['已完成', 'COMPLETED'], _safe_count(queryset))
 
         # 过滤离线导入生成的载体任务（不可见、不可选择）
-        queryset = queryset.exclude(
-            Q(task_config__hidden_from_tasks_center=True)
-            | Q(task_config_draft__hidden_from_tasks_center=True)
-            | Q(task_config__dataset_source='offline_dataset')
-            | Q(task_config_draft__dataset_source='offline_dataset')
+        # 联合判定：dataset_source=offline_dataset 且 hidden_from_tasks_center=true 同时成立才过滤，
+        # 避免将普通“客户端上传”等任务误判为离线导入载体任务。
+        hidden_offline_q = (
+            (
+                Q(task_config__dataset_source__iexact='offline_dataset')
+                & Q(task_config__hidden_from_tasks_center=True)
+            )
+            | (
+                Q(task_config_draft__dataset_source__iexact='offline_dataset')
+                & Q(task_config_draft__hidden_from_tasks_center=True)
+            )
+        )
+        hidden_offline_candidates = queryset.filter(hidden_offline_q)
+        hidden_offline_ids = list(hidden_offline_candidates.values_list('id', flat=True))
+        hidden_offline_sample = list(
+            hidden_offline_candidates.values(
+                'id',
+                'title',
+                'task_config',
+                'task_config_draft',
+            )[:5]
+        )
+        # IMPORTANT:
+        # Do not use queryset.exclude(hidden_offline_q) directly here.
+        # For JSON lookups, missing keys may produce SQL NULL, and NOT(NULL) is still NULL,
+        # which can accidentally drop non-matching rows.
+        queryset = queryset.exclude(id__in=hidden_offline_ids)
+        logger.info(
+            '[datasets.importable_tasks] step=exclude_hidden_offline carrier_count=%s carrier_ids=%s remaining=%s carrier_sample=%s',
+            len(hidden_offline_ids),
+            hidden_offline_ids,
+            _safe_count(queryset),
+            hidden_offline_sample,
         )
 
         # 排除已导入到未删除数据集的任务（同一任务仅允许导入一次）
@@ -1439,15 +1489,34 @@ class DatasetViewSet(viewsets.ModelViewSet):
             imported_datasets = imported_datasets.exclude(source_project_id=include_project_id)
         imported_project_ids = imported_datasets.values_list('source_project_id', flat=True)
         queryset = queryset.exclude(id__in=imported_project_ids)
+        logger.info(
+            '[datasets.importable_tasks] step=exclude_imported include_project_id=%s imported_count=%s remaining=%s',
+            include_project_id or '-',
+            _safe_count(imported_datasets),
+            _safe_count(queryset),
+        )
 
         search = (request.query_params.get('search') or '').strip()
         if search:
             queryset = queryset.filter(title__icontains=search)
+            logger.info('[datasets.importable_tasks] step=search_filter search=%s count=%s', search, _safe_count(queryset))
+        else:
+            logger.info('[datasets.importable_tasks] step=search_filter skipped')
 
-        business_scenario = (request.query_params.get('business_scenario') or '').strip()
+        raw_business_scenario = (request.query_params.get('business_scenario') or '').strip()
+        # "全部场景" 语义等同于不筛选场景，必须包含未配置场景的任务。
+        business_scenario = '' if raw_business_scenario.lower() in {'all'} or raw_business_scenario in {'全部场景'} else raw_business_scenario
         scenario_ids_for_filter = _resolve_scenario_ids_for_filter(business_scenario) if business_scenario else []
+        logger.info(
+            '[datasets.importable_tasks] step=scenario_param raw=%s normalized=%s resolved_ids_count=%s',
+            raw_business_scenario or '-',
+            business_scenario or '-',
+            len(scenario_ids_for_filter),
+        )
 
         results = []
+        skipped_by_scenario = 0
+        sample_skips = []
         for project in queryset.order_by('-updated_at')[:200]:
             config = project.task_config or project.task_config_draft or {}
             data_source_id = config.get('data_source_id') or config.get('dataset_id')
@@ -1456,9 +1525,17 @@ class DatasetViewSet(viewsets.ModelViewSet):
             if scenario_ids_for_filter:
                 scenario_ids_set = {str(x) for x in scenario_ids}
                 if not scenario_ids_set.intersection({str(x) for x in scenario_ids_for_filter}):
+                    skipped_by_scenario += 1
+                    if len(sample_skips) < 10:
+                        sample_skips.append(
+                            {
+                                'project_id': project.id,
+                                'project_title': project.title,
+                                'data_source_id': data_source_id,
+                                'scenario_ids': scenario_ids,
+                            }
+                        )
                     continue
-            elif business_scenario and business_scenario not in scenario_ids:
-                continue
 
             task_count = getattr(project, 'task_number', None)
             if task_count is None:
@@ -1483,6 +1560,26 @@ class DatasetViewSet(viewsets.ModelViewSet):
                 'created_at': project.created_at,
                 'updated_at': project.updated_at,
             })
+
+        logger.info(
+            '[datasets.importable_tasks] done total=%s returned=%s skipped_by_scenario=%s sample_skips=%s trace_id=%s',
+            _safe_count(queryset),
+            len(results),
+            skipped_by_scenario,
+            sample_skips,
+            trace_id,
+        )
+        if len(results) == 0:
+            logger.warning(
+                '[datasets.importable_tasks] empty_result search=%s raw_business_scenario=%s normalized_business_scenario=%s '
+                'resolved_scenario_ids=%s include_project_id=%s trace_id=%s',
+                search or '-',
+                raw_business_scenario or '-',
+                business_scenario or '-',
+                scenario_ids_for_filter,
+                include_project_id or '-',
+                trace_id,
+            )
 
         return Response({'count': len(results), 'results': results}, status=status.HTTP_200_OK)
 

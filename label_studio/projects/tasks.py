@@ -17,6 +17,7 @@ from core.current_request import CurrentContext
 from pre_annotate.config_utils import normalize_bool
 from users.models import User
 from data_sources.utils import parse_structured_task_data, get_category_file_extensions
+from data_sources.local_storage_access import read_file
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,28 @@ IMAGE_EXTENSIONS = {ext.lstrip('.').lower() for ext in get_category_file_extensi
 AUDIO_EXTENSIONS = {ext.lstrip('.').lower() for ext in get_category_file_extensions('audio')}
 VIDEO_EXTENSIONS = {ext.lstrip('.').lower() for ext in get_category_file_extensions('video')}
 TIME_SERIES_FILE_EXTENSIONS = {'csv', 'tsv', 'json', 'jsonl'}
+TEXT_INFO_CODE_LANGUAGE_BY_EXT = {
+    'py': 'python',
+    'js': 'javascript',
+    'jsx': 'javascript',
+    'ts': 'typescript',
+    'tsx': 'typescript',
+    'java': 'java',
+    'go': 'go',
+    'rs': 'rust',
+    'cpp': 'cpp',
+    'c': 'c',
+    'h': 'c',
+    'hpp': 'cpp',
+    'css': 'css',
+    'scss': 'scss',
+    'less': 'less',
+    'xml': 'xml',
+    'yaml': 'yaml',
+    'yml': 'yaml',
+    'sql': 'sql',
+    'sh': 'bash',
+}
 
 
 def get_file_url_from_data_source(data_source, relative_path: str) -> str:
@@ -44,10 +67,24 @@ def get_file_url_from_data_source(data_source, relative_path: str) -> str:
     config = data_source.get_decrypted_config()
     
     if storage_type == 'local':
-        # 服务器文件存储：使用特殊格式的URL，标识这是本地存储的相对路径
-        # 格式：local-storage://relative_path
-        # 这样在Task.resolve_uri中可以识别并转换为API URL
-        return f"local-storage://{relative_path}"
+        # 服务器文件存储：统一使用 local-storage:// 前缀，后续由 Task.resolve_uri 转换为可访问URL
+        from data_sources.local_storage_access import format_local_storage_path
+        return format_local_storage_path(str(relative_path or ''))
+    elif storage_type == 'client':
+        # 客户端上传文件同样走本地文件协议，确保标注组件拿到 URL-like 值而不是裸相对路径
+        from data_sources.local_storage_access import format_local_storage_path
+
+        normalized = str(relative_path or '').strip()
+        if normalized.startswith('local-storage://'):
+            return normalized
+
+        normalized = normalized.lstrip('/')
+        data_source_id = getattr(data_source, 'id', None)
+        client_prefix = f'data-sources/{data_source_id}/' if data_source_id else 'data-sources/'
+        if normalized and not normalized.startswith('data-sources/'):
+            normalized = f'{client_prefix}{normalized}'
+
+        return format_local_storage_path(normalized)
     elif storage_type == 'minio':
         # MinIO存储：构建MinIO的访问URL
         endpoint = config.get('endpoint', '').replace('http://', '').replace('https://', '')
@@ -101,6 +138,39 @@ def _infer_task_data_keys(file_info: Dict[str, Any], data_source) -> List[str]:
     return keys
 
 
+def _build_text_info_task_data(file_url: str, file_info: Dict[str, Any], data_source) -> Dict[str, Any]:
+    ext = _normalize_file_extension(file_info)
+    render_type = 'plain_text'
+    if ext in {'md', 'markdown'}:
+        render_type = 'markdown'
+    elif ext in TEXT_INFO_CODE_LANGUAGE_BY_EXT:
+        render_type = 'code'
+
+    task_data = {
+        'data_file': file_url,
+        'file_suffix': ext,
+        'text_render_type': render_type,
+    }
+
+    try:
+        content = read_file(file_url, mode='r')
+    except Exception:
+        content = ''
+    if not isinstance(content, str):
+        content = str(content or '')
+
+    if content:
+        task_data['text'] = content
+        task_data['data_file_content'] = content
+        if render_type == 'markdown':
+            task_data['markdown_text'] = content
+        elif render_type == 'code':
+            task_data['code_text'] = content
+            task_data['code_language'] = TEXT_INFO_CODE_LANGUAGE_BY_EXT.get(ext, 'text')
+
+    return task_data
+
+
 def build_task_data_from_file(project: Project, file_info: Dict[str, Any], data_source) -> Dict[str, Any]:
     """根据项目配置和文件信息，构建Task的data字段
     
@@ -114,6 +184,10 @@ def build_task_data_from_file(project: Project, file_info: Dict[str, Any], data_
     """
     relative_path = file_info.get('relative_path', '')
     file_url = get_file_url_from_data_source(data_source, relative_path)
+    data_structure = str(getattr(data_source, 'data_structure', '') or '').strip().lower()
+
+    if data_structure == 'text_info':
+        return _build_text_info_task_data(file_url, file_info, data_source)
     
     # 保留 data_file 作为统一文件字段，兼容现有列表/文件名提取逻辑
     task_data = {

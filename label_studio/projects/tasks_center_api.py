@@ -46,6 +46,34 @@ IMAGE_FILE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif
 AUDIO_FILE_EXTENSIONS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.wma'}
 VIDEO_FILE_EXTENSIONS = {'.mp4', '.webm', '.avi', '.mov', '.mkv', '.m4v', '.wmv', '.flv'}
 STRUCTURED_SAMPLE_MAX_CHARS = 5 * 1024
+TEXT_INFO_SAMPLE_MAX_CHARS = 5 * 1024
+TEXT_INFO_FILE_EXTENSIONS = {
+    '.txt', '.md', '.markdown', '.log', '.json', '.jsonl',
+    '.py', '.js', '.jsx', '.ts', '.tsx', '.java', '.go', '.rs', '.cpp', '.c', '.h', '.hpp',
+    '.css', '.scss', '.less', '.xml', '.yaml', '.yml', '.sql', '.sh',
+}
+TEXT_CODE_LANGUAGE_BY_SUFFIX = {
+    '.py': 'python',
+    '.js': 'javascript',
+    '.jsx': 'javascript',
+    '.ts': 'typescript',
+    '.tsx': 'typescript',
+    '.java': 'java',
+    '.go': 'go',
+    '.rs': 'rust',
+    '.cpp': 'cpp',
+    '.c': 'c',
+    '.h': 'c',
+    '.hpp': 'cpp',
+    '.css': 'css',
+    '.scss': 'scss',
+    '.less': 'less',
+    '.xml': 'xml',
+    '.yaml': 'yaml',
+    '.yml': 'yaml',
+    '.sql': 'sql',
+    '.sh': 'bash',
+}
 
 
 def _normalize_file_type(file_type: str) -> str:
@@ -74,9 +102,25 @@ def _is_supported_for_label_code_generation(data_source):
 
     if data_structure in SUPPORTED_TIME_SERIES_DATA_STRUCTURES:
         return True, ''
+    if data_structure == 'text_info':
+        return False, '文本可使用统一的标注模板'
     if category not in SUPPORTED_CODE_GEN_CATEGORIES:
         return False, '当前数据类型暂不支持代码智能生成，仅支持图像/音频/视频、结构化和时间序列数据'
     return True, ''
+
+
+def _infer_text_render_type(file_suffix: str) -> str:
+    normalized = str(file_suffix or '').strip().lower()
+    if normalized in {'.md', '.markdown'}:
+        return 'markdown'
+    if normalized in TEXT_CODE_LANGUAGE_BY_SUFFIX:
+        return 'code'
+    return 'plain_text'
+
+
+def _infer_code_language(file_suffix: str) -> str:
+    normalized = str(file_suffix or '').strip().lower()
+    return TEXT_CODE_LANGUAGE_BY_SUFFIX.get(normalized, 'text')
 
 
 def _build_preview_url(data_source_id: int, local_storage_path: str) -> str:
@@ -478,12 +522,105 @@ def _load_time_series_sample(data_source):
     }
 
 
+def _load_text_info_sample(data_source):
+    from data_sources.local_storage_access import read_file
+    from data_sources.models import DataSourceFile
+    from data_sources.utils import list_storage_files
+
+    scanned_records = (
+        DataSourceFile.objects.filter(data_source=data_source)
+        .order_by('relative_path')
+        .only('relative_path', 'file_type')[:100]
+    )
+
+    candidates = []
+    for record in scanned_records:
+        candidates.append(
+            {
+                'relative_path': record.relative_path or '',
+                'file_type': record.file_type or '',
+            }
+        )
+
+    if not candidates:
+        storage_result = list_storage_files(data_source, limit=100, recursive=True)
+        if storage_result.get('success'):
+            for item in storage_result.get('files') or []:
+                if not isinstance(item, dict):
+                    continue
+                candidates.append(
+                    {
+                        'relative_path': item.get('relative_path') or item.get('path') or '',
+                        'file_type': item.get('file_type') or pathlib.Path(item.get('name') or '').suffix,
+                    }
+                )
+
+    for item in candidates:
+        relative_path = item.get('relative_path') or ''
+        if not relative_path:
+            continue
+        suffix = _normalize_file_type(item.get('file_type') or '') or pathlib.Path(relative_path).suffix.lower()
+        if suffix and suffix not in TEXT_INFO_FILE_EXTENSIONS:
+            continue
+        local_storage_path = _normalize_local_storage_path(relative_path)
+        if not local_storage_path:
+            continue
+
+        try:
+            raw_text = read_file(local_storage_path, mode='r')
+        except Exception:
+            continue
+        if not isinstance(raw_text, str):
+            continue
+
+        sample_text = raw_text[:TEXT_INFO_SAMPLE_MAX_CHARS]
+        source_file = pathlib.Path(relative_path).name or relative_path
+        render_type = _infer_text_render_type(suffix)
+        code_language = _infer_code_language(suffix) if render_type == 'code' else ''
+        return {
+            'type': 'text_info',
+            'items': [
+                {
+                    'source_file': source_file,
+                    'source_file_suffix': suffix,
+                    'relative_path': relative_path,
+                    'render_type': render_type,
+                    'code_language': code_language,
+                    'content_head_5k': sample_text,
+                    'truncated': len(raw_text) > TEXT_INFO_SAMPLE_MAX_CHARS,
+                }
+            ],
+            'model_sample_payload': {
+                'media_type': 'text',
+                'source_file': source_file,
+                'source_file_suffix': suffix,
+                'render_type': render_type,
+                'code_language': code_language,
+                'content_head_5k': sample_text,
+                'truncated': len(raw_text) > TEXT_INFO_SAMPLE_MAX_CHARS,
+            },
+        }
+
+    return {
+        'type': 'text_info',
+        'items': [],
+        'model_sample_payload': {
+            'media_type': 'text',
+            'render_type': 'plain_text',
+        },
+    }
+
+
 def _load_code_generation_sample(data_source):
     data_structure = str(getattr(data_source, 'data_structure', '') or '').strip().lower()
     if data_structure in SUPPORTED_TIME_SERIES_DATA_STRUCTURES:
         return _load_time_series_sample(data_source)
+    if data_structure == 'text_info':
+        return _load_text_info_sample(data_source)
 
     category = str(getattr(data_source, 'category', '') or '').strip().lower()
+    if category == 'text':
+        return _load_text_info_sample(data_source)
     if category == 'image':
         return _load_image_sample(data_source)
     if category == 'audio':
@@ -529,6 +666,25 @@ def _build_preview_task_data(sample_data):
     sample_type = str(sample_data.get('type') or '').strip().lower()
     if sample_type == 'structured' and isinstance(first_item, dict):
         return {str(k): v for k, v in first_item.items() if str(k or '').strip()}
+    if sample_type == 'text_info':
+        source = first_item if isinstance(first_item, dict) else model_payload
+        if isinstance(source, dict):
+            content = str(source.get('content_head_5k') or '')
+            suffix = str(source.get('source_file_suffix') or '').strip().lower()
+            render_type = str(source.get('render_type') or 'plain_text')
+            if content:
+                payload = {
+                    'text': content,
+                    'data_file_content': content,
+                    'file_suffix': suffix,
+                    'text_render_type': render_type,
+                }
+                if render_type == 'markdown':
+                    payload['markdown_text'] = content
+                if render_type == 'code':
+                    payload['code_text'] = content
+                    payload['code_language'] = _infer_code_language(suffix)
+                return payload
 
     return {}
 
@@ -1835,18 +1991,29 @@ class TasksCenterListAPI(generics.ListAPIView):
                 related_ids.add(dataset_id)
 
         data_sources_dict = {}
+        data_source_structures_dict = {}
         datasets_dict = {}
         if related_ids:
-            data_sources = DataSource.objects.filter(id__in=related_ids).values('id', 'name')
+            data_sources = DataSource.objects.filter(id__in=related_ids).values('id', 'name', 'data_structure')
             data_sources_dict = {d['id']: d['name'] for d in data_sources}
-            datasets = Dataset.objects.filter(id__in=related_ids).values('id', 'name', 'data_source__name')
+            data_source_structures_dict = {d['id']: d.get('data_structure') for d in data_sources}
+            datasets = Dataset.objects.filter(id__in=related_ids).values('id', 'name', 'data_source__name', 'data_source__data_structure')
             datasets_dict = {
                 d['id']: {
                     'dataset_name': d.get('name'),
                     'data_source_name': d.get('data_source__name'),
+                    'data_structure': d.get('data_source__data_structure'),
                 }
                 for d in datasets
             }
+
+        data_structure_display_map = {
+            'structured': '结构化数据',
+            'media': '媒体文件',
+            'time_series': '时间序列',
+            'time_series_multi': '时间序列（多个）',
+            'text_info': '文本信息',
+        }
         
         from tasks.models import Task
         from tasks.choices import TaskStatusChoices
@@ -1948,6 +2115,21 @@ class TasksCenterListAPI(generics.ListAPIView):
                             )
                             break
                 
+                data_structure = ''
+                data_structure_display = '-'
+                for related_id in (data_source_id, dataset_id):
+                    if related_id and related_id in data_source_structures_dict:
+                        data_structure = str(data_source_structures_dict.get(related_id) or '').strip().lower()
+                        break
+                if not data_structure:
+                    for related_id in (dataset_id, data_source_id):
+                        dataset_info = datasets_dict.get(related_id) if related_id else None
+                        if dataset_info and dataset_info.get('data_structure'):
+                            data_structure = str(dataset_info.get('data_structure') or '').strip().lower()
+                            break
+                if data_structure:
+                    data_structure_display = data_structure_display_map.get(data_structure, data_structure)
+
                 annotation_template_display, task_type, template_name = build_annotation_template_display(config)
                 
                 total_tasks = total_tasks_by_project.get(instance.id, 0)
@@ -1981,6 +2163,8 @@ class TasksCenterListAPI(generics.ListAPIView):
                 item['task_managers'] = task_managers
                 item['data_source_name'] = data_source_name
                 item['dataset_name'] = data_source_name
+                item['data_structure'] = data_structure
+                item['data_structure_display'] = data_structure_display
                 item['task_type'] = task_type
                 item['template_name'] = template_name
                 item['annotation_template_display'] = annotation_template_display
@@ -2049,6 +2233,21 @@ class TasksCenterListAPI(generics.ListAPIView):
                         )
                         break
             
+            data_structure = ''
+            data_structure_display = '-'
+            for related_id in (data_source_id, dataset_id):
+                if related_id and related_id in data_source_structures_dict:
+                    data_structure = str(data_source_structures_dict.get(related_id) or '').strip().lower()
+                    break
+            if not data_structure:
+                for related_id in (dataset_id, data_source_id):
+                    dataset_info = datasets_dict.get(related_id) if related_id else None
+                    if dataset_info and dataset_info.get('data_structure'):
+                        data_structure = str(dataset_info.get('data_structure') or '').strip().lower()
+                        break
+            if data_structure:
+                data_structure_display = data_structure_display_map.get(data_structure, data_structure)
+
             annotation_template_display, task_type, template_name = build_annotation_template_display(config)
             
             total_tasks = total_tasks_by_project.get(instance.id, 0)
@@ -2079,6 +2278,8 @@ class TasksCenterListAPI(generics.ListAPIView):
             item['task_managers'] = task_managers
             item['data_source_name'] = data_source_name
             item['dataset_name'] = data_source_name
+            item['data_structure'] = data_structure
+            item['data_structure_display'] = data_structure_display
             item['task_type'] = task_type
             item['template_name'] = template_name
             item['annotation_template_display'] = annotation_template_display
@@ -2703,8 +2904,13 @@ class TaskLabelConfigSmartGeneratePreviewAPI(generics.GenericAPIView):
             return Response({'error': '数据源不存在'}, status=status.HTTP_404_NOT_FOUND)
 
         supported, unsupported_reason = _is_supported_for_label_code_generation(data_source)
-        sample_data = _load_code_generation_sample(data_source) if supported else {'type': '', 'items': []}
+        data_structure = str(getattr(data_source, 'data_structure', '') or '').strip().lower()
+        should_load_preview_sample = supported or data_structure == 'text_info'
+        sample_data = _load_code_generation_sample(data_source) if should_load_preview_sample else {'type': '', 'items': []}
         if supported and isinstance(sample_data, dict):
+            sample_data['preview_task_data'] = _build_preview_task_data(sample_data)
+        elif data_structure == 'text_info' and isinstance(sample_data, dict):
+            # 文本场景即使禁用智能生成，也保留样例用于模板配置预览
             sample_data['preview_task_data'] = _build_preview_task_data(sample_data)
 
         return Response(

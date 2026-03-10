@@ -5,10 +5,10 @@ from rest_framework import serializers
 from .models import DataSource, BusinessScenario
 
 # Import utils functions at module level to avoid circular imports
-def _get_default_file_filter_for_category(category: str) -> str:
-    """Helper function to get default file filter for category"""
-    from .utils import get_default_file_filter_for_category
-    return get_default_file_filter_for_category(category)
+def _get_default_file_filter_for_data_structure(data_structure: str) -> str:
+    """Helper function to get default file filter for data structure."""
+    from .utils import get_default_file_filter_for_data_structure
+    return get_default_file_filter_for_data_structure(data_structure)
 
 
 STRUCTURED_EXT_KEYS = ('csv', 'tsv', 'json', 'jsonl')
@@ -18,6 +18,8 @@ def _infer_data_structure(category: str, connection_config: dict, fallback: str 
     """Infer data_structure from file_filter/category when not explicitly provided."""
     config = connection_config or {}
     file_filter = str(config.get('file_filter') or '').lower()
+    if any(ext in file_filter for ext in ('txt', 'md', 'log')):
+        return 'text_info'
     if any(ext in file_filter for ext in STRUCTURED_EXT_KEYS):
         return DataSource.DataStructure.STRUCTURED
     if category in {DataSource.DataCategory.STRUCTURE, DataSource.DataCategory.TABLE}:
@@ -118,15 +120,10 @@ class DataSourceSerializer(serializers.ModelSerializer):
         
         connection_config = validated_data.get('connection_config', {})
         
-        # Remove file_filter from user-provided config (it's read-only, auto-generated from category)
-        if 'file_filter' in connection_config:
-            del connection_config['file_filter']
-        
-        # Always set file_filter based on category (override any user-provided value)
-        # File filter is read-only and automatically generated from category
-        category = validated_data.get('category')
-        if category:
-            default_file_filter = _get_default_file_filter_for_category(category)
+        # Keep user-provided file_filter. Only backfill when empty.
+        data_structure = validated_data.get('data_structure')
+        if data_structure and not connection_config.get('file_filter'):
+            default_file_filter = _get_default_file_filter_for_data_structure(data_structure)
             if default_file_filter:
                 connection_config['file_filter'] = default_file_filter
                 validated_data['connection_config'] = connection_config
@@ -158,26 +155,16 @@ class DataSourceSerializer(serializers.ModelSerializer):
         connection_config = validated_data.get('connection_config', {})
         existing_config = instance.connection_config or {}
         
-        # Always update file_filter based on category (file filter is read-only)
-        # If category is being updated, always update file_filter
-        category = validated_data.get('category', instance.category)
-        if category:
-            # Check if category is being updated
-            category_changed = 'category' in validated_data and validated_data['category'] != instance.category
-            
-            # Always set file_filter based on current category (read-only, auto-generated)
-            default_file_filter = _get_default_file_filter_for_category(category)
-            if default_file_filter:
-                if not connection_config:
-                    connection_config = existing_config.copy()
-                # Always update file_filter to match category (override any user-provided value)
-                connection_config['file_filter'] = default_file_filter
-                validated_data['connection_config'] = connection_config
-            elif category_changed:
-                # If category changed but no default filter, ensure we merge config
-                if not connection_config:
-                    connection_config = existing_config.copy()
-                validated_data['connection_config'] = connection_config
+        # Backfill file_filter by data_structure only when file_filter is empty.
+        data_structure = validated_data.get('data_structure', instance.data_structure)
+        if data_structure:
+            if not connection_config:
+                connection_config = existing_config.copy()
+            if not connection_config.get('file_filter'):
+                default_file_filter = _get_default_file_filter_for_data_structure(data_structure)
+                if default_file_filter:
+                    connection_config['file_filter'] = default_file_filter
+            validated_data['connection_config'] = connection_config
         
         # Migrate server_path from connection_config if needed (for backward compatibility)
         if 'server_path' not in validated_data and connection_config.get('server_path'):
@@ -195,15 +182,12 @@ class DataSourceSerializer(serializers.ModelSerializer):
             # Only merge if new_config is not empty
             # If new_config is empty dict, keep existing config
             if new_config:
-                # Remove file_filter from user-provided config (it's read-only, auto-generated from category)
-                if 'file_filter' in new_config:
-                    del new_config['file_filter']
                 # Merge dictionaries - new values override existing ones
                 merged_config = {**existing_config, **new_config}
-                # Ensure file_filter is set based on category (read-only)
-                category = validated_data.get('category', instance.category)
-                if category:
-                    default_file_filter = _get_default_file_filter_for_category(category)
+                # Ensure file_filter has default when still empty.
+                data_structure = validated_data.get('data_structure', instance.data_structure)
+                if data_structure and not merged_config.get('file_filter'):
+                    default_file_filter = _get_default_file_filter_for_data_structure(data_structure)
                     if default_file_filter:
                         merged_config['file_filter'] = default_file_filter
                 validated_data['connection_config'] = merged_config

@@ -110,6 +110,7 @@ const DATA_STRUCTURE_OPTIONS = [
   { value: "media", label: "媒体文件" },
   { value: "time_series", label: "时间序列" },
   { value: "time_series_multi", label: "时间序列（多个）" },
+  { value: "text_info", label: "文本信息" },
 ];
 
 export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true }) => {
@@ -121,7 +122,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     name: "",
     code: "",
     description: "",
-    category: "",
     group: "general", // 默认分组：通用类
     business_scenario_ids: [], // 业务场景二级分类ID列表
     storage_type: "local", // 默认选中本地存储
@@ -161,6 +161,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [isDragOver, setIsDragOver] = useState(false);
   const [tempDataSourceId, setTempDataSourceId] = useState(null); // 临时数据源ID（用于新建模式）
   const dataStructureManualRef = useRef(false);
+  const fileFilterManualRef = useRef(false);
 
   // 业务场景：从后端获取的完整列表、一级选中、二级选中（用于添加）
   const [scenarioList, setScenarioList] = useState([]);
@@ -186,7 +187,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         name: dataSource.name || "",
         code: dataSource.code || "",
         description: dataSource.description || "",
-        category: dataSource.category || "",
         group: dataSource.group || "general",
         business_scenario_ids: Array.isArray(dataSource.business_scenario_ids) ? dataSource.business_scenario_ids : [],
         storage_type: dataSource.storage_type || "local",
@@ -304,6 +304,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 处理连接配置变化
   const handleConnectionConfigChange = (field, value) => {
+    if (field === "file_filter") {
+      fileFilterManualRef.current = true;
+    }
     setFormData((prev) => ({
       ...prev,
       connection_config: {
@@ -313,13 +316,34 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }));
   };
 
-  const inferDataStructureByFileFilter = (fileFilter, category) => {
-    if (category === "structure" || category === "table") {
-      return "structured";
-    }
+  const inferDataStructureByFileFilter = (fileFilter) => {
     const normalized = String(fileFilter || "").toLowerCase();
+    const hitTextInfo = ["txt", "md", "log"].some((ext) => normalized.includes(ext));
+    if (hitTextInfo) return "text_info";
     const hitStructured = ["csv", "tsv", "json", "jsonl"].some((ext) => normalized.includes(ext));
     return hitStructured ? "structured" : "media";
+  };
+
+  const getDefaultFileFilterByDataStructure = (dataStructure) => {
+    const mapping = {
+      structured: "*.csv,*.tsv,*.json,*.jsonl",
+      media: "*.jpg,*.jpeg,*.png,*.gif,*.bmp,*.webp,*.mp4,*.avi,*.mov,*.mkv,*.mp3,*.wav,*.flac",
+      time_series: "*.csv,*.tsv,*.json,*.jsonl",
+      time_series_multi: "*.csv,*.tsv,*.json,*.jsonl",
+      text_info: "*.txt,*.md,*.log,*.json,*.jsonl",
+    };
+    return mapping[dataStructure] || "";
+  };
+
+  const inferCategoryByDataStructure = (dataStructure) => {
+    const mapping = {
+      structured: "structure",
+      media: "image",
+      time_series: "table",
+      time_series_multi: "table",
+      text_info: "text",
+    };
+    return mapping[dataStructure] || "image";
   };
 
   // 浏览服务器文件存储目录
@@ -356,40 +380,31 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
   };
 
-  // 当分类改变时，自动更新文件过滤规则
+  // 当数据结构改变时，自动更新文件过滤规则（仅在用户未手工编辑时）
   useEffect(() => {
-    if (formData.category) {
-      const defaultFilter = getDefaultFileFilter(formData.category);
-      if (defaultFilter) {
-        // 始终根据分类更新文件过滤规则，确保同步
-        const currentFilter = formData.connection_config?.file_filter || "";
-        // 只有当过滤规则与分类不匹配时才更新，避免不必要的状态更新
-        if (currentFilter !== defaultFilter) {
-          handleConnectionConfigChange("file_filter", defaultFilter);
-        }
-      } else {
-        // 如果分类没有对应的过滤规则，清空
-        if (formData.connection_config?.file_filter) {
-          handleConnectionConfigChange("file_filter", "");
-        }
-      }
-    } else {
-      // 如果分类被清空，也清空文件过滤规则
-      if (formData.connection_config?.file_filter) {
-        handleConnectionConfigChange("file_filter", "");
-      }
+    if (fileFilterManualRef.current) return;
+    const defaultFilter = getDefaultFileFilterByDataStructure(formData.data_structure);
+    const currentFilter = formData.connection_config?.file_filter || "";
+    if (defaultFilter && currentFilter !== defaultFilter) {
+      setFormData((prev) => ({
+        ...prev,
+        connection_config: {
+          ...prev.connection_config,
+          file_filter: defaultFilter,
+        },
+      }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.category]);
+  }, [formData.data_structure]);
 
   useEffect(() => {
     if (dataStructureManualRef.current) return;
-    const inferred = inferDataStructureByFileFilter(formData.connection_config?.file_filter, formData.category);
+    const inferred = inferDataStructureByFileFilter(formData.connection_config?.file_filter);
     if (formData.data_structure !== inferred) {
       setFormData((prev) => ({ ...prev, data_structure: inferred }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.connection_config?.file_filter, formData.category]);
+  }, [formData.connection_config?.file_filter]);
 
   // 当切换到步骤3且是服务器文件存储时，自动加载根目录
   useEffect(() => {
@@ -443,6 +458,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           params: {
             id: dataSourceId,
             limit: STEP5_LOAD_LIMIT,
+            ...(getCurrentFileFilter() ? { file_filter: getCurrentFileFilter() } : {}),
             ...(formData.storage_type === "local" ? { recursive: 1 } : {}),
           },
         });
@@ -573,8 +589,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       if (!formData.code.trim()) {
         newErrors.code = "数据源编号不能为空";
       }
-      if (!formData.category) {
-        newErrors.category = "请选择数据源分类";
+      if (!formData.data_structure) {
+        newErrors.data_structure = "请选择数据结构";
       }
     } else if (step === 2) {
       if (!formData.storage_type) {
@@ -757,7 +773,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         }
         try {
           const result = await api.callApi("dataSourcePreviewFiles", {
-            params: { id: dataSourceId, limit: 500 },
+            params: {
+              id: dataSourceId,
+              limit: 500,
+              ...(getCurrentFileFilter() ? { file_filter: getCurrentFileFilter() } : {}),
+            },
           });
           if (result.success && Array.isArray(result.files)) {
             const formattedFiles = (result.files || []).map((f) => ({
@@ -801,10 +821,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           setPreviewCurrentPath(optionalPath);
         }
         const relativePath = pathToLoad;
-        // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
-        const fileFilter = (isEditMode && dataSource?.file_filter) 
-          ? dataSource.file_filter 
-          : (config.file_filter || "");
+        // 预览以当前表单中的过滤规则为准，编辑态下仅在未修改时回退旧值
+        const fileFilter = config.file_filter || dataSource?.file_filter || "";
         const result = await api.callApi("localStorageBrowse", {
           params: {
             ...(relativePath ? { path: relativePath } : {}),
@@ -841,10 +859,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             setPreviewCurrentPath(optionalPath);
           }
           const relativePath = pathToLoad;
-          // 优先使用 dataSource.file_filter（后端返回的只读字段），否则使用 connection_config.file_filter
-          const fileFilter = (isEditMode && dataSource?.file_filter) 
-            ? dataSource.file_filter 
-            : (config.file_filter || "");
+          // 预览以当前表单中的过滤规则为准，编辑态下仅在未修改时回退旧值
+          const fileFilter = config.file_filter || dataSource?.file_filter || "";
           const result = await api.callApi("localStorageBrowse", {
             params: {
               ...(relativePath ? { path: relativePath } : {}),
@@ -872,7 +888,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           // 其他存储类型：使用数据源ID获取文件列表
           try {
             const filesResult = await api.callApi("dataSourcePreviewFiles", {
-              params: { id: dataSource.id, limit: 100 },
+              params: {
+                id: dataSource.id,
+                limit: 100,
+                ...(getCurrentFileFilter() ? { file_filter: getCurrentFileFilter() } : {}),
+              },
             });
 
             if (filesResult.success) {
@@ -988,7 +1008,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         // 检查是否已有临时数据源ID
         if (!tempDataSourceId) {
           // 验证基本信息是否已填写
-          if (!formData.name || !formData.code || !formData.category) {
+          if (!formData.name || !formData.code || !formData.data_structure) {
             setUploadErrors(["请先完成步骤1的基本信息填写"]);
             setUploading(false);
             return;
@@ -999,7 +1019,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             name: formData.name,
             code: formData.code,
             description: formData.description || "",
-            category: formData.category,
+            category: inferCategoryByDataStructure(formData.data_structure),
             group: formData.group || "general",
             business_scenario_ids: formData.business_scenario_ids || [],
             storage_type: "client",
@@ -1198,7 +1218,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 处理保存草稿
   const handleSaveDraft = async () => {
-    // 草稿至少要求基础信息合法，避免发送空 name/category 到后端
+    // 草稿至少要求基础信息合法，避免发送空 name/data_structure 到后端
     const step1Ok = validateStep(1);
     const step2Ok = validateStep(2);
     if (!step1Ok || !step2Ok) {
@@ -1211,6 +1231,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       if (formData.storage_type === "client" && !isEditMode && tempDataSourceId) {
         const saveData = {
           ...formData,
+          category: inferCategoryByDataStructure(formData.data_structure),
           connection_config: {
             ...formData.connection_config,
             uploaded_files: uploadedFiles,
@@ -1223,10 +1244,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           body: saveData,
         });
         // 已存在记录，传 id 让父级走更新逻辑，避免 dataSourceCreate 报「数据源编号已存在」
-        await onSave({ ...formData, id: tempDataSourceId });
+        await onSave({
+          ...formData,
+          id: tempDataSourceId,
+          category: inferCategoryByDataStructure(formData.data_structure),
+        });
       } else {
         await onSave({
           ...formData,
+          category: inferCategoryByDataStructure(formData.data_structure),
           connection_config: {
             ...(formData.connection_config || {}),
             publish_now: false,
@@ -1294,6 +1320,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       if (formData.storage_type === "client" && !isEditMode && tempDataSourceId) {
         const saveData = {
           ...formData,
+          category: inferCategoryByDataStructure(formData.data_structure),
           data_structure: formData.data_structure || "media",
           connection_config: connectionConfig,
         };
@@ -1305,6 +1332,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       } else {
         const saveData = {
           ...formData,
+          category: inferCategoryByDataStructure(formData.data_structure),
           data_structure: formData.data_structure || "media",
           connection_config: connectionConfig,
         };
@@ -1323,32 +1351,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     } finally {
       setSaving(false);
     }
-  };
-
-  // 数据源分类选项
-  const categoryOptions = [
-    { value: "image", label: "图像" },
-    { value: "text", label: "文本" },
-    { value: "audio", label: "音频" },
-    { value: "video", label: "视频" },
-    { value: "table", label: "表格" },
-    { value: "point_cloud", label: "点云" },
-    { value: "structure", label: "结构化数据" },
-  ];
-
-  // 根据分类获取默认文件过滤规则
-  const getDefaultFileFilter = (category) => {
-    const categoryFilters = {
-      image: "*.jpg,*.jpeg,*.png,*.gif,*.bmp,*.webp,*.svg,*.tiff,*.tif,*.ico,*.heic,*.heif",
-      text: "*.txt,*.log,*.json,*.xml,*.csv,*.md,*.html,*.htm,*.css,*.js,*.py,*.java,*.cpp,*.c,*.h",
-      audio: "*.mp3,*.wav,*.flac,*.aac,*.ogg,*.wma,*.m4a",
-      video: "*.mp4,*.avi,*.mov,*.wmv,*.flv,*.mkv,*.webm,*.m4v",
-      table: "*.xlsx,*.xls,*.csv,*.tsv",
-      point_cloud: "*.ply,*.pcd,*.las,*.laz,*.xyz,*.pts",
-      // 结构化数据场景不按后缀强限制，默认交由后续数据结构与解析策略处理
-      structure: "*",
-    };
-    return categoryFilters[category] || "";
   };
 
   // 步骤5：选中项 Set<relative_path>
@@ -1386,18 +1388,15 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     setStep5Page(page);
   };
 
-  // 获取当前文件过滤规则（从 connection_config 或根据 category 生成）
+  // 获取当前文件过滤规则（优先 connection_config，缺失时按 data_structure 生成）
   const getCurrentFileFilter = () => {
-    // 优先使用 connection_config 中的 file_filter（如果已设置）
     const config = formData.connection_config || {};
     if (config.file_filter) {
       return config.file_filter;
     }
-    // 如果 connection_config 中没有，根据 category 生成
-    if (formData.category) {
-      return getDefaultFileFilter(formData.category);
+    if (formData.data_structure) {
+      return getDefaultFileFilterByDataStructure(formData.data_structure);
     }
-    // 编辑模式下，如果都没有，使用 dataSource.file_filter 作为后备
     if (isEditMode && dataSource?.file_filter) {
       return dataSource.file_filter;
     }
@@ -1498,40 +1497,38 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
-            2. 数据源分类
+            2. 数据结构与文件过滤规则
           </Typography>
 
           <div className={rootClass.elem("form-group")}>
             <label className={rootClass.elem("form-label")}>
-              请选择分类 <span className={rootClass.elem("required")}>*</span>
+              数据结构 <span className={rootClass.elem("required")}>*</span>
             </label>
             <div className={rootClass.elem("select-wrapper")}>
               <Select
-                value={formData.category}
+                value={formData.data_structure}
                 onChange={(value) => {
-                  // 只更新分类，useEffect 会自动同步更新文件过滤规则
-                  handleFieldChange("category", value);
+                  dataStructureManualRef.current = true;
+                  fileFilterManualRef.current = false;
+                  handleFieldChange("data_structure", value);
                 }}
-                options={categoryOptions}
-                placeholder="请选择数据源分类"
+                options={DATA_STRUCTURE_OPTIONS}
+                placeholder="请选择数据结构"
               />
             </div>
-            {errors.category && <div className={rootClass.elem("error-message")}>{errors.category}</div>}
+            {errors.data_structure && <div className={rootClass.elem("error-message")}>{errors.data_structure}</div>}
           </div>
 
-          {/* 文件过滤规则（只读，根据分类自动生成） */}
           <div className={rootClass.elem("form-group")}>
             <label className={rootClass.elem("form-label")}>文件过滤规则</label>
             <Input
               type="text"
               value={getCurrentFileFilter()}
-              readOnly
-              disabled
-              placeholder="选择分类后自动生成"
-              style={{ backgroundColor: "#f5f5f5", cursor: "not-allowed" }}
+              onChange={(e) => handleConnectionConfigChange("file_filter", e.target.value)}
+              placeholder="例如：*.jpg,*.png 或 *.txt"
             />
             <div className={rootClass.elem("form-hint")}>
-              根据数据源分类自动生成，暂不支持修改
+              与数据结构联动生成默认值，支持手工编辑
             </div>
           </div>
         </div>
@@ -2322,7 +2319,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
               />
             </div>
             <div className={rootClass.elem("form-hint")}>
-              默认按分类+过滤规则推断：结构化数据/表格分类优先为结构化，其余命中 csv/tsv/json/jsonl 为结构化
+              默认按文件过滤规则推断：命中 txt/md/log 时优先文本信息，命中 csv/tsv/json/jsonl 时优先结构化
             </div>
             {errors.data_structure && <div className={rootClass.elem("error-message")}>{errors.data_structure}</div>}
           </div>
@@ -2514,7 +2511,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                   {currentStep === 2 && "选择数据源所在的存储位置类型（*为必填项）"}
                   {currentStep === 3 && "配置所选存储类型的连接凭证与路径，确保平台能访问数据（*为必填项）"}
                   {currentStep === 4 && "预览可访问的数据文件列表，并最终确认创建（*为必填项）"}
-                  {currentStep === 5 && "设置数据结构（4项下拉）、初始质量评分，并选择要纳入数据源的文件（*为必填项）"}
+                  {currentStep === 5 && "设置数据结构（5项下拉）、初始质量评分，并选择要纳入数据源的文件（*为必填项）"}
                 </Typography>
               </div>
 

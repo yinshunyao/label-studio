@@ -673,6 +673,7 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         parameters=[
             OpenApiParameter(name='limit', type=int, description='Maximum number of files to return', required=False),
             OpenApiParameter(name='recursive', type=int, description='If 1, list files recursively (local storage only)', required=False),
+            OpenApiParameter(name='file_filter', type=str, description='Override file filter for current preview only', required=False),
         ],
         responses={200: DataSourceFileSerializer(many=True)},
     )
@@ -682,8 +683,14 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         data_source = self.get_object()
         limit = int(request.query_params.get('limit', 100))
         recursive = request.query_params.get('recursive', '0') in ('1', 'true', 'yes')
+        preview_file_filter = request.query_params.get('file_filter')
 
-        result = list_storage_files(data_source, limit=limit, recursive=recursive)
+        result = list_storage_files(
+            data_source,
+            limit=limit,
+            recursive=recursive,
+            preview_file_filter=preview_file_filter,
+        )
         
         if result.get('success'):
             files = result.get('files', [])

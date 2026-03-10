@@ -472,29 +472,15 @@ export const DataSourcesPage = () => {
     return "";
   };
 
-  // 获取协议（根据存储类型映射）
-  const getProtocol = (storageType) => {
-    const protocolMap = {
-      local: "HTTP", // 服务器文件存储对应 HTTP
-      minio: "MinIO", // MinIO对象存储对应MinIO
-      governance_platform: "HTTP",
+  const getDataStructureDisplay = (dataStructure) => {
+    const mapping = {
+      structured: "结构化数据",
+      media: "媒体文件",
+      time_series: "时间序列",
+      time_series_multi: "时间序列（多个）",
+      text_info: "文本信息",
     };
-    // 其他存储类型都直接对应其名称
-    return protocolMap[storageType] || storageType || "-";
-  };
-
-  // 获取数据类型显示文本
-  const getCategoryDisplay = (category) => {
-    const categoryMap = {
-      image: "图片",
-      text: "文本",
-      audio: "音频",
-      video: "视频",
-      table: "表格",
-      point_cloud: "点云",
-      structure: "结构化数据",
-    };
-    return categoryMap[category] || category || "-";
+    return mapping[dataStructure] || dataStructure || "-";
   };
 
   // 表格列定义
@@ -524,18 +510,25 @@ export const DataSourcesPage = () => {
     },
     {
       accessorKey: "storage_type",
-      header: "协议/类型",
+      header: "存储类型",
       cell: ({ row }) => {
         const dataSource = row.original;
         if (!dataSource) return null;
 
-        const protocol = getProtocol(dataSource.storage_type);
-        const category = getCategoryDisplay(dataSource.category);
         return (
           <div className={rootClass.elem("protocol-badge")}>
-            {protocol}/{category}
+            {dataSource.storage_type_display || dataSource.storage_type || "-"}
           </div>
         );
+      },
+    },
+    {
+      accessorKey: "data_structure",
+      header: "数据结构",
+      cell: ({ row }) => {
+        const dataSource = row.original;
+        if (!dataSource) return null;
+        return <div className={rootClass.elem("protocol-badge")}>{getDataStructureDisplay(dataSource.data_structure)}</div>;
       },
     },
     {

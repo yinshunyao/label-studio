@@ -2,29 +2,6 @@ import { escapeHtml, isString } from "./utilities";
 import get from "lodash/get";
 
 /**
- * Extract path parameter from data source preview URL
- * @param {string} url - URL string like "/api/data-sources/local-storage/preview/?path=time/ts_data_10.json"
- * @returns {string|null} - Extracted path value or null if not found
- */
-const extractPathFromPreviewURL = (url) => {
-  if (!url || typeof url !== "string") return null;
-  
-  try {
-    // Handle both absolute and relative URLs
-    const urlObj = new URL(url, window.location.origin);
-    const pathParam = urlObj.searchParams.get("path");
-    return pathParam;
-  } catch (e) {
-    // If URL parsing fails, try regex extraction as fallback
-    const match = url.match(/[?&]path=([^&]+)/);
-    if (match) {
-      return decodeURIComponent(match[1]);
-    }
-    return null;
-  }
-};
-
-/**
  * Simple way to retrieve linked data in `value` param from task
  * Works only for prefixed values ($image); non-prefixed values left as is
  * It's possible to add some text which will be left untouched; that's useful for
@@ -42,15 +19,7 @@ export const parseValue = (value, task) => {
     const result = get(task, value.slice(1));
     // 如果数据未定义，返回"待输入"而不是空字符串
     if (result === undefined || result === null) return "待输入";
-    
-    // If result is a data source preview URL, extract and return the path parameter
-    if (typeof result === "string" && result.includes("/api/data-sources/local-storage/preview")) {
-      const path = extractPathFromPreviewURL(result);
-      if (path) {
-        return path;
-      }
-    }
-    
+
     return result;
   }
 
@@ -58,15 +27,7 @@ export const parseValue = (value, task) => {
     const result = get(task, v.slice(1));
     // 如果数据未定义，返回"待输入"而不是空字符串
     if (result === undefined || result === null) return "待输入";
-    
-    // If result is a data source preview URL, extract and return the path parameter
-    if (typeof result === "string" && result.includes("/api/data-sources/local-storage/preview")) {
-      const path = extractPathFromPreviewURL(result);
-      if (path) {
-        return path;
-      }
-    }
-    
+
     return result;
   });
 };

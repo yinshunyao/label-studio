@@ -163,6 +163,10 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
           <span>{task.data_source_name || task.dataset_name || "未关联"}</span>
         </div>
         <div className={cn("task-card").elem("info-item").toClassName()}>
+          <span className={cn("task-card").elem("label").toClassName()}>数据结构：</span>
+          <span>{task.data_structure_display || "-"}</span>
+        </div>
+        <div className={cn("task-card").elem("info-item").toClassName()}>
           <span className={cn("task-card").elem("label").toClassName()}>标注进度：</span>
           <span>
             {annotationProgress} / {totalTasks}

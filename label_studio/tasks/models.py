@@ -47,6 +47,70 @@ logger = logging.getLogger(__name__)
 
 TaskMixin = load_func(settings.TASK_MIXIN)
 
+LOCAL_FILE_DATA_FIELDS = {
+    'data_file',
+    'image',
+    'audio',
+    'video',
+    'csv',
+    'tsv',
+    'json',
+    'jsonl',
+    'timeseriesurl',
+}
+
+
+def _is_probably_file_field(field_name: str) -> bool:
+    normalized = str(field_name or '').strip().lower()
+    if not normalized:
+        return False
+    if normalized in LOCAL_FILE_DATA_FIELDS:
+        return True
+    return any(token in normalized for token in ('url', 'path', 'file'))
+
+
+def _looks_like_local_relative_file_path(value: str) -> bool:
+    candidate = str(value or '').strip()
+    if not candidate:
+        return False
+    if '\n' in candidate or '\r' in candidate:
+        return False
+
+    lowered = candidate.lower()
+    if lowered.startswith('local-storage://') or lowered.startswith('data-sources/'):
+        return True
+
+    _, ext = os.path.splitext(candidate)
+    if ext:
+        ext_body = ext[1:]
+        if 1 <= len(ext_body) <= 10 and ext_body.isalnum():
+            return True
+
+    if '/' in candidate or '\\' in candidate:
+        last_seg = candidate.replace('\\', '/').rsplit('/', 1)[-1]
+        _, seg_ext = os.path.splitext(last_seg)
+        if seg_ext:
+            seg_ext_body = seg_ext[1:]
+            if 1 <= len(seg_ext_body) <= 10 and seg_ext_body.isalnum():
+                return True
+
+    return False
+
+
+def _should_resolve_to_local_preview_url(field_name: str, value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    candidate = value.strip()
+    if not candidate:
+        return False
+    if candidate == '待输入':
+        return False
+    if string_is_url(candidate) or candidate.startswith('/'):
+        return False
+    if _is_probably_file_field(field_name):
+        return True
+    return _looks_like_local_relative_file_path(candidate)
+
 
 class Task(TaskMixin, FsmHistoryStateModel):
     """Business tasks from project"""
@@ -627,21 +691,39 @@ class Task(TaskMixin, FsmHistoryStateModel):
                         # 如果提取失败，保持原值不变
                     continue
                 
-                # 检查是否是相对路径（不是URL，且不包含协议）
-                # 如果项目配置了数据集，且数据源是本地存储，则可能是服务器文件存储的相对路径
-                if isinstance(value, str) and not string_is_url(value) and not value.startswith('/'):
-                    # 检查项目是否配置了数据集，且数据源是本地存储
+                # 对文件语义字段/文件路径样式值做兜底：将本地相对路径转换为 preview URL
+                if _should_resolve_to_local_preview_url(field, value):
+                    # 检查项目是否配置了数据集或数据源，且存储为 local/client
                     config = project.task_config or project.task_config_draft or {}
                     dataset_id = config.get('dataset_id') or config.get('data_source_id')
                     if dataset_id:
                         try:
                             from datasets.models import Dataset
-                            dataset = Dataset.objects.get(id=dataset_id)
-                            if dataset.data_source and dataset.data_source.storage_type == 'local':
+                            from data_sources.local_storage_access import extract_relative_path, format_local_storage_path
+                            from data_sources.models import DataSource
+
+                            resolved_relative_path = str(value).strip()
+                            local_storage_candidates = []
+
+                            dataset = Dataset.objects.filter(id=dataset_id).select_related('data_source').first()
+                            if dataset and dataset.data_source and dataset.data_source.storage_type in {'local', 'client'}:
+                                source = dataset.data_source
+                                if source.storage_type == 'client' and not resolved_relative_path.startswith('data-sources/'):
+                                    resolved_relative_path = f'data-sources/{source.id}/{resolved_relative_path.lstrip("/")}'
+                                local_storage_candidates.append(format_local_storage_path(resolved_relative_path))
+                            else:
+                                data_source = DataSource.objects.filter(id=dataset_id).first()
+                                if data_source and data_source.storage_type in {'local', 'client'}:
+                                    if data_source.storage_type == 'client' and not resolved_relative_path.startswith('data-sources/'):
+                                        resolved_relative_path = f'data-sources/{data_source.id}/{resolved_relative_path.lstrip("/")}'
+                                    local_storage_candidates.append(format_local_storage_path(resolved_relative_path))
+
+                            if local_storage_candidates:
+                                final_relative_path = extract_relative_path(local_storage_candidates[0])
                                 # 这是服务器文件存储的相对路径，转换为API URL
                                 from django.urls import reverse
                                 from urllib.parse import quote
-                                api_path = reverse('data_sources:local-storage-preview') + f'?path={quote(value)}'
+                                api_path = reverse('data_sources:local-storage-preview') + f'?path={quote(final_relative_path)}'
                                 task_data[field] = urljoin(settings.HOSTNAME, api_path)
                                 continue
                         except Exception:

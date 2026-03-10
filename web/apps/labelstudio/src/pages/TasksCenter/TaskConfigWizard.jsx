@@ -1041,6 +1041,18 @@ const Step2DataSource = ({
     return categoryMap[category] || category || "-";
   };
 
+  const getDataStructureDisplay = (dataStructure) => {
+    if (!dataStructure) return "-";
+    const dataStructureMap = {
+      structured: "结构化数据",
+      media: "媒体文件",
+      time_series: "时间序列",
+      time_series_multi: "时间序列（多个）",
+      text_info: "文本信息",
+    };
+    return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
+  };
+
   // 获取所有用户 - 只在弹窗打开且没有搜索条件时加载
   useEffect(() => {
     if (addMemberModalOpen && !memberSearchName && !memberRoleFilter) {
@@ -1502,11 +1514,9 @@ const Step2DataSource = ({
               </div>
               <div className={cn("task-config-wizard").elem("dataset-info-row").toClassName()}>
                 <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
-                  <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>
-                    数据源分类：
-                  </span>
+                  <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>数据结构：</span>
                   <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
-                    {getCategoryDisplay(selectedDataSource.category) || "-"}
+                    {getDataStructureDisplay(selectedDataSource.data_structure)}
                   </span>
                 </div>
                 <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
@@ -4377,8 +4387,11 @@ const TemplateConfigModal = ({
     if (["time_series", "time_series_multi"].includes(dataStructure)) {
       return { supported: true, reason: "" };
     }
-    if (!["image", "audio", "video", "table", "structure"].includes(category)) {
-      return { supported: false, reason: "当前仅支持图像/音频/视频、结构化和时间序列数据智能生成" };
+    if (dataStructure === "text_info") {
+      return { supported: false, reason: "文本可使用统一的标注模板" };
+    }
+    if (!["image", "audio", "video", "table", "structure", "text"].includes(category)) {
+      return { supported: false, reason: "当前仅支持图像/音频/视频、文本、结构化和时间序列数据智能生成" };
     }
     return { supported: true, reason: "" };
   };
@@ -4494,6 +4507,28 @@ const TemplateConfigModal = ({
       return firstItem;
     }
 
+    if (sampleType === "text_info") {
+      const source = firstItem && typeof firstItem === "object" ? firstItem : modelSamplePayload;
+      if (source && typeof source === "object") {
+        const content = source.content_head_5k || "";
+        const suffix = source.source_file_suffix || "";
+        const renderType = source.render_type || "plain_text";
+        const next = {
+          text: content,
+          data_file_content: content,
+          file_suffix: suffix,
+          text_render_type: renderType,
+        };
+        if (renderType === "markdown") {
+          next.markdown_text = content;
+        } else if (renderType === "code") {
+          next.code_text = content;
+          next.code_language = source.code_language || "text";
+        }
+        return next;
+      }
+    }
+
     return null;
   };
 
@@ -4523,11 +4558,8 @@ const TemplateConfigModal = ({
     let cancelled = false;
     const loadPreviewTaskData = async () => {
       try {
-        const normalized = await fetchSmartPreviewData();
+        await fetchSmartPreviewData();
         if (cancelled) return;
-        if (!normalized.supported) {
-          setPreviewTaskData(null);
-        }
       } catch (error) {
         if (!cancelled) {
           setPreviewTaskData(null);
@@ -4656,6 +4688,7 @@ const TemplateConfigModal = ({
             hasChanges={readOnly ? false : hasChanges}
             api={api}
             hideDataSeriesButton={true}
+            stableCodeEditor={true}
             readOnly={readOnly}
             sampleImage={template?.image || "/static/samples/sample.jpg"}
             previewTaskData={previewTaskData}
@@ -4724,7 +4757,17 @@ const LabelConfigSmartGenerateModal = ({
   const firstMediaItem = Array.isArray(sampleItems) ? sampleItems[0] : null;
   const mediaPreviewUrl = firstMediaItem?.preview_url || "";
   const showMediaPreview = ["image", "audio", "video"].includes(sampleType) && !!mediaPreviewUrl;
-  const canGenerate = supported && hasPreviewPayload && !!String(promptText || "").trim() && !generating && !loading;
+  const textSampleSource = firstMediaItem && typeof firstMediaItem === "object" ? firstMediaItem : modelSamplePayload;
+  const textRenderType = String(textSampleSource?.render_type || "").toLowerCase();
+  const textPreviewContent = String(textSampleSource?.content_head_5k || "");
+  const textCodeLanguage = String(textSampleSource?.code_language || "text");
+  const showTextPreview = sampleType === "text_info" && !!textPreviewContent;
+  const canGenerate =
+    supported &&
+    (hasPreviewPayload || showTextPreview) &&
+    !!String(promptText || "").trim() &&
+    !generating &&
+    !loading;
 
   return (
     <div className={cn("task-config-wizard").elem("modal-overlay").toClassName()} onClick={onClose}>
@@ -4782,6 +4825,19 @@ const LabelConfigSmartGenerateModal = ({
                         preload="metadata"
                         className={cn("task-config-wizard").elem("smart-generate-video").toClassName()}
                       />
+                    )}
+                  </div>
+                )}
+                {showTextPreview && (
+                  <div className={cn("task-config-wizard").elem("smart-generate-text-preview").toClassName()}>
+                    {textRenderType === "markdown" ? (
+                      <div className={cn("task-config-wizard").elem("markdown-content").toClassName()}>
+                        <ReactMarkdown>{textPreviewContent}</ReactMarkdown>
+                      </div>
+                    ) : (
+                      <pre className={cn("task-config-wizard").elem("smart-generate-json").toClassName()}>
+                        <code className={`language-${textCodeLanguage}`}>{textPreviewContent}</code>
+                      </pre>
                     )}
                   </div>
                 )}

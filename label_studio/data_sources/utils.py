@@ -5,7 +5,7 @@ import os
 import json
 import csv
 from pathlib import Path
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 from datetime import date, timedelta, datetime
 from urllib.parse import urlparse
 
@@ -336,10 +336,18 @@ def preview_governance_files(config: Dict[str, Any], limit: int = 10) -> Dict[st
     }
 
 
-def list_storage_files(data_source, limit: int = 100, recursive: bool = False) -> Dict[str, Any]:
+def list_storage_files(
+    data_source,
+    limit: int = 100,
+    recursive: bool = False,
+    preview_file_filter: Optional[str] = None,
+) -> Dict[str, Any]:
     """List files from a data source. When recursive=True (local only), list files in all subdirectories."""
     storage_type = data_source.storage_type
-    config = data_source.get_decrypted_config()
+    config = dict(data_source.get_decrypted_config() or {})
+    if preview_file_filter is not None:
+        # 仅用于本次预览，不回写数据库配置
+        config['file_filter'] = preview_file_filter
 
     try:
         if storage_type == 'local':
@@ -722,6 +730,21 @@ def get_default_file_filter_for_category(category: str) -> str:
         'structure': '*',
     }
     return default_filters.get(category.lower(), '')
+
+
+def get_default_file_filter_for_data_structure(data_structure: str) -> str:
+    """Get default file filter pattern for a data structure."""
+    if not data_structure:
+        return ''
+
+    default_filters = {
+        'structured': '*.csv,*.tsv,*.json,*.jsonl',
+        'media': '*.jpg,*.jpeg,*.png,*.gif,*.bmp,*.webp,*.mp4,*.avi,*.mov,*.mkv,*.mp3,*.wav,*.flac',
+        'time_series': '*.csv,*.tsv,*.json,*.jsonl',
+        'time_series_multi': '*.csv,*.tsv,*.json,*.jsonl',
+        'text_info': '*.txt,*.md,*.log,*.json,*.jsonl',
+    }
+    return default_filters.get(str(data_structure).lower(), '')
 
 
 def is_file_type_supported(file_path: str, category: str) -> bool:

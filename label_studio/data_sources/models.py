@@ -101,6 +101,7 @@ class DataSource(models.Model):
         MEDIA = 'media', _('媒体文件')
         TIME_SERIES = 'time_series', _('时间序列')
         TIME_SERIES_MULTI = 'time_series_multi', _('时间序列（多个）')
+        TEXT_INFO = 'text_info', _('文本信息')
     
     class ConnectionStatus(models.TextChoices):
         NOT_TESTED = 'not_tested', _('未测试')
@@ -277,15 +278,16 @@ class DataSource(models.Model):
                 else:
                     self.server_path = config_server_path
         
-        # Always update file_filter based on category (file filter is read-only, auto-generated)
-        # This ensures file_filter is always in sync with category
-        if self.category and self.storage_type in ['local', 'client']:
-            from .utils import get_default_file_filter_for_category
-            default_file_filter = get_default_file_filter_for_category(self.category)
-            if default_file_filter:
-                if not self.connection_config:
-                    self.connection_config = {}
-                self.connection_config['file_filter'] = default_file_filter
+        # Ensure file_filter has a sensible default, but keep user-edited values.
+        if self.storage_type in ['local', 'client']:
+            from .utils import get_default_file_filter_for_data_structure
+
+            if not self.connection_config:
+                self.connection_config = {}
+            if not self.connection_config.get('file_filter'):
+                default_file_filter = get_default_file_filter_for_data_structure(self.data_structure)
+                if default_file_filter:
+                    self.connection_config['file_filter'] = default_file_filter
         
         # Encrypt sensitive fields before saving
         if self.connection_config:
