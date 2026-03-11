@@ -342,7 +342,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         manual_check_percentage: data.manual_check_percentage ?? data.sampling_check_percentage ?? 25,
         expert_quality_config: data.expert_quality_config || [],
         annotator_count_per_task: data.annotator_count_per_task ?? 1,
-        calculate_consistency: data.calculate_consistency ?? false,
+        calculate_consistency: false,
         consistency_threshold: data.consistency_threshold ?? 70,
         task_sort_method: (data.task_sort_method && data.task_sort_method !== "prediction_score") ? data.task_sort_method : "id_asc",
         enable_benchmark_assessment: data.enable_benchmark_assessment ?? false,
@@ -365,8 +365,8 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         correction_limit: "2",
         require_reject_reason: data.require_reject_reason ?? true,
         review_sort_mode: data.review_sort_mode || "random",
-        show_consistency_diff: data.show_consistency_diff ?? false,
-        show_standard_ref: data.show_standard_ref ?? true,
+        show_consistency_diff: false,
+        show_standard_ref: false,
       };
       setFormData(loadedData);
       // 同步更新模板分类状态
@@ -403,8 +403,13 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
 
   const buildConfigPayload = (saveAsDraft) => {
     // “质检不通过后处理”的两个选项暂时隐藏，提交时固定为默认策略
+    // 临时设计：一致性与质检辅助参考整项隐藏，提交时强制关闭，避免历史值继续生效
     return {
       ...formData,
+      calculate_consistency: false,
+      consistency_threshold: 70,
+      show_consistency_diff: false,
+      show_standard_ref: false,
       reject_action: "return_to_annotator",
       correction_limit: "2",
       save_as_draft: saveAsDraft,
@@ -1078,15 +1083,14 @@ const Step2DataSource = ({
           const params = {};
           if (dataSourceSearchName?.trim()) params.search = dataSourceSearchName.trim();
           if (dataSourceCategoryFilter) {
-            const categoryMap = {
-              图像: "image",
-              文本: "text",
-              音频: "audio",
-              视频: "video",
-              表格: "table",
-              点云: "point_cloud",
+            const dataStructureMap = {
+              结构化数据: "structured",
+              媒体文件: "media",
+              时间序列: "time_series",
+              "时间序列（多个）": "time_series_multi",
+              文本信息: "text_info",
             };
-            params.category = categoryMap[dataSourceCategoryFilter] || dataSourceCategoryFilter;
+            params.data_structure = dataStructureMap[dataSourceCategoryFilter] || dataSourceCategoryFilter;
           }
           const data = await api.callApi("dataSourcesList", { params });
           const list = data?.results ?? (Array.isArray(data) ? data : []);
@@ -1130,15 +1134,14 @@ const Step2DataSource = ({
     setDataSourceModalOpen(false);
   };
 
-  // 数据类型选项（用于弹窗筛选）
+  // 数据结构选项（用于弹窗筛选）
   const allCategories = [
-    { value: "", label: "全部类型" },
-    { value: "图像", label: "图像" },
-    { value: "文本", label: "文本" },
-    { value: "音频", label: "音频" },
-    { value: "视频", label: "视频" },
-    { value: "表格", label: "表格" },
-    { value: "点云", label: "点云" },
+    { value: "", label: "全部结构" },
+    { value: "媒体文件", label: "媒体文件" },
+    { value: "结构化数据", label: "结构化数据" },
+    { value: "时间序列", label: "时间序列" },
+    { value: "时间序列（多个）", label: "时间序列（多个）" },
+    { value: "文本信息", label: "文本信息" },
   ];
 
   // 加载所有用户（用于添加成员弹窗）
@@ -1805,6 +1808,7 @@ const Step3Annotation = ({
     text: ["Natural Language Processing", "Conversational AI"],
     audio: ["Audio/Speech Processing", "Conversational AI"],
     video: ["Videos"],
+    media: ["Computer Vision", "Audio/Speech Processing", "Videos"],
     table: ["Structured Data Parsing"],
     point_cloud: ["Custom Template"], // 点云使用自定义模板（需要特殊处理）
   };
@@ -1942,9 +1946,9 @@ const Step3Annotation = ({
     }
     const categoryKey =
       typeof selectedDataSource.category === "string" &&
-      ["image", "text", "audio", "video", "table", "point_cloud"].includes(selectedDataSource.category)
+      ["image", "text", "audio", "video", "table", "point_cloud", "media"].includes(selectedDataSource.category)
         ? selectedDataSource.category
-        : { 图像: "image", 文本: "text", 音频: "audio", 视频: "video", 表格: "table", 点云: "point_cloud" }[
+        : { 图像: "image", 文本: "text", 音频: "audio", 视频: "video", 表格: "table", 点云: "point_cloud", 媒体文件: "media" }[
             selectedDataSource.category
           ] || "image";
     return categoryToTemplateGroups[categoryKey] || [];
@@ -2693,8 +2697,12 @@ const BENCHMARK_ASSESSMENT_VISIBLE = false;
 const LOW_QUALITY_MARK_VISIBLE = false;
 // 临时设计：隐藏「低质量任务处理 - 自动分配额外标注员重新标注」选项
 const LOW_QUALITY_REASSIGN_VISIBLE = false;
+// 临时设计：隐藏「计算标注一致性」配置项
+const CONSISTENCY_CONFIG_VISIBLE = false;
 // 临时设计：隐藏「质检辅助参考 - 显示数据标准参考示例」选项
 const STANDARD_REF_VISIBLE = false;
+// 临时设计：隐藏「6. 质检辅助参考」整个配置项
+const QUALITY_AUX_REFERENCE_VISIBLE = false;
 const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly = false }) => {
   const toast = useToast();
   // 标注重叠配置：可选标注员数量上限
@@ -3138,9 +3146,9 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
         </div>
       )}
 
-      {/* 2. 标注重叠与一致性配置（从步骤2迁移） */}
+      {/* 2. 标注重叠配置（从步骤2迁移） */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>2. 标注重叠与一致性配置</div>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>2. 标注重叠配置</div>
         <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
           <label>单个任务分配标注员数量</label>
           <Select
@@ -3151,20 +3159,22 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
             disabled={readOnly}
           />
         </div>
-        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-          <label>
-            <input
-              type="checkbox"
-              checked={formData.calculate_consistency || false}
-              onChange={(e) => updateFormData("calculate_consistency", e.target.checked)}
-              disabled={readOnly || (formData.annotator_count_per_task ?? 1) <= 1}
-            />{" "}
-            计算标注一致性
-            {(formData.annotator_count_per_task ?? 1) <= 1 && (
-              <span style={{ color: "#999", fontSize: "12px", marginLeft: "8px" }}>（需标注员数量大于1）</span>
-            )}
-          </label>
-        </div>
+        {CONSISTENCY_CONFIG_VISIBLE && (
+          <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+            <label>
+              <input
+                type="checkbox"
+                checked={formData.calculate_consistency || false}
+                onChange={(e) => updateFormData("calculate_consistency", e.target.checked)}
+                disabled={readOnly || (formData.annotator_count_per_task ?? 1) <= 1}
+              />{" "}
+              计算标注一致性
+              {(formData.annotator_count_per_task ?? 1) <= 1 && (
+                <span style={{ color: "#999", fontSize: "12px", marginLeft: "8px" }}>（需标注员数量大于1）</span>
+              )}
+            </label>
+          </div>
+        )}
       </div>
 
       {/* 3. 质检拒绝/整改策略（合并原低质量任务处理 + 质检拒绝/整改策略） */}
@@ -3364,42 +3374,44 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
         </div>
       </div>
 
-      {/* 6. 质检辅助参考 */}
-      <div className={cn("task-config-wizard").elem("section").toClassName()}>
-        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>6. 质检辅助参考</div>
-        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-          <label>
-            <input
-              type="checkbox"
-              checked={formData.show_consistency_diff ?? false}
-              onChange={(e) => updateFormData("show_consistency_diff", e.target.checked)}
-              disabled={readOnly || !formData.calculate_consistency}
-            />{" "}
-            显示多标注员的一致性差异
-            {!formData.calculate_consistency ? (
-              <span className={cn("task-config-wizard").elem("field-note-inline").toClassName()}>
-                （需在标注重叠配置中启用"计算标注一致性"后才可使用）
-              </span>
-            ) : (
-              <span className={cn("task-config-wizard").elem("field-note-inline").toClassName()}>
-                （勾选后在质检界面展示一致性计算结果）
-              </span>
-            )}
-          </label>
-          {/* 显示数据标准参考示例 - 暂时隐藏 */}
-          {STANDARD_REF_VISIBLE && (
-            <label style={{ marginTop: "8px" }}>
+      {/* 6. 质检辅助参考（整项临时隐藏） */}
+      {QUALITY_AUX_REFERENCE_VISIBLE && (
+        <div className={cn("task-config-wizard").elem("section").toClassName()}>
+          <div className={cn("task-config-wizard").elem("section-title").toClassName()}>6. 质检辅助参考</div>
+          <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+            <label>
               <input
                 type="checkbox"
-                checked={formData.show_standard_ref ?? true}
-                onChange={(e) => updateFormData("show_standard_ref", e.target.checked)}
-                disabled={readOnly}
+                checked={formData.show_consistency_diff ?? false}
+                onChange={(e) => updateFormData("show_consistency_diff", e.target.checked)}
+                disabled={readOnly || !formData.calculate_consistency}
               />{" "}
-              显示数据标准参考示例
+              显示多标注员的一致性差异
+              {!formData.calculate_consistency ? (
+                <span className={cn("task-config-wizard").elem("field-note-inline").toClassName()}>
+                  （需在标注重叠配置中启用"计算标注一致性"后才可使用）
+                </span>
+              ) : (
+                <span className={cn("task-config-wizard").elem("field-note-inline").toClassName()}>
+                  （勾选后在质检界面展示一致性计算结果）
+                </span>
+              )}
             </label>
-          )}
+            {/* 显示数据标准参考示例 - 暂时隐藏 */}
+            {STANDARD_REF_VISIBLE && (
+              <label style={{ marginTop: "8px" }}>
+                <input
+                  type="checkbox"
+                  checked={formData.show_standard_ref ?? true}
+                  onChange={(e) => updateFormData("show_standard_ref", e.target.checked)}
+                  disabled={readOnly}
+                />{" "}
+                显示数据标准参考示例
+              </label>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 配置建议 */}
       <div className={cn("task-config-wizard").elem("config-suggestion").toClassName()}>
@@ -3439,7 +3451,7 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
   );
 };
 
-// 数据源选择弹窗（参考“数据资产 > 数据源”列表：单选框、数据源名称、协议/类型、连接、状态；支持数据类型筛选、按数据源名称查询）
+// 数据源选择弹窗（参考“数据资产 > 数据源”列表：单选框、数据源名称、数据结构、连接、状态；支持数据结构筛选、按数据源名称查询）
 const DataSourceSelectModal = ({
   open,
   onClose,
@@ -3454,22 +3466,16 @@ const DataSourceSelectModal = ({
 }) => {
   if (!open) return null;
 
-  const getCategoryDisplay = (category) => {
-    if (!category) return "-";
-    const categoryMap = {
-      image: "图像",
-      text: "文本",
-      audio: "音频",
-      video: "视频",
-      table: "表格",
-      point_cloud: "点云",
+  const getDataStructureDisplay = (dataStructure) => {
+    if (!dataStructure) return "-";
+    const dataStructureMap = {
+      structured: "结构化数据",
+      media: "媒体文件",
+      time_series: "时间序列",
+      time_series_multi: "时间序列（多个）",
+      text_info: "文本信息",
     };
-    return categoryMap[category] || category || "-";
-  };
-
-  const getProtocol = (storageType) => {
-    const protocolMap = { local: "HTTP", minio: "MinIO" };
-    return protocolMap[storageType] || storageType || "-";
+    return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
   };
 
   const getConnectionStatusText = (status) => {
@@ -3510,15 +3516,14 @@ const DataSourceSelectModal = ({
               value={categoryFilter}
               onChange={onCategoryFilterChange}
               options={[
-                { value: "", label: "全部类型" },
-                { value: "图像", label: "图像" },
-                { value: "文本", label: "文本" },
-                { value: "音频", label: "音频" },
-                { value: "视频", label: "视频" },
-                { value: "表格", label: "表格" },
-                { value: "点云", label: "点云" },
+                { value: "", label: "全部结构" },
+                { value: "媒体文件", label: "媒体文件" },
+                { value: "结构化数据", label: "结构化数据" },
+                { value: "时间序列", label: "时间序列" },
+                { value: "时间序列（多个）", label: "时间序列（多个）" },
+                { value: "文本信息", label: "文本信息" },
               ]}
-              placeholder="数据类型"
+              placeholder="数据结构"
               style={{ width: 150, marginLeft: 8 }}
             />
           </div>
@@ -3532,7 +3537,7 @@ const DataSourceSelectModal = ({
                   <tr style={{ background: "#f5f5f5", borderBottom: "1px solid #ddd" }}>
                     <th style={{ padding: "12px", textAlign: "left", width: "50px" }}></th>
                     <th style={{ padding: "12px", textAlign: "left" }}>数据源名称</th>
-                    <th style={{ padding: "12px", textAlign: "left" }}>协议/类型</th>
+                    <th style={{ padding: "12px", textAlign: "left" }}>数据结构</th>
                     <th style={{ padding: "12px", textAlign: "left" }}>连接</th>
                     <th style={{ padding: "12px", textAlign: "left" }}>状态</th>
                   </tr>
@@ -3540,8 +3545,7 @@ const DataSourceSelectModal = ({
                 <tbody>
                   {dataSources.map((ds) => {
                     const isSelected = ds.id === selectedDataSourceId;
-                    const protocol = getProtocol(ds.storage_type);
-                    const category = getCategoryDisplay(ds.category);
+                    const dataStructure = getDataStructureDisplay(ds.data_structure);
                     const connectionText = ds.connection_status_display || getConnectionStatusText(ds.connection_status || "not_tested");
                     const statusText = ds.enable_status_display || getEnableStatusText(ds.enable_status || "disabled");
                     return (
@@ -3560,7 +3564,7 @@ const DataSourceSelectModal = ({
                           />
                         </td>
                         <td style={{ padding: "12px" }}>{ds.name || "-"}</td>
-                        <td style={{ padding: "12px" }}>{protocol}/{category}</td>
+                        <td style={{ padding: "12px" }}>{dataStructure}</td>
                         <td style={{ padding: "12px" }}>{connectionText}</td>
                         <td style={{ padding: "12px" }}>{statusText}</td>
                       </tr>

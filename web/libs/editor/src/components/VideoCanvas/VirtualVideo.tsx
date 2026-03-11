@@ -1,5 +1,4 @@
 import { type DetailedHTMLProps, forwardRef, useCallback, useEffect, useRef, type VideoHTMLAttributes } from "react";
-import InfoModal from "../../components/Infomodal/Infomodal";
 import { patchPlayPauseMethods } from "../../utils/patchPlayPauseMethods";
 
 type VirtualVideoProps = DetailedHTMLProps<VideoHTMLAttributes<HTMLVideoElement>, HTMLVideoElement> & {
@@ -39,6 +38,10 @@ const isBinary = (mimeType: string | null | undefined) => {
   return mimeType.includes("octet-stream");
 };
 
+const isResolveProxyPath = (pathName: string) => {
+  return /^\/(?:tasks|projects)\/\d+\/resolve\/?/.test(pathName);
+};
+
 export const canPlayUrl = async (url: string) => {
   const video = document.createElement("video");
 
@@ -48,23 +51,28 @@ export const canPlayUrl = async (url: string) => {
 
   let fileMimeType: string | null | undefined = mimeTypeMapping[fileType];
 
-  if (!fileMimeType) {
-    const fileMeta = await fetch(url, {
-      method: "GET",
-      headers: {
-        Range: "bytes=0-0",
-      },
-    });
+  let probeUnavailable = false;
 
-    fileMimeType = fileMeta.headers.get("content-type");
+  if (!fileMimeType) {
+    try {
+      const fileMeta = await fetch(url, {
+        method: "GET",
+        headers: {
+          Range: "bytes=0-0",
+        },
+      });
+
+      fileMimeType = fileMeta.headers.get("content-type");
+      probeUnavailable = !fileMeta.ok || !fileMimeType;
+    } catch {
+      probeUnavailable = true;
+    }
   }
 
-  // If the file is binary, we can't check if the browser can play it, so we just assume it can.
-  const supported = isBinary(fileMimeType) || (!!fileMimeType && video.canPlayType(fileMimeType) !== "");
-  const modalExists = document.querySelector(".ant-modal");
-
-  if (!supported && !modalExists)
-    InfoModal.error("There has been an error rendering your video, please check the format is supported");
+  // If mime probing is unavailable (e.g. resolve proxy URLs), avoid false-negative "unsupported" errors.
+  // The actual <video> element remains the source of truth for final playback capability.
+  const supportedByMime = isBinary(fileMimeType) || (!!fileMimeType && video.canPlayType(fileMimeType) !== "");
+  const supported = supportedByMime || probeUnavailable || isResolveProxyPath(pathName);
   return supported;
 };
 

@@ -846,21 +846,12 @@ class AnnotationsListAPI(GetParentObjectMixin, generics.ListCreateAPIView):
                     )
 
                     if completed_count >= overlap:
-                        consistency_status = '一致性计算'
-                        task_config = task.project.task_config or {}
-                        calculate_consistency = task_config.get('calculate_consistency', False)
-                        if calculate_consistency:
-                            task.task_status = consistency_status
-                            logger.info(
-                                f"AnnotationsListAPI.perform_create: Task {task.id} all annotators done, "
-                                f"consistency enabled -> '{consistency_status}'"
-                            )
-                        else:
-                            task.task_status = quality_checking_status_value
-                            logger.info(
-                                f"AnnotationsListAPI.perform_create: Task {task.id} all annotators done "
-                                f"-> '{quality_checking_status_value}'"
-                            )
+                        # 临时设计：一致性配置隐藏且不生效，多人标注完成后直接进入质检中
+                        task.task_status = quality_checking_status_value
+                        logger.info(
+                            f"AnnotationsListAPI.perform_create: Task {task.id} all annotators done "
+                            f"-> '{quality_checking_status_value}'"
+                        )
                         task.save(update_fields=['task_status', 'annotation_status'], skip_fsm=True)
                     else:
                         task.save(update_fields=['annotation_status'], skip_fsm=True)

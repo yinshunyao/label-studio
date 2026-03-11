@@ -40,7 +40,7 @@ from users.models import User
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_CODE_GEN_CATEGORIES = {'image', 'audio', 'video', 'table', 'structure'}
+SUPPORTED_CODE_GEN_CATEGORIES = {'image', 'audio', 'video', 'table', 'structure', 'media'}
 SUPPORTED_TIME_SERIES_DATA_STRUCTURES = {'time_series', 'time_series_multi'}
 IMAGE_FILE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tiff', '.tif'}
 AUDIO_FILE_EXTENSIONS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.wma'}
@@ -139,14 +139,14 @@ def _build_media_interface_schema(media_type: str) -> dict:
     }
 
 
-def _load_single_media_sample(data_source, *, media_type: str, allowed_extensions: set[str]):
+def _list_media_sample_candidates(data_source, *, limit: int = 100):
     from data_sources.models import DataSourceFile
     from data_sources.utils import list_storage_files
 
     scanned_records = (
         DataSourceFile.objects.filter(data_source=data_source)
         .order_by('relative_path')
-        .only('relative_path', 'file_type')[:50]
+        .only('relative_path', 'file_type')[:limit]
     )
 
     candidates = []
@@ -159,19 +159,51 @@ def _load_single_media_sample(data_source, *, media_type: str, allowed_extension
             }
         )
 
-    if not candidates:
-        storage_result = list_storage_files(data_source, limit=50, recursive=True)
-        if storage_result.get('success'):
-            for item in storage_result.get('files') or []:
-                if not isinstance(item, dict):
-                    continue
-                candidates.append(
-                    {
-                        'relative_path': item.get('relative_path') or item.get('path') or '',
-                        'file_type': item.get('file_type') or pathlib.Path(item.get('name') or '').suffix,
-                        'name': item.get('name') or '',
-                    }
-                )
+    if candidates:
+        return candidates
+
+    storage_result = list_storage_files(data_source, limit=limit, recursive=True)
+    if storage_result.get('success'):
+        for item in storage_result.get('files') or []:
+            if not isinstance(item, dict):
+                continue
+            candidates.append(
+                {
+                    'relative_path': item.get('relative_path') or item.get('path') or '',
+                    'file_type': item.get('file_type') or pathlib.Path(item.get('name') or '').suffix,
+                    'name': item.get('name') or '',
+                }
+            )
+    return candidates
+
+
+def _infer_media_type_from_suffix(suffix: str) -> str:
+    normalized = _normalize_file_type(suffix)
+    if not normalized:
+        return ''
+    if normalized in VIDEO_FILE_EXTENSIONS:
+        return 'video'
+    if normalized in AUDIO_FILE_EXTENSIONS:
+        return 'audio'
+    if normalized in IMAGE_FILE_EXTENSIONS:
+        return 'image'
+    return ''
+
+
+def _detect_media_type_from_source(data_source) -> str:
+    for item in _list_media_sample_candidates(data_source, limit=100):
+        relative_path = item.get('relative_path') or ''
+        if not relative_path:
+            continue
+        suffix = _normalize_file_type(item.get('file_type') or '') or pathlib.Path(relative_path).suffix.lower()
+        media_type = _infer_media_type_from_suffix(suffix)
+        if media_type:
+            return media_type
+    return ''
+
+
+def _load_single_media_sample(data_source, *, media_type: str, allowed_extensions: set[str]):
+    candidates = _list_media_sample_candidates(data_source, limit=50)
 
     for item in candidates:
         relative_path = item.get('relative_path') or ''
@@ -619,6 +651,14 @@ def _load_code_generation_sample(data_source):
         return _load_text_info_sample(data_source)
 
     category = str(getattr(data_source, 'category', '') or '').strip().lower()
+    if data_structure == 'media' or category == 'media':
+        inferred_media_type = _detect_media_type_from_source(data_source)
+        if inferred_media_type == 'video':
+            return _load_video_sample(data_source)
+        if inferred_media_type == 'audio':
+            return _load_audio_sample(data_source)
+        if inferred_media_type == 'image':
+            return _load_image_sample(data_source)
     if category == 'text':
         return _load_text_info_sample(data_source)
     if category == 'image':
@@ -2354,7 +2394,8 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'task_sort_method': data.get('task_sort_method', 'id_asc'),
             # 步骤2 第3部分: 标注重叠配置
             'annotator_count_per_task': data.get('annotator_count_per_task', 1),
-            'calculate_consistency': data.get('calculate_consistency', False),
+            # 临时隐藏：一致性配置不生效，统一按关闭存储
+            'calculate_consistency': False,
             'consistency_threshold': data.get('consistency_threshold', 70),
             'template_category': data.get('template_category'),
             'template_id': template_id,
@@ -2407,8 +2448,9 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             # 步骤4: 质量配置 - 质检任务排序
             'review_sort_mode': data.get('review_sort_mode'),
             # 步骤4: 质量配置 - 质检辅助参考
-            'show_consistency_diff': data.get('show_consistency_diff', False),
-            'show_standard_ref': data.get('show_standard_ref', True),
+            # 临时隐藏：质检辅助参考整项不生效，统一按关闭存储
+            'show_consistency_diff': False,
+            'show_standard_ref': False,
         }
         task_config = _sync_small_model_api_url(
             organization_id=request.user.active_organization_id,
@@ -2660,7 +2702,8 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'task_sort_method': data.get('task_sort_method', 'id_asc') if data_has_field('task_sort_method') else existing_config.get('task_sort_method', 'id_asc'),
             # 步骤2 第3部分: 标注重叠配置
             'annotator_count_per_task': data.get('annotator_count_per_task', 1) if data_has_field('annotator_count_per_task') else existing_config.get('annotator_count_per_task', 1),
-            'calculate_consistency': data.get('calculate_consistency', False) if data_has_field('calculate_consistency') else existing_config.get('calculate_consistency', False),
+            # 临时隐藏：一致性配置不生效，统一按关闭存储
+            'calculate_consistency': False,
             'consistency_threshold': data.get('consistency_threshold', 70) if data_has_field('consistency_threshold') else existing_config.get('consistency_threshold', 70),
             'template_category': data.get('template_category') if data_has_field('template_category') else existing_config.get('template_category'),
             'template_id': template_id,
@@ -2719,8 +2762,9 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             # 步骤4: 质量配置 - 质检任务排序
             'review_sort_mode': data.get('review_sort_mode') if data_has_field('review_sort_mode') else existing_config.get('review_sort_mode'),
             # 步骤4: 质量配置 - 质检辅助参考
-            'show_consistency_diff': data.get('show_consistency_diff', False) if data_has_field('show_consistency_diff') else existing_config.get('show_consistency_diff', False),
-            'show_standard_ref': data.get('show_standard_ref', True) if data_has_field('show_standard_ref') else existing_config.get('show_standard_ref', True),
+            # 临时隐藏：质检辅助参考整项不生效，统一按关闭存储
+            'show_consistency_diff': False,
+            'show_standard_ref': False,
         }
         task_config = _sync_small_model_api_url(
             organization_id=request.user.active_organization_id,
@@ -2847,6 +2891,10 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
             task_config=config,
             strict=False,
         )
+        # 临时设计：一致性与质检辅助参考整项隐藏，读取时也统一按关闭返回
+        config['calculate_consistency'] = False
+        config['show_consistency_diff'] = False
+        config['show_standard_ref'] = False
         
         # 如果config中有labels，直接使用；否则从label_config中解析
         labels = config.get('labels', [])
@@ -4550,11 +4598,8 @@ class BatchAnnotateAPI(generics.GenericAPIView):
                     overlap = task.overlap or 1
                     current_status = str(task.task_status).strip()
                     if current_status == '标注中' and annotation_status.get('file_status') == 'completed' and overlap > 1:
-                        calculate_consistency = task_config.get('calculate_consistency', False)
-                        if calculate_consistency:
-                            task.task_status = '一致性计算'
-                        else:
-                            task.task_status = '质检中'
+                        # 临时设计：一致性配置隐藏且不生效，多人标注完成后直接进入质检中
+                        task.task_status = '质检中'
                         update_fields.append('task_status')
 
                     task.save(update_fields=update_fields, skip_fsm=True)

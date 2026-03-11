@@ -31,6 +31,14 @@
     border-radius: 4px;
   }
 
+  &__video {
+    max-width: 100%;
+    max-height: 100%;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
+    border-radius: 4px;
+    background: #000;
+  }
+
   &__loading,
   &__error {
     display: flex;

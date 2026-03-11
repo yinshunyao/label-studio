@@ -18,6 +18,33 @@ def _get_project_template_meta(project):
     }
 
 
+def _get_data_structure_display(data_source):
+    if not data_source:
+        return None
+    data_structure = getattr(data_source, 'data_structure', None)
+    mapping = {
+        'structured': '结构化数据',
+        'media': '媒体文件',
+        'time_series': '时间序列',
+        'time_series_multi': '时间序列（多个）',
+        'text_info': '文本信息',
+    }
+    if data_structure:
+        return mapping.get(data_structure, data_structure)
+    # 兼容历史数据：未配置 data_structure 时回退到 category 展示
+    category = getattr(data_source, 'category', None)
+    category_map = {
+        'image': '图像',
+        'text': '文本',
+        'audio': '音频',
+        'video': '视频',
+        'table': '表格',
+        'point_cloud': '点云',
+        'structure': '结构化数据',
+    }
+    return category_map.get(category, category)
+
+
 def _copy_data_source_files_to_dataset_files(dataset, data_source, selected_data_items):
     """Copy selected files from data_source_files to dataset_files
     
@@ -265,20 +292,8 @@ class DatasetSerializer(serializers.ModelSerializer):
         return obj.data_source.name if obj.data_source else None
     
     def get_data_source_category(self, obj):
-        """Get data source category display name"""
-        if not obj.data_source:
-            return None
-        category = obj.data_source.category
-        category_map = {
-            'image': '图像',
-            'text': '文本',
-            'audio': '音频',
-            'video': '视频',
-            'table': '表格',
-            'point_cloud': '点云',
-            'structure': '结构化数据',
-        }
-        return category_map.get(category, category)
+        """Get data source data-structure display name"""
+        return _get_data_structure_display(obj.data_source)
     
     def get_data_source_storage_type(self, obj):
         """Get data source storage type display name"""
@@ -659,21 +674,8 @@ class DatasetListSerializer(serializers.ModelSerializer):
         return obj.data_source.name if obj.data_source else None
     
     def get_data_source_category(self, obj):
-        """Get data source category display name"""
-        if not obj.data_source:
-            return None
-        
-        category = obj.data_source.category
-        category_map = {
-            'image': '图像',
-            'text': '文本',
-            'audio': '音频',
-            'video': '视频',
-            'table': '表格',
-            'point_cloud': '点云',
-            'structure': '结构化数据',
-        }
-        return category_map.get(category, category)
+        """Get data source data-structure display name"""
+        return _get_data_structure_display(obj.data_source)
     
     def get_data_source_storage_type(self, obj):
         """Get data source storage type display name"""

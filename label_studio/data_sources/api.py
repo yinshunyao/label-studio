@@ -295,6 +295,11 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         category = self.request.query_params.get('category', '')
         if category:
             queryset = queryset.filter(category=category)
+
+        # Filter by data structure
+        data_structure = self.request.query_params.get('data_structure', '')
+        if data_structure:
+            queryset = queryset.filter(data_structure=data_structure)
         
         # Filter by connection status
         connection_status = self.request.query_params.get('connection_status', '')

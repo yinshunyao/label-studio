@@ -1,4 +1,5 @@
 import { PersonalInfo } from "./PersonalInfo";
+import { ChangePassword } from "./ChangePassword";
 import { HotkeysManager } from "./Hotkeys";
 import type React from "react";
 import type { AuthTokenSettings } from "../types";
@@ -19,6 +20,12 @@ export const accountSettingsSections = (settings: AuthTokenSettings, permissions
       title: "个人信息",
       id: "personal-info",
       component: PersonalInfo,
+    },
+    {
+      title: "修改密码",
+      id: "change-password",
+      component: ChangePassword,
+      description: () => "为保障账号安全，请输入当前密码后设置新密码并确认。",
     },
     {
       title: (

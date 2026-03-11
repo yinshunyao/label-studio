@@ -61,13 +61,10 @@ class AnnotationSubmittedTransition(ModelChangeTransition):
         logger = logging.getLogger(__name__)
         annotation = context.entity
         task = annotation.task
-        project = annotation.project
-
         # Update task_status based on current status
         current_task_status = str(task.task_status).strip()
         annotating_status_value = '标注中'
         quality_checking_status_value = '质检中'
-        consistency_calculating_status_value = '一致性计算'
         logger.info(
             f"AnnotationSubmittedTransition: Checking task_status update for task {task.id}, "
             f"current_status='{current_task_status}'"
@@ -93,22 +90,12 @@ class AnnotationSubmittedTransition(ModelChangeTransition):
                 )
                 
                 if completed_count >= overlap:
-                    # 所有标注员完成：检查是否启用一致性计算
-                    task_config = project.task_config or {}
-                    calculate_consistency = task_config.get('calculate_consistency', False)
-                    
-                    if calculate_consistency:
-                        task.task_status = consistency_calculating_status_value
-                        logger.info(
-                            f"AnnotationSubmittedTransition: Task {task.id} all {completed_count}/{overlap} "
-                            f"annotators completed, consistency enabled -> '{consistency_calculating_status_value}'"
-                        )
-                    else:
-                        task.task_status = quality_checking_status_value
-                        logger.info(
-                            f"AnnotationSubmittedTransition: Task {task.id} all {completed_count}/{overlap} "
-                            f"annotators completed -> '{quality_checking_status_value}'"
-                        )
+                    # 临时设计：一致性配置隐藏且不生效，多人标注完成后直接进入质检中
+                    task.task_status = quality_checking_status_value
+                    logger.info(
+                        f"AnnotationSubmittedTransition: Task {task.id} all {completed_count}/{overlap} "
+                        f"annotators completed -> '{quality_checking_status_value}'"
+                    )
                     task.save(update_fields=['task_status', 'annotation_status'], skip_fsm=True)
                 else:
                     # 未全部完成，保持标注中

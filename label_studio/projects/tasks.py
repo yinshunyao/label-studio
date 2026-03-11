@@ -122,6 +122,15 @@ def _infer_task_data_keys(file_info: Dict[str, Any], data_source) -> List[str]:
             keys.append(ext)
         return list(dict.fromkeys([k for k in keys if k]))
 
+    # 媒体文件优先按后缀推断，避免 media 场景误按 category 绑定（如视频被映射成 image）。
+    if data_structure == 'media':
+        if ext in IMAGE_EXTENSIONS:
+            return ['image']
+        if ext in AUDIO_EXTENSIONS:
+            return ['audio']
+        if ext in VIDEO_EXTENSIONS:
+            return ['video']
+
     if category in {'image', 'audio', 'video'}:
         keys.append(category)
         return keys

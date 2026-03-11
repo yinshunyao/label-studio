@@ -118,4 +118,20 @@ describe("VirtualVideo", () => {
 
     expect(canPlayType).toHaveBeenCalledWith(false);
   });
+
+  it("should treat resolve proxy video url as playable during probe", async () => {
+    const canPlayType = jest.fn();
+
+    fetchMock.mockResponseOnce("", {
+      headers: {
+        "content-type": "application/json",
+      },
+    });
+
+    render(<VirtualVideo.VirtualVideo src="/projects/1/resolve/video" canPlayType={canPlayType} />);
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(canPlayType).toHaveBeenCalledWith(true);
+  });
 });

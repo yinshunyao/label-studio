@@ -217,13 +217,7 @@ export const DatasetsPage = () => {
     }
   };
 
-  const formatStatus = (status) => {
-    if (status === "draft") return "草稿";
-    if (status === "importing") return "导入中";
-    if (status === "published") return "已发布";
-    if (status === "exception") return "异常";
-    return status || "-";
-  };
+  const formatSourceType = (sourceType) => SOURCE_TYPE_LABELS[sourceType] || sourceType || "-";
 
   const resolveScenarioNames = (ids = []) => {
     if (!Array.isArray(ids) || ids.length === 0) return "-";
@@ -236,7 +230,7 @@ export const DatasetsPage = () => {
     {
       accessorKey: "name",
       header: "数据集名称",
-      size: 220,
+      size: 190,
       cell: ({ row }) => {
         const dataset = row.original;
         const name = dataset?.name || "-";
@@ -248,27 +242,33 @@ export const DatasetsPage = () => {
       },
     },
     {
-      accessorKey: "protocol_type",
-      header: "协议/类型",
-      size: 150,
-      cell: ({ row }) => {
-        const dataset = row.original;
-        if (!dataset) return "-";
-        const protocol = dataset.protocol_type || "-";
-        const dataType = dataset.data_source_category || "-";
-        return `${protocol}/${dataType}`;
-      },
+      accessorKey: "source_type",
+      header: "导入方式",
+      size: 96,
+      cell: ({ row }) => formatSourceType(row.original?.source_type),
+    },
+    {
+      accessorKey: "data_source_storage_type",
+      header: "存储类型",
+      size: 130,
+      cell: ({ row }) => row.original?.data_source_storage_type || "-",
+    },
+    {
+      accessorKey: "data_source_category",
+      header: "数据结构",
+      size: 110,
+      cell: ({ row }) => row.original?.data_source_category || "-",
     },
     {
       accessorKey: "data_count",
       header: "数据量",
-      size: 88,
+      size: 68,
       cell: ({ row }) => <span className={rootClass.elem("compact-number-cell")}>{row.original?.data_count ?? 0}</span>,
     },
     {
       accessorKey: "business_scenario_ids",
       header: "业务场景",
-      size: 120,
+      size: 100,
       cell: ({ row }) => {
         const text = resolveScenarioNames(row.original?.business_scenario_ids || []);
         return (
@@ -281,29 +281,15 @@ export const DatasetsPage = () => {
     {
       accessorKey: "quality_score",
       header: "质量评分(%)",
-      size: 110,
+      size: 96,
       cell: ({ row }) => (
         <span className={rootClass.elem("compact-number-cell")}>{formatPercent(row.original?.quality_score)}</span>
       ),
     },
     {
-      accessorKey: "accuracy_score",
-      header: "准确率(%)",
-      size: 110,
-      cell: ({ row }) => (
-        <span className={rootClass.elem("compact-number-cell")}>{formatPercent(row.original?.accuracy_score)}</span>
-      ),
-    },
-    {
-      accessorKey: "status",
-      header: "状态",
-      size: 72,
-      cell: ({ row }) => <span className={rootClass.elem("status-cell")}>{formatStatus(row.original?.status)}</span>,
-    },
-    {
       accessorKey: "actions",
       header: "操作",
-      size: 230,
+      size: 190,
       cell: ({ row }) => {
         const dataset = row.original;
         if (!dataset) return "-";
@@ -1200,7 +1186,8 @@ const DatasetDetailModal = ({ dataset, scenarios, onClose }) => {
 
   const sourceTypeText = SOURCE_TYPE_LABELS[dataset?.source_type] || dataset?.source_type || "-";
   const statusText = DATASET_STATUS_LABELS[dataset?.status] || dataset?.status || "-";
-  const protocolTypeText = `${dataset?.protocol_type || "-"}/${dataset?.data_source_category || "-"}`;
+  const storageTypeText = dataset?.data_source_storage_type || "-";
+  const dataStructureText = dataset?.data_source_category || "-";
   const scenarioText = (() => {
     const ids = dataset?.business_scenario_ids || [];
     if (!ids.length) return "-";
@@ -1273,8 +1260,12 @@ const DatasetDetailModal = ({ dataset, scenarios, onClose }) => {
                 <div className={rootClass.elem("detail-item-value")}>{dataset?.data_source_name || "-"}</div>
               </div>
               <div className={rootClass.elem("detail-item")}>
-                <div className={rootClass.elem("detail-item-label")}>协议/类型</div>
-                <div className={rootClass.elem("detail-item-value")}>{protocolTypeText}</div>
+                <div className={rootClass.elem("detail-item-label")}>存储类型</div>
+                <div className={rootClass.elem("detail-item-value")}>{storageTypeText}</div>
+              </div>
+              <div className={rootClass.elem("detail-item")}>
+                <div className={rootClass.elem("detail-item-label")}>数据结构</div>
+                <div className={rootClass.elem("detail-item-value")}>{dataStructureText}</div>
               </div>
             </div>
           </div>

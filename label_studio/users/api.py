@@ -3,7 +3,10 @@
 import logging
 
 from core.permissions import ViewClassPermission, all_permissions
+from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth.password_validation import validate_password
 from django.db.models import Q
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.decorators import method_decorator
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
@@ -550,6 +553,72 @@ class UserWhoAmIAPI(generics.RetrieveAPIView):
 
     def get(self, request, *args, **kwargs):
         return super(UserWhoAmIAPI, self).get(request, *args, **kwargs)
+
+
+@method_decorator(
+    name='post',
+    decorator=extend_schema(
+        tags=['Users'],
+        summary='Change current user password',
+        description='Allow the current authenticated user to change their own password.',
+        request={
+            'type': 'object',
+            'properties': {
+                'current_password': {'type': 'string'},
+                'new_password': {'type': 'string'},
+                'confirm_password': {'type': 'string'},
+            },
+            'required': ['current_password', 'new_password', 'confirm_password'],
+        },
+        responses={
+            200: OpenApiResponse(
+                description='Password changed successfully',
+                response={
+                    'type': 'object',
+                    'properties': {'detail': {'type': 'string'}},
+                },
+            )
+        },
+        extensions={
+            'x-fern-audiences': ['internal'],
+        },
+    ),
+)
+class UserChangePasswordAPI(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = (JSONParser, FormParser, MultiPartParser)
+
+    def post(self, request, *args, **kwargs):
+        user = request.user
+        current_password = request.data.get('current_password', '')
+        new_password = request.data.get('new_password', '')
+        confirm_password = request.data.get('confirm_password', '')
+
+        if not current_password:
+            return Response({'detail': '请输入当前密码'}, status=400)
+        if not new_password:
+            return Response({'detail': '请输入新密码'}, status=400)
+        if not confirm_password:
+            return Response({'detail': '请输入确认密码'}, status=400)
+        if new_password != confirm_password:
+            return Response({'detail': '新密码与确认密码不一致'}, status=400)
+        if new_password == current_password:
+            return Response({'detail': '新密码不能与当前密码相同'}, status=400)
+        if not user.check_password(current_password):
+            return Response({'detail': '当前密码不正确'}, status=400)
+
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            detail = exc.messages[0] if exc.messages else '新密码不符合要求'
+            return Response({'detail': detail}, status=400)
+
+        user.set_password(new_password)
+        user.save(update_fields=['password'])
+        update_session_auth_hash(request, user)
+        logger.info(f'User {user.id} changed own password')
+
+        return Response({'detail': '密码修改成功'}, status=200)
 
 
 @method_decorator(

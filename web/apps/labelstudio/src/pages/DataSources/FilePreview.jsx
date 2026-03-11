@@ -16,6 +16,11 @@ export const FilePreview = () => {
   const [path] = useState(() => getPathFromURL());
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const normalizedSuffix = String(path || "")
+    .split("?")[0]
+    .toLowerCase()
+    .match(/\.([a-z0-9]+)$/)?.[1] || "";
+  const isVideoFile = ["mp4", "webm", "avi", "mov", "mkv", "m4v", "wmv", "flv"].includes(normalizedSuffix);
 
   useEffect(() => {
     // 设置页面标题
@@ -43,14 +48,14 @@ export const FilePreview = () => {
 
   const previewUrl = `${window.APP_SETTINGS?.hostname || window.location.origin}/api/data-sources/local-storage/preview?path=${encodeURIComponent(path)}`;
 
-  const handleImageLoad = () => {
+  const handlePreviewLoad = () => {
     setLoading(false);
     setError(null);
   };
 
-  const handleImageError = () => {
+  const handlePreviewError = () => {
     setLoading(false);
-    setError("图片加载失败");
+    setError(isVideoFile ? "视频加载失败" : "图片加载失败");
   };
 
   return (
@@ -69,14 +74,26 @@ export const FilePreview = () => {
             <Typography variant="body1">{error}</Typography>
           </div>
         )}
-        <img
-          src={previewUrl}
-          alt="预览"
-          onLoad={handleImageLoad}
-          onError={handleImageError}
-          className={rootClass.elem("image")}
-          style={{ display: loading || error ? "none" : "block" }}
-        />
+        {isVideoFile ? (
+          <video
+            src={previewUrl}
+            controls
+            preload="metadata"
+            onLoadedData={handlePreviewLoad}
+            onError={handlePreviewError}
+            className={rootClass.elem("video")}
+            style={{ display: loading || error ? "none" : "block" }}
+          />
+        ) : (
+          <img
+            src={previewUrl}
+            alt="预览"
+            onLoad={handlePreviewLoad}
+            onError={handlePreviewError}
+            className={rootClass.elem("image")}
+            style={{ display: loading || error ? "none" : "block" }}
+          />
+        )}
       </div>
     </div>
   );
