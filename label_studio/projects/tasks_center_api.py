@@ -116,11 +116,27 @@ def _read_sample_file_text(data_source, relative_path: str, normalized_path: str
             return ''
         return raw.decode('utf-8-sig', errors='ignore')
 
+    if storage_type == 'http':
+        import requests as http_requests
+        try:
+            resp = http_requests.get(normalized_path, timeout=30)
+            resp.raise_for_status()
+            return resp.text
+        except Exception:
+            return ''
+
     return ''
 
 
 def _normalize_preview_path(data_source, relative_path: str):
-    """Normalize preview path and storage_type by data source storage type."""
+    """Normalize preview path and storage_type by data source storage type.
+
+    Returns (normalized_path, storage_type_tag).
+    When the relative_path is already a full HTTP(S) URL (e.g. files imported
+    from an external server), storage_type_tag is returned as ``'http'`` so
+    that the caller can use the URL directly instead of routing through the
+    local-storage preview API.
+    """
     if not data_source or not relative_path:
         return '', ''
 
@@ -128,6 +144,9 @@ def _normalize_preview_path(data_source, relative_path: str):
     raw_path = str(relative_path or '').strip()
     if not raw_path:
         return '', ''
+
+    if raw_path.startswith(('http://', 'https://')):
+        return raw_path, 'http'
 
     if storage_type == 'minio':
         from data_sources.utils import extract_minio_object_path, format_minio_storage_path
@@ -297,7 +316,10 @@ def _load_single_media_sample(data_source, *, media_type: str, allowed_extension
         if not normalized_path or not preview_storage_type:
             continue
 
-        preview_url = _build_preview_url(data_source.id, normalized_path, preview_storage_type)
+        if preview_storage_type == 'http':
+            preview_url = normalized_path
+        else:
+            preview_url = _build_preview_url(data_source.id, normalized_path, preview_storage_type)
         preview_hints = (
             {
                 'viewer_adapter': 'potree-react',

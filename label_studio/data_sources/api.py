@@ -1380,7 +1380,46 @@ class DataSourceFilePreviewAPI(APIView):
         from .local_storage_access import format_local_storage_path, resolve_local_storage_path
         formatted_path = format_local_storage_path(relative_path)
         return resolve_local_storage_path(formatted_path)
-    
+
+    def _proxy_http_url(self, request, url: str, download: bool = False):
+        """Proxy an external HTTP(S) URL and stream the response back.
+
+        This handles cases where the file path stored in the data source is a
+        full HTTP URL rather than a local relative path.
+        """
+        import requests as http_requests
+        from urllib.parse import urlparse
+
+        parsed = urlparse(url)
+        if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+            return Response(
+                {'success': False, 'error': f'无效的外部URL: {url}'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            upstream = http_requests.get(url, timeout=30, stream=True)
+            upstream.raise_for_status()
+        except http_requests.RequestException as exc:
+            logger.warning('Failed to proxy HTTP URL %s: %s', url, exc)
+            return Response(
+                {'success': False, 'error': f'获取外部文件失败: {exc}'},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        content_type = upstream.headers.get('Content-Type', 'application/octet-stream')
+        content = upstream.content
+
+        filename = Path(parsed.path).name or 'file'
+        response = HttpResponse(content, content_type=content_type)
+        if download:
+            response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        else:
+            response['Content-Disposition'] = f'inline; filename="{filename}"'
+        response['Content-Length'] = len(content)
+        response['Access-Control-Allow-Origin'] = '*'
+        return response
+
     @extend_schema(
         summary='Preview or download file from data source',
         description='Preview or download a file from data source (local storage or client upload)',
@@ -1452,6 +1491,13 @@ class DataSourceFilePreviewAPI(APIView):
                 'success': False,
                 'error': '缺少文件路径参数 (path)',
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Defensive: strip malformed local-storage://http(s):// prefix
+        _stripped = file_path
+        if _stripped.startswith('local-storage://'):
+            _stripped = _stripped[len('local-storage://'):]
+        if _stripped.startswith(('http://', 'https://')):
+            return self._proxy_http_url(request, _stripped, download)
         
         try:
             if storage_type == 'minio':
