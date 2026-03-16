@@ -45,6 +45,7 @@ SUPPORTED_TIME_SERIES_DATA_STRUCTURES = {'time_series', 'time_series_multi'}
 IMAGE_FILE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tiff', '.tif'}
 AUDIO_FILE_EXTENSIONS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.wma'}
 VIDEO_FILE_EXTENSIONS = {'.mp4', '.webm', '.avi', '.mov', '.mkv', '.m4v', '.wmv', '.flv'}
+POINT_CLOUD_FILE_EXTENSIONS = {'.xyz', '.pts', '.ply', '.pcd', '.las', '.laz'}
 STRUCTURED_SAMPLE_MAX_CHARS = 5 * 1024
 TEXT_INFO_SAMPLE_MAX_CHARS = 5 * 1024
 TEXT_INFO_FILE_EXTENSIONS = {
@@ -85,12 +86,31 @@ def _normalize_file_type(file_type: str) -> str:
     return f'.{value}'
 
 
-def _normalize_local_storage_path(relative_path: str) -> str:
+def _normalize_preview_path(data_source, relative_path: str):
+    """Normalize preview path and storage_type by data source storage type."""
+    if not data_source or not relative_path:
+        return '', ''
+
+    storage_type = str(getattr(data_source, 'storage_type', '') or '').strip().lower()
+    raw_path = str(relative_path or '').strip()
+    if not raw_path:
+        return '', ''
+
+    if storage_type == 'minio':
+        from data_sources.utils import extract_minio_object_path, format_minio_storage_path
+
+        object_path = extract_minio_object_path(raw_path, data_source_id=getattr(data_source, 'id', None))
+        if not object_path:
+            return '', ''
+        return format_minio_storage_path(data_source.id, object_path), 'minio'
+
     from data_sources.local_storage_access import format_local_storage_path
 
-    if not relative_path:
-        return ''
-    return format_local_storage_path(relative_path)
+    normalized_path = format_local_storage_path(raw_path)
+    if not normalized_path:
+        return '', ''
+    normalized_storage = storage_type if storage_type in {'local', 'client'} else 'client'
+    return normalized_path, normalized_storage
 
 
 def _is_supported_for_label_code_generation(data_source):
@@ -123,14 +143,18 @@ def _infer_code_language(file_suffix: str) -> str:
     return TEXT_CODE_LANGUAGE_BY_SUFFIX.get(normalized, 'text')
 
 
-def _build_preview_url(data_source_id: int, local_storage_path: str) -> str:
-    encoded_path = quote(local_storage_path, safe='')
-    return f'/api/data-sources/files/preview?path={encoded_path}&storage_type=client&data_source_id={data_source_id}'
+def _build_preview_url(data_source_id: int, normalized_path: str, storage_type: str) -> str:
+    encoded_path = quote(normalized_path, safe='')
+    normalized_storage = storage_type if storage_type in {'local', 'client', 'minio'} else 'client'
+    return (
+        f'/api/data-sources/files/preview?path={encoded_path}'
+        f'&storage_type={normalized_storage}&data_source_id={data_source_id}'
+    )
 
 
 def _build_media_interface_schema(media_type: str) -> dict:
     normalized_type = str(media_type or '').strip().lower()
-    media_key = normalized_type if normalized_type in {'image', 'audio', 'video'} else 'media'
+    media_key = normalized_type if normalized_type in {'image', 'audio', 'video', 'point_cloud'} else 'media'
     return {
         'task_data': {
             f'${media_key}': 'string (可访问媒体URL)',
@@ -187,6 +211,8 @@ def _infer_media_type_from_suffix(suffix: str) -> str:
         return 'audio'
     if normalized in IMAGE_FILE_EXTENSIONS:
         return 'image'
+    if normalized in POINT_CLOUD_FILE_EXTENSIONS:
+        return 'point_cloud'
     return ''
 
 
@@ -214,11 +240,20 @@ def _load_single_media_sample(data_source, *, media_type: str, allowed_extension
         if suffix not in allowed_extensions:
             continue
 
-        local_storage_path = _normalize_local_storage_path(relative_path)
-        if not local_storage_path:
+        normalized_path, preview_storage_type = _normalize_preview_path(data_source, relative_path)
+        if not normalized_path or not preview_storage_type:
             continue
 
-        preview_url = _build_preview_url(data_source.id, local_storage_path)
+        preview_url = _build_preview_url(data_source.id, normalized_path, preview_storage_type)
+        preview_hints = (
+            {
+                'viewer_adapter': 'potree-react',
+                'mode': 'readonly',
+                'supported_formats': ['xyz', 'pts', 'ply', 'pcd', 'las', 'laz'],
+            }
+            if media_type == 'point_cloud'
+            else {}
+        )
         return {
             'type': media_type,
             'items': [
@@ -227,6 +262,7 @@ def _load_single_media_sample(data_source, *, media_type: str, allowed_extension
                     'preview_url': preview_url,
                     'relative_path': relative_path,
                     'media_type': media_type,
+                    'preview_hints': preview_hints,
                 }
             ],
             'media_type': media_type,
@@ -235,6 +271,8 @@ def _load_single_media_sample(data_source, *, media_type: str, allowed_extension
                 'interface_schema': _build_media_interface_schema(media_type),
                 'sample_file_name': display_name,
                 'sample_file_suffix': suffix,
+                'preview_url': preview_url,
+                'preview_hints': preview_hints,
             },
         }
 
@@ -247,6 +285,8 @@ def _load_single_media_sample(data_source, *, media_type: str, allowed_extension
             'interface_schema': _build_media_interface_schema(media_type),
             'sample_file_name': '',
             'sample_file_suffix': '',
+            'preview_url': '',
+            'preview_hints': {},
         },
     }
 
@@ -261,6 +301,14 @@ def _load_audio_sample(data_source):
 
 def _load_video_sample(data_source):
     return _load_single_media_sample(data_source, media_type='video', allowed_extensions=VIDEO_FILE_EXTENSIONS)
+
+
+def _load_point_cloud_sample(data_source):
+    return _load_single_media_sample(
+        data_source,
+        media_type='point_cloud',
+        allowed_extensions=POINT_CLOUD_FILE_EXTENSIONS,
+    )
 
 
 def _extract_records_from_json(data):
@@ -359,8 +407,8 @@ def _load_structured_sample(data_source):
         if not relative_path:
             continue
         suffix = _normalize_file_type(item.get('file_type') or '') or pathlib.Path(relative_path).suffix.lower()
-        local_storage_path = _normalize_local_storage_path(relative_path)
-        if not local_storage_path:
+        normalized_path, _preview_storage_type = _normalize_preview_path(data_source, relative_path)
+        if not normalized_path:
             continue
 
         # 结构化场景优先复用“数据源已解析记录”，避免仅发送原始文件片段给大模型
@@ -383,7 +431,7 @@ def _load_structured_sample(data_source):
             }
 
         try:
-            raw_text = read_file(local_storage_path, mode='r')
+            raw_text = read_file(normalized_path, mode='r')
         except Exception:
             continue
         if not isinstance(raw_text, str) or not raw_text.strip():
@@ -493,12 +541,12 @@ def _load_time_series_sample(data_source):
         if not relative_path:
             continue
         suffix = _normalize_file_type(item.get('file_type') or '') or pathlib.Path(relative_path).suffix.lower()
-        local_storage_path = _normalize_local_storage_path(relative_path)
-        if not local_storage_path:
+        normalized_path, preview_storage_type = _normalize_preview_path(data_source, relative_path)
+        if not normalized_path:
             continue
 
         try:
-            raw_text = read_file(local_storage_path, mode='r')
+            raw_text = read_file(normalized_path, mode='r')
         except Exception:
             continue
         if not isinstance(raw_text, str) or not raw_text.strip():
@@ -527,7 +575,7 @@ def _load_time_series_sample(data_source):
         except Exception:
             sample_rows = []
 
-        preview_url = _build_preview_url(data_source.id, local_storage_path)
+        preview_url = _build_preview_url(data_source.id, normalized_path, preview_storage_type)
         return {
             'type': sample_type,
             'items': sample_rows[:2] if sample_rows else [],
@@ -594,12 +642,12 @@ def _load_text_info_sample(data_source):
         suffix = _normalize_file_type(item.get('file_type') or '') or pathlib.Path(relative_path).suffix.lower()
         if suffix and suffix not in TEXT_INFO_FILE_EXTENSIONS:
             continue
-        local_storage_path = _normalize_local_storage_path(relative_path)
-        if not local_storage_path:
+        normalized_path, _preview_storage_type = _normalize_preview_path(data_source, relative_path)
+        if not normalized_path:
             continue
 
         try:
-            raw_text = read_file(local_storage_path, mode='r')
+            raw_text = read_file(normalized_path, mode='r')
         except Exception:
             continue
         if not isinstance(raw_text, str):
@@ -667,6 +715,8 @@ def _load_code_generation_sample(data_source):
         return _load_audio_sample(data_source)
     if category == 'video':
         return _load_video_sample(data_source)
+    if category == 'point_cloud':
+        return _load_point_cloud_sample(data_source)
     return _load_structured_sample(data_source)
 
 
@@ -2053,6 +2103,7 @@ class TasksCenterListAPI(generics.ListAPIView):
             'time_series': '时间序列',
             'time_series_multi': '时间序列（多个）',
             'text_info': '文本信息',
+            'point_matrix_3d': '3D点阵',
         }
         
         from tasks.models import Task
@@ -2194,10 +2245,10 @@ class TasksCenterListAPI(generics.ListAPIView):
                 if project_status in ('质检中', '复检中', 'QUALITY_CHECKING', 'RECHECK'):
                     has_correction_tasks = correction_count_by_project.get(project_id, 0)
                 
-                # 添加额外字段；manual_check_percentage 不可为 null，默认 25 表示 25%
+                # 添加额外字段；manual_check_percentage 不可为 null，默认 100 表示 100%
                 item['task_config'] = {
                     **config,
-                    'manual_check_percentage': config.get('manual_check_percentage') if config.get('manual_check_percentage') is not None else 25,
+                    'manual_check_percentage': config.get('manual_check_percentage') if config.get('manual_check_percentage') is not None else 100,
                 }
                 item['task_members'] = task_members
                 item['task_managers'] = task_managers
@@ -2410,11 +2461,11 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'label_system_id': data.get('label_system_id'),
             'labels': labels,
             'quality_check_items': data.get('quality_check_items', []),
-            # 抽样检查比例：仅存 manual_check_percentage，不可为 null，默认 25 表示 25%
+            # 抽样检查比例：仅存 manual_check_percentage，不可为 null，默认 100 表示 100%
             'manual_check_percentage': (
                 data.get('manual_check_percentage') if data.get('manual_check_percentage') is not None
                 else data.get('sampling_check_percentage') if data.get('sampling_check_percentage') is not None
-                else 25
+                else 100
             ),
             'quality_checkers': data.get('quality_checkers', []),
             'expert_quality_config': data.get('expert_quality_config', []),
@@ -2721,12 +2772,12 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'label_system_id': data.get('label_system_id') if data_has_field('label_system_id') else existing_config.get('label_system_id'),
             'labels': labels,
             'quality_check_items': data.get('quality_check_items', []) if data_has_field('quality_check_items') else existing_config.get('quality_check_items', []),
-            # 抽样检查比例：仅存 manual_check_percentage，不可为 null，默认 25 表示 25%
+            # 抽样检查比例：仅存 manual_check_percentage，不可为 null，默认 100 表示 100%
             'manual_check_percentage': (
                 data.get('manual_check_percentage') if data_has_field('manual_check_percentage') and data.get('manual_check_percentage') is not None
                 else data.get('sampling_check_percentage') if data_has_field('sampling_check_percentage') and data.get('sampling_check_percentage') is not None
                 else existing_config.get('manual_check_percentage') if existing_config.get('manual_check_percentage') is not None
-                else 25
+                else 100
             ),
             'quality_checkers': data.get('quality_checkers', []) if data_has_field('quality_checkers') else existing_config.get('quality_checkers', []),
             'expert_quality_config': data.get('expert_quality_config', []) if data_has_field('expert_quality_config') else existing_config.get('expert_quality_config', []),
@@ -2903,7 +2954,7 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
             config['labels'] = labels
         
         # 确保 label_config 被正确返回（优先使用 instance.label_config，这是数据库中存储的真实值）
-        # manual_check_percentage 不可为 null，默认 25 表示 25%
+        # manual_check_percentage 不可为 null，默认 100 表示 100%
         # 放在 **config 之后，确保覆盖 config 中可能存在的旧值
         response_data = {
             'id': instance.id,
@@ -2915,7 +2966,7 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
             'task_managers': task_managers,
             'task_members': task_members,  # 明确返回task_members
             **config,
-            'manual_check_percentage': config.get('manual_check_percentage') if config.get('manual_check_percentage') is not None else 25,
+            'manual_check_percentage': config.get('manual_check_percentage') if config.get('manual_check_percentage') is not None else 100,
             'label_config': instance.label_config or config.get('label_config', ''),  # 明确返回label_config，放在最后确保使用数据库中的值
         }
         
@@ -2953,12 +3004,13 @@ class TaskLabelConfigSmartGeneratePreviewAPI(generics.GenericAPIView):
 
         supported, unsupported_reason = _is_supported_for_label_code_generation(data_source)
         data_structure = str(getattr(data_source, 'data_structure', '') or '').strip().lower()
-        should_load_preview_sample = supported or data_structure == 'text_info'
+        category = str(getattr(data_source, 'category', '') or '').strip().lower()
+        should_load_preview_sample = supported or data_structure == 'text_info' or category == 'point_cloud'
         sample_data = _load_code_generation_sample(data_source) if should_load_preview_sample else {'type': '', 'items': []}
         if supported and isinstance(sample_data, dict):
             sample_data['preview_task_data'] = _build_preview_task_data(sample_data)
-        elif data_structure == 'text_info' and isinstance(sample_data, dict):
-            # 文本场景即使禁用智能生成，也保留样例用于模板配置预览
+        elif (data_structure == 'text_info' or category == 'point_cloud') and isinstance(sample_data, dict):
+            # 文本/点云场景即使禁用智能生成，也保留样例用于模板配置预览
             sample_data['preview_task_data'] = _build_preview_task_data(sample_data)
 
         return Response(
@@ -4232,7 +4284,7 @@ class TaskDeleteAPI(generics.GenericAPIView):
 @extend_schema(
     tags=['Tasks Center'],
     summary='提交任务',
-    description='将任务状态从标注中或整改中切换为质检中',
+    description='将任务状态从标注中或整改中切换为质检中（标注员需100%完成；管理员/超级管理员至少1个子任务已标注）',
     responses={
         200: OpenApiResponse(description='任务提交成功'),
         400: OpenApiResponse(description='任务状态不正确，无法提交'),
@@ -4250,6 +4302,8 @@ class TaskSubmitAPI(generics.GenericAPIView):
     def post(self, request, pk):
         """提交任务：将任务状态从标注中或整改中切换为质检中"""
         project = self.get_object()
+        role = get_user_role(request.user)
+        is_admin_role = role == 'admin'
         
         # 获取当前状态
         from fsm.state_manager import StateManager
@@ -4285,6 +4339,47 @@ class TaskSubmitAPI(generics.GenericAPIView):
                 {'error': f'只有标注中或整改中状态的任务才能提交，当前状态: {current_project_status}'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+
+        # 提交前约束：标注进度必须达到 100%（所有子任务均完成标注）
+        from tasks.models import Task
+        from tasks.choices import TaskStatusChoices
+
+        total_tasks = Task.objects.filter(project=project).count()
+        annotated_count = Task.objects.filter(
+            project=project,
+            task_status__in=[
+                TaskStatusChoices.QUALITY_CHECKING,
+                TaskStatusChoices.RECHECK,
+                TaskStatusChoices.REVIEWING,
+                TaskStatusChoices.RECHECKING,
+            ],
+        ).count()
+
+        # 角色约束：
+        # - 标注员：必须 100% 完成（annotated_count == total_tasks）
+        # - 管理员/超级管理员：只要已有至少 1 个子任务完成标注即可提交
+        if is_admin_role:
+            if total_tasks <= 0 or annotated_count <= 0:
+                return Response(
+                    {
+                        'error': (
+                            '管理员提交要求：至少有1个子任务完成标注后才可提交到质检。'
+                            f'当前进度：{annotated_count}/{total_tasks}'
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            if total_tasks <= 0 or annotated_count < total_tasks:
+                return Response(
+                    {
+                        'error': (
+                            '标注进度未达到100%，请先完成所有标注子任务后再提交。'
+                            f'当前进度：{annotated_count}/{total_tasks}'
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         
         # 使用事务确保状态转换和保存的原子性
         with transaction.atomic():

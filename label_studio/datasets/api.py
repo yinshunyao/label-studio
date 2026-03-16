@@ -68,9 +68,6 @@ def _protocol_label_by_storage(storage_type):
     mapping = {
         'local': 'HTTP',
         'minio': 'MinIO',
-        's3': 'S3',
-        'oss': 'OSS',
-        'cos': 'COS',
         'sftp': 'SFTP',
         'ftp': 'FTP',
         'webdav': 'WebDAV',
@@ -174,6 +171,21 @@ def _parse_positive_int(value, default, max_value=None):
     if max_value is not None:
         return min(parsed, max_value)
     return parsed
+
+
+def _serialize_data_only_row_values(row):
+    if not isinstance(row, dict):
+        return row
+    serialized_row = {}
+    for key, value in row.items():
+        if isinstance(value, str):
+            serialized_row[key] = value
+            continue
+        try:
+            serialized_row[key] = json.dumps(value, ensure_ascii=False)
+        except Exception:
+            serialized_row[key] = str(value)
+    return serialized_row
 
 
 def _get_required_dataset_name(request_data):
@@ -1243,16 +1255,20 @@ class DatasetViewSet(viewsets.ModelViewSet):
     def export_dataset(self, request):
         """
         导出数据集样本与标注信息（分页）
-        GET /api/datasets/export-dataset?datasetId=1&page=1&size=100
+        GET /api/datasets/export-dataset?datasetId=1&secretKey=xxx&page=1&size=100&dataOnly=false
         """
         from tasks.models import Task, Annotation
 
         dataset_id = request.query_params.get('datasetId')
         if not dataset_id:
             return Response({'error': 'datasetId is required'}, status=status.HTTP_400_BAD_REQUEST)
+        secret_key = (request.query_params.get('secretKey') or '').strip()
+        if not secret_key:
+            return Response({'error': 'secretKey is required'}, status=status.HTTP_400_BAD_REQUEST)
 
         page = _parse_positive_int(request.query_params.get('page'), default=1)
         size = _parse_positive_int(request.query_params.get('size'), default=100, max_value=1000)
+        data_only = _parse_bool(request.query_params.get('dataOnly'), default=False)
 
         dataset = (
             Dataset.objects.select_related('source_project')
@@ -1263,10 +1279,19 @@ class DatasetViewSet(viewsets.ModelViewSet):
             return Response({'error': 'dataset not found'}, status=status.HTTP_404_NOT_FOUND)
         if not dataset.source_project_id:
             return Response({'error': 'dataset has no source_project'}, status=status.HTTP_400_BAD_REQUEST)
+        if secret_key != (dataset.export_secret_key or ''):
+            return Response({'error': 'invalid secretKey'}, status=status.HTTP_403_FORBIDDEN)
 
-        task_queryset = Task.objects.filter(project_id=dataset.source_project_id).order_by('id')
+        # 仅导出质检通过样本：quality_result in (8, 9) 或 quality_status.status=passed
+        task_queryset = (
+            Task.objects.filter(project_id=dataset.source_project_id)
+            .filter(Q(quality_result__in=[8, 9]) | Q(quality_status__status='passed'))
+            .order_by('id')
+        )
         total = task_queryset.count()
         if total <= 0:
+            if data_only:
+                return Response([], status=status.HTTP_200_OK)
             return Response(
                 {
                     'dataset_id': dataset.id,
@@ -1274,10 +1299,11 @@ class DatasetViewSet(viewsets.ModelViewSet):
                     'dataset_total_count': dataset.data_count or 0,
                     'dataset_quality_score': dataset.quality_score,
                     'dataset_accuracy_score': dataset.accuracy_score,
+                    'source_project_id': dataset.source_project_id,
                     'page': page,
                     'size': size,
                     'total': 0,
-                    'totalPages': 0,
+                    'total_pages': 0,
                     'results': [],
                 },
                 status=status.HTTP_200_OK,
@@ -1287,6 +1313,8 @@ class DatasetViewSet(viewsets.ModelViewSet):
         start = (page - 1) * size
         end = start + size
         if start >= total:
+            if data_only:
+                return Response([], status=status.HTTP_200_OK)
             return Response(
                 {
                     'dataset_id': dataset.id,
@@ -1294,11 +1322,11 @@ class DatasetViewSet(viewsets.ModelViewSet):
                     'dataset_total_count': dataset.data_count or total,
                     'dataset_quality_score': dataset.quality_score,
                     'dataset_accuracy_score': dataset.accuracy_score,
-                    'sourceProjectId': dataset.source_project_id,
+                    'source_project_id': dataset.source_project_id,
                     'page': page,
                     'size': size,
                     'total': total,
-                    'totalPages': total_pages,
+                    'total_pages': total_pages,
                     'results': [],
                 },
                 status=status.HTTP_200_OK,
@@ -1334,17 +1362,16 @@ class DatasetViewSet(viewsets.ModelViewSet):
             rows.append(
                 {
                     'task_id': task.id,
-                    'task_inner_id': task.inner_id,
-                    'task_status': task.task_status,
-                    'task_data': normalized_data,
                     'file_url': _pick_primary_file_url(normalized_data),
+                    'data_connection': normalized_data,
                     'annotation_count': len(annotations),
-                    'latest_annotation': latest_annotation,
-                    'annotations': annotations,
-                    'task_created_at': task.created_at,
-                    'task_updated_at': task.updated_at,
+                    'annotation_result': (latest_annotation or {}).get('result') or [],
                 }
             )
+
+        if data_only:
+            serialized_rows = [_serialize_data_only_row_values(row) for row in rows]
+            return Response(serialized_rows, status=status.HTTP_200_OK)
 
         return Response(
             {
@@ -1353,11 +1380,11 @@ class DatasetViewSet(viewsets.ModelViewSet):
                 'dataset_total_count': dataset.data_count or total,
                 'dataset_quality_score': dataset.quality_score,
                 'dataset_accuracy_score': dataset.accuracy_score,
-                'sourceProjectId': dataset.source_project_id,
+                'source_project_id': dataset.source_project_id,
                 'page': page,
                 'size': size,
                 'total': total,
-                'totalPages': total_pages,
+                'total_pages': total_pages,
                 'results': rows,
             },
             status=status.HTTP_200_OK,

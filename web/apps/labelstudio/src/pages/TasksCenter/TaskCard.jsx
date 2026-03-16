@@ -32,9 +32,9 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
   const annotationTemplateDisplay = task.annotation_template_display || `${taskType}/${templateName || "-"}`;
 
   // 进度信息
-  const annotationProgress = task.annotation_progress || 0; // 已标注的子任务数
-  const qualityProgress = task.quality_progress || 0; // 已质检的子任务数
-  const totalTasks = task.total_tasks || task.task_number || 0; // 总子任务数
+  const annotationProgress = Number(task.annotation_progress ?? 0); // 已标注的子任务数
+  const qualityProgress = Number(task.quality_progress ?? 0); // 已质检的子任务数
+  const totalTasks = Number(task.total_tasks ?? task.task_number ?? 0); // 总子任务数
   const qualityScore = task.quality_score; // 质量分数（未启动质检为 null/undefined）
   const minQualityScore = task.min_quality_score; // 最低质量分数
   const showQualityScore = qualityProgress > 0 && qualityScore != null;
@@ -188,6 +188,13 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
 
   // 管理员/超级管理员操作栏
   const renderAdminActions = () => {
+    const isAnnotatingLikeState =
+      taskState === "标注中" ||
+      taskState === "ANNOTATING" ||
+      taskState === "整改中" ||
+      taskState === "CORRECTION";
+    const canAdminSubmit = isAnnotatingLikeState && annotationProgress > 0;
+
     // 报告按钮显示条件：审核中、复核中、已完成
     const canShowReport =
       taskState === "审核中" ||
@@ -367,6 +374,57 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
             >
               查看
             </Button>
+            {/* 提交按钮（管理员）：标注中/整改中可见，至少1条已标注才可提交 */}
+            {isAnnotatingLikeState && (
+              <Button
+                onClick={async (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (submitting || !canAdminSubmit) return;
+                  setSubmitting(true);
+                  try {
+                    const result = await api.callApi("tasks-center-submit", {
+                      params: { pk: task.id },
+                      suppressError: true,
+                    });
+                    if (result?.error) {
+                      const errorMessage = result?.response?.error || result?.error || "提交任务失败，请稍后重试";
+                      toast?.show({
+                        message: errorMessage,
+                        type: ToastType.error,
+                        duration: 5000,
+                      });
+                    } else if (result) {
+                      toast?.show({
+                        message: "任务已提交，状态已切换为质检中",
+                        type: ToastType.success,
+                        duration: 3000,
+                      });
+                      if (onTaskStart) {
+                        onTaskStart(task.id);
+                      }
+                    }
+                  } catch (error) {
+                    console.error("提交任务失败:", error);
+                    const errorMessage = error?.response?.error || error?.error || "提交任务失败，请稍后重试";
+                    toast?.show({
+                      message: errorMessage,
+                      type: ToastType.error,
+                      duration: 5000,
+                    });
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                size="small"
+                variant="primary"
+                className={cn("task-card").elem("action-btn").toClassName()}
+                disabled={submitting || !canAdminSubmit}
+                title={!canAdminSubmit ? "至少1个子任务完成标注后才可提交" : undefined}
+              >
+                {submitting ? "提交中..." : "提交"}
+              </Button>
+            )}
             {/* 报告按钮 */}
             {canShowReport && (
               <Button
@@ -453,7 +511,8 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
        taskState === "复检中" || taskState === "RECHECK") &&
       (task.has_correction_tasks > 0);
     const canAnnotate = isAnnotating || isQualityCheckingWithCorrection;
-    const canSubmit = isAnnotating; // 标注中状态可以提交
+    const canSubmit = isAnnotating; // 标注中状态展示提交按钮
+    const isAnnotationCompleted = totalTasks > 0 && annotationProgress >= totalTasks;
 
     // 报告按钮显示条件：审核中、复核中、已完成
     const canShowReport =
@@ -501,6 +560,14 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
               e.preventDefault();
               e.stopPropagation();
               if (submitting || !canSubmit) return;
+              if (!isAnnotationCompleted) {
+                toast?.show({
+                  message: `标注进度未达到100%，请先完成所有标注子任务（当前 ${annotationProgress}/${totalTasks}）`,
+                  type: ToastType.error,
+                  duration: 4000,
+                });
+                return;
+              }
               setSubmitting(true);
               try {
                 const result = await api.callApi("tasks-center-submit", {
@@ -539,7 +606,8 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
             size="small"
             variant="primary"
             className={cn("task-card").elem("action-btn").toClassName()}
-            disabled={submitting || !canSubmit}
+            disabled={submitting || !canSubmit || !isAnnotationCompleted}
+            title={!isAnnotationCompleted ? "标注进度达到100%后才可提交" : undefined}
           >
             {submitting ? "提交中..." : "提交"}
           </Button>

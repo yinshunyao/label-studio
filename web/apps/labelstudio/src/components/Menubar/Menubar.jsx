@@ -11,12 +11,11 @@ import {
   IconGear,
   IconCloudCustom,
   IconConfig,
-  IconFolderOpen,
   IconUserEdit,
   IconUserAdd,
   IconModels,
 } from "@humansignal/icons";
-import { Userpic, ThemeToggle, DropdownTrigger } from "@humansignal/ui";
+import { Userpic, DropdownTrigger } from "@humansignal/ui";
 import { useConfig } from "../../providers/ConfigProvider";
 import { useContextComponent, useFixedLocation } from "../../providers/RoutesProvider";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
@@ -53,7 +52,7 @@ const RightContextMenu = ({ className, ...props }) => {
 };
 
 // 菜单配置 - 两级菜单结构（图标在组件内部创建）
-// 高质量数据集放开展示，仅对管理员(admin)和超级管理员(super_admin)可见；数据集管理菜单隐藏；数据资产、系统设置仅对 管理者(admin) 和 超级管理员(super_admin) 可见
+// 高质量数据集放开展示，仅对管理员(admin)和超级管理员(super_admin)可见；数据集管理菜单隐藏；数据源管理、系统设置仅对 管理者(admin) 和 超级管理员(super_admin) 可见
 const getFullMenuConfig = () => [
   {
     title: "任务管理",
@@ -78,19 +77,20 @@ const getFullMenuConfig = () => [
     ],
   },
   {
-    title: "数据资产",
+    title: "数据源管理",
     key: "dataAssets",
+    path: "/data-sources",
     icon: IconDatasets,
     children: [
-      { title: "业务场景管理", path: "/business-scenarios", page: "BusinessScenariosPage", icon: IconFolderOpen },
       { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage", icon: IconCloudCustom },
       // 数据集管理菜单隐藏
       // { title: "数据集管理", path: "/datasets", page: "DatasetsPage", icon: IconFolderOpen },
     ],
   },
   {
-    title: "高质量数据集",
+    title: "标注成果数据集管理",
     key: "hqDataset",
+    path: "/hq-dataset",
     icon: IconStar,
     children: [
       { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage", icon: IconStar },
@@ -127,7 +127,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     props: {},
   });
 
-  // 根据用户角色过滤菜单：数据资产、高质量数据集、系统设置仅对 管理者(admin) 和 超级管理员(super_admin) 可见
+  // 根据用户角色过滤菜单：数据源管理、高质量数据集、系统设置仅对 管理者(admin) 和 超级管理员(super_admin) 可见
   // 用户未加载或无 role_code 时展示完整菜单，避免左侧菜单树为空
   const menuPermissions = useMemo(() => getUserMenuPermissions(user?.role_code), [user?.role_code]);
   const MENU_CONFIG = useMemo(() => {
@@ -152,6 +152,8 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
         return false;
       });
   }, [user, menuPermissions.tasksCenter, menuPermissions.dataAssets, menuPermissions.hqDataset, menuPermissions.systemSettings]);
+  const directMenuGroupKeys = useMemo(() => new Set(["dataAssets", "hqDataset"]), []);
+  const isDirectMenuGroup = useCallback((group) => directMenuGroupKeys.has(group.key), [directMenuGroupKeys]);
 
   const menubarClass = cn("menu-header");
   const menubarContext = menubarClass.elem("context");
@@ -256,6 +258,9 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   const getBreadcrumbPath = useCallback(() => {
     const path = location.pathname;
     for (const group of MENU_CONFIG) {
+      if (isDirectMenuGroup(group) && group.path && path.startsWith(group.path)) {
+        return group.title;
+      }
       for (const item of group.children) {
         if (path.startsWith(item.path)) {
           return `${group.title} > ${item.title}`;
@@ -263,12 +268,19 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
       }
     }
     return "";
-  }, [location.pathname, MENU_CONFIG]);
+  }, [location.pathname, MENU_CONFIG, isDirectMenuGroup]);
 
   // 获取当前菜单项信息（包括标题和图标）
   const getCurrentMenuItemInfo = useCallback(() => {
     const path = location.pathname;
     for (const group of MENU_CONFIG) {
+      if (isDirectMenuGroup(group) && group.path && path.startsWith(group.path)) {
+        return {
+          title: group.title,
+          icon: group.icon,
+          parent: group.title,
+        };
+      }
       for (const item of group.children) {
         if (path.startsWith(item.path)) {
           return {
@@ -280,7 +292,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
       }
     }
     return null;
-  }, [location.pathname, MENU_CONFIG]);
+  }, [location.pathname, MENU_CONFIG, isDirectMenuGroup]);
 
   // 根据当前菜单项更新页面标题
   useEffect(() => {
@@ -317,7 +329,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
               高质量数据集
             </span>
             <span className={menubarClass.elem("logo-text").mod({ line: "second" }).toClassName()}>
-              建设系统
+              标注系统
             </span>
           </div>
         </div>
@@ -325,26 +337,36 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
           {sidebarOpened ? (
             <Menu>
               {MENU_CONFIG.map((group, groupIndex) => (
-                <Menu.GroupItem
-                  key={groupIndex}
-                  title={group.title}
-                  icon={group.icon ? <group.icon /> : undefined}
-                  expanded={expandedGroups.has(groupIndex)}
-                  onToggle={(newExpanded) => {
-                    toggleGroup(groupIndex);
-                  }}
-                >
-                  {group.children.map((item, itemIndex) => (
-                    <Menu.Item
-                      key={itemIndex}
-                      to={item.path}
-                      exact={item.path === "/tasks-center"}
-                      icon={item.icon ? <item.icon /> : group.icon ? <group.icon /> : undefined}
-                    >
-                      {item.title}
-                    </Menu.Item>
-                  ))}
-                </Menu.GroupItem>
+                isDirectMenuGroup(group) ? (
+                  <Menu.Item
+                    key={groupIndex}
+                    to={group.path}
+                    icon={group.icon ? <group.icon /> : undefined}
+                  >
+                    {group.title}
+                  </Menu.Item>
+                ) : (
+                  <Menu.GroupItem
+                    key={groupIndex}
+                    title={group.title}
+                    icon={group.icon ? <group.icon /> : undefined}
+                    expanded={expandedGroups.has(groupIndex)}
+                    onToggle={(newExpanded) => {
+                      toggleGroup(groupIndex);
+                    }}
+                  >
+                    {group.children.map((item, itemIndex) => (
+                      <Menu.Item
+                        key={itemIndex}
+                        to={item.path}
+                        exact={item.path === "/tasks-center"}
+                        icon={item.icon ? <item.icon /> : group.icon ? <group.icon /> : undefined}
+                      >
+                        {item.title}
+                      </Menu.Item>
+                    ))}
+                  </Menu.GroupItem>
+                )
               ))}
             </Menu>
           ) : (
@@ -354,7 +376,13 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
                 <div
                   key={groupIndex}
                   className={sidebarClass.elem("icon-menu-item").toClassName()}
+                  onClick={() => {
+                    if (isDirectMenuGroup(group) && group.path) {
+                      history.push(group.path);
+                    }
+                  }}
                   onMouseEnter={(e) => {
+                    if (isDirectMenuGroup(group)) return;
                     if (hoverTimeoutRef.current) {
                       clearTimeout(hoverTimeoutRef.current);
                       hoverTimeoutRef.current = null;
@@ -367,6 +395,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
                     setHoveredGroupIndex(groupIndex);
                   }}
                   onMouseLeave={() => {
+                    if (isDirectMenuGroup(group)) return;
                     // 延迟关闭，允许鼠标移动到弹出菜单
                     hoverTimeoutRef.current = setTimeout(() => {
                       setHoveredGroupIndex(null);
@@ -382,7 +411,10 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
           )}
         </div>
         {/* 弹出菜单使用固定定位，渲染在菜单容器外部 */}
-        {!sidebarOpened && hoveredGroupIndex !== null && MENU_CONFIG[hoveredGroupIndex] && (
+        {!sidebarOpened &&
+          hoveredGroupIndex !== null &&
+          MENU_CONFIG[hoveredGroupIndex] &&
+          !isDirectMenuGroup(MENU_CONFIG[hoveredGroupIndex]) && (
           <div
             className={sidebarClass.elem("popup-menu").toClassName()}
             style={{
@@ -458,8 +490,6 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
           </div>
 
           <div className={menubarClass.elem("spacer")} />
-
-          <ThemeToggle />
 
           <div className={menubarClass.elem("user")}>
             <DropdownTrigger

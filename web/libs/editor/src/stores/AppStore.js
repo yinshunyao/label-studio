@@ -357,7 +357,7 @@ export default types
           const isReview = self.hasInterface("review") || entity.canBeReviewed;
           const isUpdate = !isReview && isDefined(entity.pk);
           // no changes were made over previously submitted version — no drafts, no pending changes
-          const noChanges = !entity.history.canUndo && !entity.draftId;
+          const noChanges = !entity.history.canUndo && !entity.draftId && !entity.localUpdate;
           const isUpdateDisabled = isFF(FF_REVIEWER_FLOW) && isUpdate && noChanges;
 
           if (shouldDenyEmptyAnnotation && areResultsEmpty) return;

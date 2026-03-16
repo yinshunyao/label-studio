@@ -15,6 +15,186 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 DEFAULT_GOVERNANCE_API_URL = 'http://203.83.234.27:8098/data-service/api/zlyj'
 MAX_GOVERNANCE_PAGE_SIZE = 100
+MINIO_STORAGE_PREFIX = 'minio-storage://'
+SFTP_STORAGE_PREFIX = 'sftp-storage://'
+FTP_STORAGE_PREFIX = 'ftp-storage://'
+# 网络存储（SFTP/FTP）单次递归扫描最大文件数，防止目录层级过深时长时间阻塞异步任务
+NETWORK_STORAGE_SCAN_MAX_FILES = 50000
+
+
+def _normalize_abs_path(path_value: str) -> str:
+    text = str(path_value or '').strip()
+    if not text:
+        return '/'
+    normalized = '/' + '/'.join([p for p in text.strip('/').split('/') if p])
+    return normalized or '/'
+
+
+def _resolve_network_scan_root(config: Dict[str, Any]) -> str:
+    """Resolve effective scan root for SFTP/FTP.
+
+    Priority:
+    1) connection_config.scan_root_path (explicit)
+    2) connection_config.remote_path + connection_config.preview_path (fallback)
+    3) connection_config.remote_path
+    """
+    explicit_scan_root = str(config.get('scan_root_path', '') or '').strip()
+    if explicit_scan_root:
+        return _normalize_abs_path(explicit_scan_root)
+
+    remote_root = _normalize_abs_path(config.get('remote_path', '/'))
+    preview_path = str(config.get('preview_path', '') or '').strip().strip('/')
+    if preview_path:
+        return _normalize_abs_path(f'{remote_root}/{preview_path}')
+    return remote_root
+
+
+def _normalize_network_relative_path_for_persistence(
+    config: Dict[str, Any],
+    raw_relative_path: str,
+    storage_type: str,
+    data_source_id: int = None,
+) -> str:
+    """Normalize scanned/selected network file path to be relative to remote_path.
+
+    Why:
+    - Recursive scans may run from scan_root_path (selected subdirectory), so returned
+      relative_path can be relative to scan root instead of remote_path.
+    - Persisted data_file path must always be relative to remote_path, otherwise preview
+      reconstruction (remote_path + relative_path) will point to wrong location.
+    """
+    if storage_type == 'sftp':
+        rel_path = extract_sftp_file_path(raw_relative_path, data_source_id=data_source_id) or str(raw_relative_path or '').strip()
+    elif storage_type == 'ftp':
+        rel_path = extract_ftp_file_path(raw_relative_path, data_source_id=data_source_id) or str(raw_relative_path or '').strip()
+    else:
+        rel_path = str(raw_relative_path or '').strip()
+
+    if not rel_path:
+        return ''
+
+    rel_path = rel_path.replace('\\', '/').strip()
+    remote_root = _normalize_abs_path(config.get('remote_path', '/'))
+    effective_scan_root = _resolve_network_scan_root(config)
+
+    # If upstream accidentally passed absolute path, map it back to remote-relative path.
+    if rel_path.startswith('/'):
+        abs_candidate = _normalize_abs_path(rel_path)
+        remote_prefix = remote_root.rstrip('/')
+        scan_prefix = effective_scan_root.rstrip('/')
+        if remote_prefix and abs_candidate.startswith(remote_prefix + '/'):
+            rel_path = abs_candidate[len(remote_prefix) + 1:]
+        elif scan_prefix and abs_candidate.startswith(scan_prefix + '/'):
+            rel_path = abs_candidate[len(scan_prefix) + 1:]
+        else:
+            rel_path = abs_candidate.lstrip('/')
+
+    rel_path = rel_path.strip('/')
+
+    # If scan root is deeper than remote root, prepend the missing prefix segment.
+    remote_prefix = remote_root.rstrip('/')
+    scan_prefix = effective_scan_root.rstrip('/')
+    missing_prefix = ''
+    if scan_prefix and remote_prefix and scan_prefix.startswith(remote_prefix + '/'):
+        missing_prefix = scan_prefix[len(remote_prefix) + 1:].strip('/')
+    elif scan_prefix and remote_prefix == '/' and scan_prefix != '/':
+        missing_prefix = scan_prefix.lstrip('/')
+
+    if missing_prefix and rel_path and rel_path != missing_prefix and not rel_path.startswith(missing_prefix + '/'):
+        rel_path = f'{missing_prefix}/{rel_path}'
+
+    return rel_path.strip('/')
+
+
+def format_minio_storage_path(data_source_id: int, object_path: str) -> str:
+    # Always normalize first to prevent duplicated prefixes from being persisted.
+    normalized = extract_minio_object_path(object_path, data_source_id=data_source_id)
+    return f'{MINIO_STORAGE_PREFIX}{data_source_id}/{normalized}' if normalized else f'{MINIO_STORAGE_PREFIX}{data_source_id}'
+
+
+def extract_minio_object_path(path: str, data_source_id: int = None) -> str:
+    raw = str(path or '').strip()
+    if not raw:
+        return ''
+    current = raw
+    # Tolerate legacy duplicated nested prefixes, e.g.
+    # minio-storage://38/minio-storage://38/coco8/a.jpg
+    for _ in range(5):
+        if not current.startswith(MINIO_STORAGE_PREFIX):
+            break
+        content = current[len(MINIO_STORAGE_PREFIX):]
+        if '/' not in content:
+            return ''
+        source_id_part, object_path = content.split('/', 1)
+        if data_source_id is not None and source_id_part != str(data_source_id):
+            return ''
+        current = object_path.strip()
+    return current.strip().lstrip('/')
+
+
+def _extract_network_storage_path(path: str, prefix: str, data_source_id: int = None) -> str:
+    """Generic helper to extract relative file path from sftp-storage:// or ftp-storage:// paths."""
+    raw = str(path or '').strip()
+    if not raw:
+        return ''
+    current = raw
+    for _ in range(5):
+        if not current.startswith(prefix):
+            break
+        content = current[len(prefix):]
+        if '/' not in content:
+            return ''
+        source_id_part, file_path = content.split('/', 1)
+        if data_source_id is not None and source_id_part != str(data_source_id):
+            return ''
+        current = file_path.strip()
+    return current.strip().lstrip('/')
+
+
+def format_sftp_storage_path(data_source_id: int, file_path: str) -> str:
+    normalized = _extract_network_storage_path(file_path, SFTP_STORAGE_PREFIX, data_source_id=data_source_id)
+    return f'{SFTP_STORAGE_PREFIX}{data_source_id}/{normalized}' if normalized else f'{SFTP_STORAGE_PREFIX}{data_source_id}'
+
+
+def extract_sftp_file_path(path: str, data_source_id: int = None) -> str:
+    return _extract_network_storage_path(path, SFTP_STORAGE_PREFIX, data_source_id=data_source_id)
+
+
+def format_ftp_storage_path(data_source_id: int, file_path: str) -> str:
+    normalized = _extract_network_storage_path(file_path, FTP_STORAGE_PREFIX, data_source_id=data_source_id)
+    return f'{FTP_STORAGE_PREFIX}{data_source_id}/{normalized}' if normalized else f'{FTP_STORAGE_PREFIX}{data_source_id}'
+
+
+def extract_ftp_file_path(path: str, data_source_id: int = None) -> str:
+    return _extract_network_storage_path(path, FTP_STORAGE_PREFIX, data_source_id=data_source_id)
+
+
+def _create_minio_client(config: Dict[str, Any]):
+    from minio import Minio
+
+    def _to_bool(value: Any, default: bool = False) -> bool:
+        if isinstance(value, bool):
+            return value
+        if value is None:
+            return default
+        text = str(value).strip().lower()
+        if text in {'1', 'true', 'yes', 'y', 'on'}:
+            return True
+        if text in {'0', 'false', 'no', 'n', 'off'}:
+            return False
+        return default
+
+    endpoint = str(config.get('endpoint', '')).strip()
+    access_key = str(config.get('access_key', '')).strip()
+    secret_key = str(config.get('secret_key', '')).strip()
+    if not endpoint or not access_key or not secret_key:
+        raise ValueError('MinIO配置不完整')
+    endpoint_no_schema = endpoint.replace('http://', '').replace('https://', '').strip().strip('/')
+    # Keep only host:port in case users accidentally paste a path.
+    endpoint_no_schema = endpoint_no_schema.split('/', 1)[0].strip()
+    # secure 默认 false，优先读取显式配置
+    secure = _to_bool(config.get('secure', False), default=False)
+    return Minio(endpoint_no_schema, access_key=access_key, secret_key=secret_key, secure=secure)
 def get_data_root_dir():
     """Get the data root directory for local storage
     
@@ -53,6 +233,8 @@ def test_storage_connection(data_source) -> Dict[str, Any]:
             return test_minio_storage(config)
         elif storage_type == 'sftp':
             return test_sftp_storage(config)
+        elif storage_type == 'ftp':
+            return test_ftp_storage(config)
         elif storage_type == 'client':
             return {'success': True, 'message': '客户端上传无需连接测试'}
         elif storage_type == 'governance_platform':
@@ -118,29 +300,22 @@ def test_local_storage(config: Dict, data_source=None) -> Dict[str, Any]:
 def test_minio_storage(config: Dict) -> Dict[str, Any]:
     """Test MinIO storage connection"""
     try:
-        from minio import Minio
         from minio.error import S3Error
-        
-        endpoint = config.get('endpoint', '')
-        access_key = config.get('access_key', '')
-        secret_key = config.get('secret_key', '')
+
         bucket_name = config.get('bucket_name', '')
-        
-        if not all([endpoint, access_key, secret_key, bucket_name]):
+
+        if not bucket_name:
             return {'success': False, 'error': 'MinIO配置不完整'}
-        
-        # Remove http:// or https:// from endpoint
-        endpoint = endpoint.replace('http://', '').replace('https://', '')
-        use_secure = config.get('endpoint', '').startswith('https://')
-        
-        client = Minio(endpoint, access_key=access_key, secret_key=secret_key, secure=use_secure)
+
+        client = _create_minio_client(config)
         
         # Test connection by checking if bucket exists
         if not client.bucket_exists(bucket_name):
             return {'success': False, 'error': f'存储桶不存在: {bucket_name}'}
         
-        # Try to list objects
-        objects = list(client.list_objects(bucket_name, recursive=False, max_keys=10))
+        # Try to list objects (MinIO SDK does not support max_keys; use islice to limit)
+        import itertools
+        objects = list(itertools.islice(client.list_objects(bucket_name, recursive=False), 10))
         return {'success': True, 'message': f'连接成功，存储桶 {bucket_name} 可访问'}
     except ImportError:
         return {'success': False, 'error': 'MinIO客户端库未安装'}
@@ -150,44 +325,122 @@ def test_minio_storage(config: Dict) -> Dict[str, Any]:
         return {'success': False, 'error': f'连接失败: {str(e)}'}
 
 
+def _load_private_key_obj(key_content: str, passphrase: str = None):
+    """Load a paramiko PKey object from PEM content, auto-detecting key type.
+
+    Supports RSA, Ed25519, ECDSA (nistp256/nistp384/nistp521), and DSS keys.
+    """
+    import io
+    import paramiko
+
+    pem = key_content.strip()
+    if not pem:
+        raise ValueError('私钥内容为空')
+
+    passphrase_bytes = passphrase.encode() if passphrase else None
+    key_classes = [
+        paramiko.Ed25519Key,
+        paramiko.ECDSAKey,
+        paramiko.RSAKey,
+        paramiko.DSSKey,
+    ]
+    last_exc = None
+    for cls in key_classes:
+        try:
+            key_file = io.StringIO(pem)
+            return cls.from_private_key(key_file, password=passphrase_bytes)
+        except Exception as exc:
+            last_exc = exc
+    raise ValueError(
+        f'无法识别私钥格式，请确认是有效的 PEM 格式私钥（RSA / ECDSA / Ed25519）。原始错误：{last_exc}'
+    )
+
+
+def _create_sftp_connection(config: Dict[str, Any]):
+    """Create and return (ssh, sftp) from config. Caller must close both."""
+    import paramiko
+
+    host = str(config.get('host', '')).strip()
+    port = int(config.get('port', 22) or 22)
+    username = str(config.get('username', '')).strip()
+    password = str(config.get('password', '') or '')
+    private_key = str(config.get('private_key', '') or '')
+    private_key_passphrase = str(config.get('private_key_passphrase', '') or '')
+
+    if not host or not username:
+        raise ValueError('SFTP配置不完整：host 和 username 为必填项')
+
+    ssh = paramiko.SSHClient()
+    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+    if private_key:
+        # 私钥可以是文件路径或直接粘贴的 PEM 内容；支持 RSA/ECDSA/Ed25519/DSS
+        if os.path.isfile(private_key):
+            with open(private_key, 'r', encoding='utf-8') as fp:
+                pkey = _load_private_key_obj(fp.read(), passphrase=private_key_passphrase or None)
+        else:
+            pkey = _load_private_key_obj(private_key, passphrase=private_key_passphrase or None)
+        ssh.connect(hostname=host, port=port, username=username, pkey=pkey, timeout=10,
+                    look_for_keys=False, allow_agent=False)
+    elif password:
+        # look_for_keys=False, allow_agent=False：禁止自动尝试本机 ~/.ssh/ 密钥和 SSH agent，
+        # 避免密钥认证失败后影响后续密码认证（阿里云等严格 SSH 配置服务器常见问题）
+        ssh.connect(hostname=host, port=port, username=username, password=password, timeout=10,
+                    look_for_keys=False, allow_agent=False)
+    else:
+        raise ValueError('SFTP配置不完整：必须提供密码或私钥')
+
+    sftp = ssh.open_sftp()
+    return ssh, sftp
+
+
 def test_sftp_storage(config: Dict) -> Dict[str, Any]:
     """Test SFTP storage connection"""
     try:
-        import paramiko
-        
-        host = config.get('host', '')
-        port = config.get('port', 22)
-        username = config.get('username', '')
-        password = config.get('password', '')
-        private_key = config.get('private_key', '')
-        remote_path = config.get('remote_path', '/')
-        
-        if not all([host, username]):
-            return {'success': False, 'error': 'SFTP配置不完整'}
-        
-        ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        
+        import paramiko  # noqa: ensure import error is caught
+
+        remote_path = str(config.get('remote_path', '/') or '/').strip() or '/'
+        ssh, sftp = _create_sftp_connection(config)
         try:
-            if private_key:
-                # Use private key authentication
-                key = paramiko.RSAKey.from_private_key_file(private_key) if os.path.isfile(private_key) else paramiko.RSAKey.from_private_key(private_key.encode())
-                ssh.connect(hostname=host, port=port, username=username, pkey=key, timeout=10)
-            elif password:
-                ssh.connect(hostname=host, port=port, username=username, password=password, timeout=10)
-            else:
-                return {'success': False, 'error': '必须提供密码或私钥'}
-            
-            sftp = ssh.open_sftp()
-            try:
-                sftp.listdir(remote_path)
-                return {'success': True, 'message': f'连接成功，远程路径 {remote_path} 可访问'}
-            finally:
-                sftp.close()
+            sftp.listdir(remote_path)
+            return {'success': True, 'message': f'连接成功，远程路径 {remote_path} 可访问'}
         finally:
+            sftp.close()
             ssh.close()
     except ImportError:
         return {'success': False, 'error': 'paramiko库未安装'}
+    except Exception as e:
+        return {'success': False, 'error': f'连接失败: {str(e)}'}
+
+
+def test_ftp_storage(config: Dict) -> Dict[str, Any]:
+    """Test FTP storage connection"""
+    try:
+        import ftplib
+
+        host = str(config.get('host', '')).strip()
+        port = int(config.get('port', 21) or 21)
+        username = str(config.get('username', '') or '')
+        password = str(config.get('password', '') or '')
+        remote_path = str(config.get('remote_path', '/') or '/').strip() or '/'
+
+        if not host:
+            return {'success': False, 'error': 'FTP配置不完整：host 为必填项'}
+
+        ftp = ftplib.FTP()
+        ftp.connect(host, port, timeout=10)
+        try:
+            ftp.login(username, password)
+            ftp.cwd(remote_path)
+            ftp.nlst()
+            return {'success': True, 'message': f'连接成功，远程路径 {remote_path} 可访问'}
+        finally:
+            try:
+                ftp.quit()
+            except Exception:
+                ftp.close()
+    except ImportError:
+        return {'success': False, 'error': 'ftplib库不可用'}
     except Exception as e:
         return {'success': False, 'error': f'连接失败: {str(e)}'}
 
@@ -341,10 +594,15 @@ def list_storage_files(
     limit: int = 100,
     recursive: bool = False,
     preview_file_filter: Optional[str] = None,
+    current_path: Optional[str] = None,
+    preview_connection_config: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """List files from a data source. When recursive=True (local only), list files in all subdirectories."""
     storage_type = data_source.storage_type
     config = dict(data_source.get_decrypted_config() or {})
+    if isinstance(preview_connection_config, dict) and preview_connection_config:
+        # 仅用于本次预览，覆盖同名字段，不回写数据库配置
+        config.update(preview_connection_config)
     if preview_file_filter is not None:
         # 仅用于本次预览，不回写数据库配置
         config['file_filter'] = preview_file_filter
@@ -355,9 +613,16 @@ def list_storage_files(
                 return list_local_files_recursive(config, limit, data_source)
             return list_local_files(config, limit, data_source)
         elif storage_type == 'minio':
-            return list_minio_files(config, limit)
+            return list_minio_files(
+                config,
+                limit=limit,
+                current_path=current_path or '',
+                recursive=recursive,
+            )
         elif storage_type == 'sftp':
-            return list_sftp_files(config, limit)
+            return list_sftp_files(config, limit, current_path=current_path or '', recursive=recursive)
+        elif storage_type == 'ftp':
+            return list_ftp_files(config, limit, current_path=current_path or '', recursive=recursive)
         elif storage_type == 'client':
             # 客户端上传类型：从connection_config中获取已上传的文件列表
             uploaded_files = config.get('uploaded_files', [])
@@ -572,79 +837,412 @@ def list_local_files_recursive(config: Dict, limit: int = 5000, data_source=None
         return {'success': False, 'error': str(e), 'files': [], 'total': 0}
 
 
-def list_minio_files(config: Dict, limit: int = 100) -> Dict[str, Any]:
-    """List files from MinIO storage"""
+def list_minio_files(config: Dict, limit: int = 100, current_path: str = '', recursive: bool = False) -> Dict[str, Any]:
+    """List files from MinIO storage with local-like directory navigation.
+
+    Non-recursive mode (default for preview/browse):
+      MinIO SDK returns files at the current prefix level AND common-prefix directory
+      markers (object_name ends with '/').  Directory markers are surfaced as directory
+      entries so the frontend can drill down into them.
+
+    Recursive mode (used for scan):
+      All objects are returned flat; directories are inferred from path segments.
+    """
     try:
-        from minio import Minio
-        
-        endpoint = config.get('endpoint', '')
-        access_key = config.get('access_key', '')
-        secret_key = config.get('secret_key', '')
-        bucket_name = config.get('bucket_name', '')
-        prefix = config.get('prefix', '')
-        
-        endpoint = endpoint.replace('http://', '').replace('https://', '')
-        use_secure = config.get('endpoint', '').startswith('https://')
-        
-        client = Minio(endpoint, access_key=access_key, secret_key=secret_key, secure=use_secure)
-        
+        bucket_name = str(config.get('bucket_name', '')).strip()
+        if not bucket_name:
+            return {'success': False, 'error': 'MinIO bucket_name 不能为空', 'files': []}
+
+        client = _create_minio_client(config)
+        root_prefix = str(config.get('prefix', '')).strip().strip('/')
+        nav_path = extract_minio_object_path(str(current_path or '').strip()).strip('/')
+        base_prefix = '/'.join([p for p in [root_prefix, nav_path] if p]).strip('/')
+        list_prefix = f'{base_prefix}/' if base_prefix else ''
+
+        pattern = parse_file_filter_to_regex(config.get('file_filter', ''))
         files = []
-        for obj in client.list_objects(bucket_name, prefix=prefix, recursive=False):
+        directories = []
+        seen_dirs = set()
+
+        for obj in client.list_objects(bucket_name, prefix=list_prefix, recursive=recursive):
+            object_name = str(getattr(obj, 'object_name', '') or '').strip()
+            if not object_name:
+                continue
+
+            # ----------------------------------------------------------------
+            # Directory marker: MinIO non-recursive listing returns common
+            # prefixes with object_name ending in '/' (and is_dir=True).
+            # ----------------------------------------------------------------
+            is_dir_marker = getattr(obj, 'is_dir', False) or object_name.endswith('/')
+            if is_dir_marker and not recursive:
+                dir_full = object_name.rstrip('/')
+                # Strip root_prefix to get path relative to bucket root
+                rel_from_root = dir_full
+                if root_prefix and rel_from_root.startswith(root_prefix + '/'):
+                    rel_from_root = rel_from_root[len(root_prefix) + 1:]
+                rel_from_root = rel_from_root.lstrip('/')
+                if not rel_from_root:
+                    continue
+
+                # Strip nav_path to get the immediate segment name
+                rel_from_base = rel_from_root
+                if nav_path:
+                    nav_prefix_str = f'{nav_path}/'
+                    if rel_from_base.startswith(nav_prefix_str):
+                        rel_from_base = rel_from_base[len(nav_prefix_str):]
+                rel_from_base = rel_from_base.lstrip('/')
+                if not rel_from_base or '/' in rel_from_base:
+                    # Nested dir beyond current level; skip
+                    continue
+
+                dir_relative_path = f'{nav_path}/{rel_from_base}' if nav_path else rel_from_base
+                if dir_relative_path not in seen_dirs:
+                    seen_dirs.add(dir_relative_path)
+                    directories.append({
+                        'name': rel_from_base,
+                        'type': 'directory',
+                        'size': 0,
+                        'last_modified': obj.last_modified.timestamp() if getattr(obj, 'last_modified', None) else 0,
+                        'relative_path': dir_relative_path,
+                        'isDirectory': True,
+                    })
+                continue
+
+            # Skip directory markers in recursive mode (they are not real objects)
+            if is_dir_marker:
+                continue
+
+            # ----------------------------------------------------------------
+            # Regular file object
+            # ----------------------------------------------------------------
+            rel_from_root = object_name
+            if root_prefix and rel_from_root.startswith(root_prefix + '/'):
+                rel_from_root = rel_from_root[len(root_prefix) + 1:]
+            rel_from_root = rel_from_root.lstrip('/')
+            if not rel_from_root:
+                continue
+
+            if recursive:
+                filename = Path(rel_from_root).name
+                if pattern and not pattern.match(filename):
+                    continue
+                files.append({
+                    'name': filename,
+                    'type': 'file',
+                    'file_type': Path(filename).suffix.lstrip('.') or 'unknown',
+                    'size': getattr(obj, 'size', 0) or 0,
+                    'last_modified': obj.last_modified.timestamp() if getattr(obj, 'last_modified', None) else 0,
+                    'relative_path': rel_from_root,
+                    'isDirectory': False,
+                })
+                if len(files) >= limit:
+                    break
+                continue
+
+            rel_from_base = rel_from_root
+            if nav_path:
+                nav_prefix = f'{nav_path}/'
+                if rel_from_base.startswith(nav_prefix):
+                    rel_from_base = rel_from_base[len(nav_prefix):]
+            rel_from_base = rel_from_base.lstrip('/')
+            if not rel_from_base:
+                continue
+
+            # Infer intermediate directory (fallback for SDKs that don't emit
+            # common-prefix markers even in non-recursive mode)
+            if '/' in rel_from_base:
+                first_segment = rel_from_base.split('/', 1)[0]
+                dir_relative_path = f'{nav_path}/{first_segment}' if nav_path else first_segment
+                if dir_relative_path not in seen_dirs:
+                    seen_dirs.add(dir_relative_path)
+                    directories.append({
+                        'name': first_segment,
+                        'type': 'directory',
+                        'size': 0,
+                        'last_modified': obj.last_modified.timestamp() if getattr(obj, 'last_modified', None) else 0,
+                        'relative_path': dir_relative_path,
+                        'isDirectory': True,
+                    })
+                continue
+
+            filename = rel_from_base
+            if pattern and not pattern.match(filename):
+                continue
+            file_relative_path = f'{nav_path}/{filename}' if nav_path else filename
             files.append({
-                'name': obj.object_name,
-                'type': Path(obj.object_name).suffix or 'unknown',
-                'size': obj.size,
-                'last_modified': obj.last_modified.timestamp() if obj.last_modified else 0,
+                'name': filename,
+                'type': 'file',
+                'file_type': Path(filename).suffix.lstrip('.') or 'unknown',
+                'size': getattr(obj, 'size', 0) or 0,
+                'last_modified': obj.last_modified.timestamp() if getattr(obj, 'last_modified', None) else 0,
+                'relative_path': file_relative_path,
+                'isDirectory': False,
             })
-            if len(files) >= limit:
+            if len(files) + len(directories) >= limit:
                 break
-        
-        return {'success': True, 'files': files, 'total': len(files)}
+
+        return {
+            'success': True,
+            'files': files,
+            'directories': directories,
+            'total': len(files) if recursive else (len(files) + len(directories)),
+            'path': nav_path,
+        }
     except Exception as e:
         return {'success': False, 'error': str(e), 'files': []}
 
 
-def list_sftp_files(config: Dict, limit: int = 100) -> Dict[str, Any]:
-    """List files from SFTP storage"""
+def list_sftp_files(config: Dict, limit: int = 100, current_path: str = '', recursive: bool = False) -> Dict[str, Any]:
+    """List files from SFTP storage with directory navigation support.
+
+    Non-recursive mode: list immediate children of (remote_path / current_path),
+    returning both directory and file entries for drill-down navigation.
+
+    Recursive mode (used for scan/step-5): traverse all subdirectories and return
+    a flat file list with paths relative to remote_path.
+    """
+    import stat as stat_mod
+
     try:
-        import paramiko
-        
-        host = config.get('host', '')
-        port = config.get('port', 22)
-        username = config.get('username', '')
-        password = config.get('password', '')
-        private_key = config.get('private_key', '')
-        remote_path = config.get('remote_path', '/')
-        
-        ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        
+        import paramiko  # noqa: ensure import error is caught
+
+        # 递归模式（步骤5文件选择）优先使用有效扫描根目录（scan_root_path -> remote_path+preview_path -> remote_path）；
+        # 非递归模式（步骤4目录下钻）仍使用 remote_path 作为浏览根目录。
+        if recursive:
+            root_path = _resolve_network_scan_root(config).rstrip('/')
+        else:
+            root_path = _normalize_abs_path(config.get('remote_path', '/')).rstrip('/')
+        nav_path = str(current_path or '').strip().strip('/')
+        list_dir = '/'.join([p for p in [root_path, nav_path] if p]) or '/'
+        pattern = parse_file_filter_to_regex(config.get('file_filter', ''))
+
+        ssh, sftp = _create_sftp_connection(config)
+        files = []
+        directories = []
         try:
-            if private_key:
-                key = paramiko.RSAKey.from_private_key_file(private_key) if os.path.isfile(private_key) else paramiko.RSAKey.from_private_key(private_key.encode())
-                ssh.connect(hostname=host, port=port, username=username, pkey=key, timeout=10)
+            if recursive:
+                def _walk_sftp(dir_path: str, rel_prefix: str):
+                    if len(files) >= limit:
+                        return
+                    try:
+                        for attr in sftp.listdir_attr(dir_path):
+                            if len(files) >= limit:
+                                return
+                            name = attr.filename
+                            child_full = f'{dir_path}/{name}'
+                            child_rel = f'{rel_prefix}/{name}' if rel_prefix else name
+                            if stat_mod.S_ISDIR(attr.st_mode or 0):
+                                _walk_sftp(child_full, child_rel)
+                            elif stat_mod.S_ISREG(attr.st_mode or 0):
+                                if pattern and not pattern.match(name):
+                                    continue
+                                files.append({
+                                    'name': name,
+                                    'type': 'file',
+                                    'file_type': Path(name).suffix.lstrip('.') or 'unknown',
+                                    'size': int(attr.st_size or 0),
+                                    'last_modified': float(attr.st_mtime or 0),
+                                    'relative_path': child_rel,
+                                    'isDirectory': False,
+                                })
+                    except (IOError, OSError):
+                        pass
+
+                _walk_sftp(list_dir, nav_path)
+                return {'success': True, 'files': files, 'total': len(files)}
+
             else:
-                ssh.connect(hostname=host, port=port, username=username, password=password, timeout=10)
-            
-            sftp = ssh.open_sftp()
-            files = []
-            try:
-                for item in sftp.listdir_attr(remote_path):
-                    if item.st_mode & 0o100000:  # Regular file
-                        files.append({
-                            'name': item.filename,
-                            'type': Path(item.filename).suffix or 'unknown',
-                            'size': item.st_size,
-                            'last_modified': item.st_mtime,
+                for attr in sftp.listdir_attr(list_dir):
+                    name = attr.filename
+                    child_rel = f'{nav_path}/{name}' if nav_path else name
+                    if stat_mod.S_ISDIR(attr.st_mode or 0):
+                        directories.append({
+                            'name': name,
+                            'type': 'directory',
+                            'size': 0,
+                            'last_modified': float(attr.st_mtime or 0),
+                            'relative_path': child_rel,
+                            'isDirectory': True,
                         })
-                        if len(files) >= limit:
-                            break
-            finally:
-                sftp.close()
-            
-            return {'success': True, 'files': files, 'total': len(files)}
+                    elif stat_mod.S_ISREG(attr.st_mode or 0):
+                        if pattern and not pattern.match(name):
+                            continue
+                        files.append({
+                            'name': name,
+                            'type': 'file',
+                            'file_type': Path(name).suffix.lstrip('.') or 'unknown',
+                            'size': int(attr.st_size or 0),
+                            'last_modified': float(attr.st_mtime or 0),
+                            'relative_path': child_rel,
+                            'isDirectory': False,
+                        })
+                    if len(files) + len(directories) >= limit:
+                        break
+
+                return {
+                    'success': True,
+                    'files': files,
+                    'directories': directories,
+                    'total': len(files) + len(directories),
+                    'path': nav_path,
+                }
         finally:
-            ssh.close()
+            try:
+                sftp.close()
+            except Exception:
+                pass
+            try:
+                ssh.close()
+            except Exception:
+                pass
+    except ImportError:
+        return {'success': False, 'error': 'paramiko库未安装', 'files': []}
+    except Exception as e:
+        return {'success': False, 'error': str(e), 'files': []}
+
+
+def list_ftp_files(config: Dict, limit: int = 100, current_path: str = '', recursive: bool = False) -> Dict[str, Any]:
+    """List files from FTP storage with directory navigation support.
+
+    Non-recursive mode: list immediate children of (remote_path / current_path).
+    Recursive mode: traverse all subdirectories, return flat file list.
+    """
+    try:
+        import ftplib
+
+        # 递归模式（步骤5文件选择）优先使用有效扫描根目录（scan_root_path -> remote_path+preview_path -> remote_path）；
+        # 非递归模式（步骤4目录下钻）仍使用 remote_path 作为浏览根目录。
+        # rstrip('/') 统一去掉末尾斜杠，但若原始路径就是 '/' 则 root_base='', 后续确保绝对路径
+        root_base = (
+            _resolve_network_scan_root(config) if recursive else _normalize_abs_path(config.get('remote_path', '/'))
+        ).rstrip('/')
+        nav_path = str(current_path or '').strip().strip('/')
+        list_dir = f'{root_base}/{nav_path}' if nav_path else (root_base or '/')
+        pattern = parse_file_filter_to_regex(config.get('file_filter', ''))
+
+        host = str(config.get('host', '')).strip()
+        port = int(config.get('port', 21) or 21)
+        username = str(config.get('username', '') or '')
+        password = str(config.get('password', '') or '')
+
+        if not host:
+            return {'success': False, 'error': 'FTP配置不完整：host 为必填项', 'files': []}
+
+        ftp = ftplib.FTP()
+        ftp.connect(host, port, timeout=10)
+        ftp.login(username, password)
+
+        files = []
+        directories = []
+
+        def _get_entries(dir_path: str):
+            """Return list of (name, is_dir) for dir_path using MLSD or fallback."""
+            entries = []
+            try:
+                for name, facts in ftp.mlsd(dir_path):
+                    if name in ('.', '..'):
+                        continue
+                    is_dir = facts.get('type', '').lower() == 'dir'
+                    size = int(facts.get('size', 0) or 0)
+                    mtime_str = facts.get('modify', '')
+                    try:
+                        from datetime import datetime as _dt
+                        mtime = _dt.strptime(mtime_str, '%Y%m%d%H%M%S').timestamp() if mtime_str else 0.0
+                    except Exception:
+                        mtime = 0.0
+                    entries.append((name, is_dir, size, mtime))
+                return entries
+            except ftplib.error_perm:
+                pass
+
+            # Fallback: use NLST + cwd to detect directories
+            try:
+                names = ftp.nlst(dir_path)
+            except ftplib.error_perm:
+                return []
+            for full_name in names:
+                name = Path(full_name).name
+                if not name or name in ('.', '..'):
+                    continue
+                is_dir = False
+                try:
+                    saved = ftp.pwd()
+                    ftp.cwd(f'{dir_path.rstrip("/")}/{name}')
+                    ftp.cwd(saved)
+                    is_dir = True
+                except ftplib.error_perm:
+                    pass
+                entries.append((name, is_dir, 0, 0.0))
+            return entries
+
+        try:
+            if recursive:
+                def _walk_ftp(dir_path: str, rel_prefix: str):
+                    if len(files) >= limit:
+                        return
+                    for name, is_dir, size, mtime in _get_entries(dir_path):
+                        if len(files) >= limit:
+                            return
+                        child_rel = f'{rel_prefix}/{name}' if rel_prefix else name
+                        if is_dir:
+                            _walk_ftp(f'{dir_path.rstrip("/")}/{name}', child_rel)
+                        else:
+                            if pattern and not pattern.match(name):
+                                continue
+                            files.append({
+                                'name': name,
+                                'type': 'file',
+                                'file_type': Path(name).suffix.lstrip('.') or 'unknown',
+                                'size': size,
+                                'last_modified': mtime,
+                                'relative_path': child_rel,
+                                'isDirectory': False,
+                            })
+
+                _walk_ftp(list_dir, nav_path)
+                return {'success': True, 'files': files, 'total': len(files)}
+
+            else:
+                for name, is_dir, size, mtime in _get_entries(list_dir):
+                    child_rel = f'{nav_path}/{name}' if nav_path else name
+                    if is_dir:
+                        directories.append({
+                            'name': name,
+                            'type': 'directory',
+                            'size': 0,
+                            'last_modified': mtime,
+                            'relative_path': child_rel,
+                            'isDirectory': True,
+                        })
+                    else:
+                        if pattern and not pattern.match(name):
+                            continue
+                        files.append({
+                            'name': name,
+                            'type': 'file',
+                            'file_type': Path(name).suffix.lstrip('.') or 'unknown',
+                            'size': size,
+                            'last_modified': mtime,
+                            'relative_path': child_rel,
+                            'isDirectory': False,
+                        })
+                    if len(files) + len(directories) >= limit:
+                        break
+
+                return {
+                    'success': True,
+                    'files': files,
+                    'directories': directories,
+                    'total': len(files) + len(directories),
+                    'path': nav_path,
+                }
+        finally:
+            try:
+                ftp.quit()
+            except Exception:
+                ftp.close()
+    except ImportError:
+        return {'success': False, 'error': 'ftplib库不可用', 'files': []}
     except Exception as e:
         return {'success': False, 'error': str(e), 'files': []}
 
@@ -700,7 +1298,7 @@ def get_category_file_extensions(category: str) -> List[str]:
         'audio': ['.mp3', '.wav', '.flac', '.aac', '.ogg', '.wma', '.m4a'],
         'video': ['.mp4', '.avi', '.mov', '.wmv', '.flv', '.mkv', '.webm', '.m4v'],
         'table': ['.xlsx', '.xls', '.csv', '.tsv'],
-        'point_cloud': ['.ply', '.pcd', '.las', '.laz', '.xyz', '.pts'],
+        'point_cloud': ['.pcd', '.ply', '.las', '.laz', '.xyz', '.pts', '.e57', '.obj'],
         'structure': ['.json', '.xml', '.yaml', '.yml'],
     }
     return category_extensions.get(category.lower(), [])
@@ -725,7 +1323,7 @@ def get_default_file_filter_for_category(category: str) -> str:
         'audio': '*.mp3,*.wav,*.flac,*.aac,*.ogg,*.wma,*.m4a',
         'video': '*.mp4,*.avi,*.mov,*.wmv,*.flv,*.mkv,*.webm,*.m4v',
         'table': '*.xlsx,*.xls,*.csv,*.tsv',
-        'point_cloud': '*.ply,*.pcd,*.las,*.laz,*.xyz,*.pts',
+        'point_cloud': '*.pcd,*.ply,*.las,*.laz,*.xyz,*.pts,*.e57,*.obj',
         # 结构化数据不再按后缀做硬限制，默认全量可见
         'structure': '*',
     }
@@ -743,6 +1341,7 @@ def get_default_file_filter_for_data_structure(data_structure: str) -> str:
         'time_series': '*.csv,*.tsv,*.json,*.jsonl',
         'time_series_multi': '*.csv,*.tsv,*.json,*.jsonl',
         'text_info': '*.txt,*.md,*.log,*.json,*.jsonl',
+        'point_matrix_3d': '*.pcd,*.ply,*.las,*.laz,*.xyz,*.pts,*.e57,*.obj',
     }
     return default_filters.get(str(data_structure).lower(), '')
 
@@ -801,6 +1400,38 @@ def _resolve_scanned_local_file_path(data_source, storage_type: str, relative_pa
         return None
 
 
+def _read_minio_object_bytes(data_source, relative_path: str) -> Optional[bytes]:
+    object_path = extract_minio_object_path(relative_path, data_source_id=getattr(data_source, 'id', None))
+    if not object_path:
+        return None
+
+    config = data_source.get_decrypted_config() or {}
+    bucket_name = str(config.get('bucket_name', '')).strip()
+    if not bucket_name:
+        return None
+
+    root_prefix = str(config.get('prefix', '')).strip().strip('/')
+    full_object_name = '/'.join([p for p in [root_prefix, object_path] if p]).strip('/')
+    if not full_object_name:
+        return None
+
+    client = _create_minio_client(config)
+    response = None
+    try:
+        response = client.get_object(bucket_name, full_object_name)
+        return response.read()
+    except Exception as exc:
+        logger.warning(f'MinIO object read failed for {relative_path}: {exc}')
+        return None
+    finally:
+        if response is not None:
+            try:
+                response.close()
+                response.release_conn()
+            except Exception:
+                pass
+
+
 def _validate_structured_file_content(file_info: Dict[str, Any], data_source, storage_type: str) -> bool:
     ext = _extract_file_ext(file_info)
 
@@ -810,6 +1441,12 @@ def _validate_structured_file_content(file_info: Dict[str, Any], data_source, st
         if not abs_path or not abs_path.exists() or not abs_path.is_file():
             logger.warning(f'Structured file not found or invalid: {rel_path}')
             return False
+        raw_content = None
+    elif storage_type == 'minio':
+        raw_content = _read_minio_object_bytes(data_source, rel_path)
+        if raw_content is None:
+            return False
+        abs_path = None
     else:
         # Remote storage types currently do not perform content-level parse checks.
         return True
@@ -818,26 +1455,46 @@ def _validate_structured_file_content(file_info: Dict[str, Any], data_source, st
     try:
         if ext in {'csv', 'tsv'}:
             delimiter = ',' if ext == 'csv' else '\t'
-            with open(abs_path, 'r', encoding='utf-8') as f:
-                reader = csv.reader(f, delimiter=delimiter)
+            if raw_content is not None:
+                import io
+                text = raw_content.decode('utf-8-sig', errors='ignore')
+                reader = csv.reader(io.StringIO(text), delimiter=delimiter)
                 _ = next(reader, None)
+            else:
+                with open(abs_path, 'r', encoding='utf-8') as f:
+                    reader = csv.reader(f, delimiter=delimiter)
+                    _ = next(reader, None)
             return True
         if ext == 'json':
-            with open(abs_path, 'r', encoding='utf-8') as f:
-                payload = json.load(f)
+            if raw_content is not None:
+                payload = json.loads(raw_content.decode('utf-8', errors='ignore') or 'null')
+            else:
+                with open(abs_path, 'r', encoding='utf-8') as f:
+                    payload = json.load(f)
             return isinstance(payload, (dict, list))
         if ext == 'jsonl':
-            with open(abs_path, 'r', encoding='utf-8') as f:
-                for line in f:
+            if raw_content is not None:
+                for line in raw_content.decode('utf-8', errors='ignore').splitlines():
                     text = line.strip()
                     if not text:
                         continue
                     json.loads(text)
                     return True
+            else:
+                with open(abs_path, 'r', encoding='utf-8') as f:
+                    for line in f:
+                        text = line.strip()
+                        if not text:
+                            continue
+                        json.loads(text)
+                        return True
             return True
         # Unknown suffix: do not reject by extension alone; keep file if it is readable.
-        with open(abs_path, 'rb') as f:
-            _ = f.read(1)
+        if raw_content is None:
+            with open(abs_path, 'rb') as f:
+                _ = f.read(1)
+        else:
+            _ = raw_content[:1]
         return True
     except Exception as exc:
         logger.warning(f'Structured parse validation failed for {rel_path}: {exc}')
@@ -848,7 +1505,7 @@ def _apply_data_structure_strategy(files: List[Dict[str, Any]], data_source, sto
     """Apply scan strategy by data_structure."""
     data_structure = str(getattr(data_source, 'data_structure', 'media') or 'media')
     if data_structure != 'structured':
-        # media / time_series / time_series_multi currently use path-based scan behavior
+        # media / time_series / time_series_multi / text_info / point_matrix_3d use path-based scan behavior
         return files
 
     filtered = []
@@ -887,37 +1544,61 @@ def parse_structured_task_data(file_info: Dict[str, Any], data_source, storage_t
         return []
 
     storage_type = storage_type or getattr(data_source, 'storage_type', '')
-    if storage_type not in {'local', 'client'}:
-        # Structured parsing currently supports local-readable files only.
+    if storage_type not in {'local', 'client', 'minio'}:
+        # Structured parsing currently supports local and MinIO files.
         return []
 
     rel_path = file_info.get('relative_path')
     ext = _extract_file_ext(file_info)
-    abs_path = _resolve_scanned_local_file_path(data_source, storage_type, rel_path)
-    if not abs_path or not abs_path.exists() or not abs_path.is_file():
-        return []
+    abs_path = None
+    raw_content = None
+    if storage_type in {'local', 'client'}:
+        abs_path = _resolve_scanned_local_file_path(data_source, storage_type, rel_path)
+        if not abs_path or not abs_path.exists() or not abs_path.is_file():
+            return []
+    elif storage_type == 'minio':
+        raw_content = _read_minio_object_bytes(data_source, rel_path)
+        if raw_content is None:
+            return []
 
     records: List[Dict[str, Any]] = []
     try:
         if ext in {'csv', 'tsv'}:
             delimiter = ',' if ext == 'csv' else '\t'
-            with open(abs_path, 'r', encoding='utf-8-sig', newline='') as f:
-                reader = csv.DictReader(f, delimiter=delimiter)
+            if raw_content is not None:
+                import io
+                text_stream = io.StringIO(raw_content.decode('utf-8-sig', errors='ignore'))
+                reader = csv.DictReader(text_stream, delimiter=delimiter)
                 if not reader.fieldnames:
                     return []
                 for row in reader:
                     if not row:
                         continue
                     normalized = _normalize_structured_task_data(row)
-                    # Skip blank rows to keep row->task mapping predictable.
                     if not any(str(v).strip() for v in normalized.values()):
                         continue
                     records.append(normalized)
+            else:
+                with open(abs_path, 'r', encoding='utf-8-sig', newline='') as f:
+                    reader = csv.DictReader(f, delimiter=delimiter)
+                    if not reader.fieldnames:
+                        return []
+                    for row in reader:
+                        if not row:
+                            continue
+                        normalized = _normalize_structured_task_data(row)
+                        # Skip blank rows to keep row->task mapping predictable.
+                        if not any(str(v).strip() for v in normalized.values()):
+                            continue
+                        records.append(normalized)
             return records
 
         if ext == 'json':
-            with open(abs_path, 'r', encoding='utf-8') as f:
-                payload = json.load(f)
+            if raw_content is not None:
+                payload = json.loads(raw_content.decode('utf-8', errors='ignore') or 'null')
+            else:
+                with open(abs_path, 'r', encoding='utf-8') as f:
+                    payload = json.load(f)
             if isinstance(payload, list):
                 for item in payload:
                     records.append(_normalize_structured_task_data(item))
@@ -926,12 +1607,19 @@ def parse_structured_task_data(file_info: Dict[str, Any], data_source, storage_t
             return records
 
         if ext == 'jsonl':
-            with open(abs_path, 'r', encoding='utf-8') as f:
-                for line in f:
+            if raw_content is not None:
+                for line in raw_content.decode('utf-8', errors='ignore').splitlines():
                     text = line.strip()
                     if not text:
                         continue
                     records.append(_normalize_structured_task_data(json.loads(text)))
+            else:
+                with open(abs_path, 'r', encoding='utf-8') as f:
+                    for line in f:
+                        text = line.strip()
+                        if not text:
+                            continue
+                        records.append(_normalize_structured_task_data(json.loads(text)))
             return records
     except Exception as exc:
         logger.warning(f'Failed parsing structured file {rel_path}: {exc}')
@@ -1053,19 +1741,11 @@ def scan_local_files_recursive(config: Dict, category: str = None, data_source=N
 def scan_minio_files_recursive(config: Dict, category: str = None) -> List[Dict[str, Any]]:
     """Recursively scan all files from MinIO storage"""
     try:
-        from minio import Minio
-        
-        endpoint = config.get('endpoint', '')
-        access_key = config.get('access_key', '')
-        secret_key = config.get('secret_key', '')
         bucket_name = config.get('bucket_name', '')
         prefix = config.get('prefix', '')
         file_filter = config.get('file_filter', '')
-        
-        endpoint = endpoint.replace('http://', '').replace('https://', '')
-        use_secure = config.get('endpoint', '').startswith('https://')
-        
-        client = Minio(endpoint, access_key=access_key, secret_key=secret_key, secure=use_secure)
+
+        client = _create_minio_client(config)
         
         files = []
         # Parse file filter pattern (may contain comma-separated patterns)
@@ -1098,6 +1778,180 @@ def scan_minio_files_recursive(config: Dict, category: str = None) -> List[Dict[
         return files
     except Exception as e:
         logger.error(f'Failed to scan MinIO files recursively: {e}', exc_info=True)
+        return []
+
+
+def scan_sftp_files_recursive(config: Dict, category: str = None, max_files: int = NETWORK_STORAGE_SCAN_MAX_FILES) -> List[Dict[str, Any]]:
+    """Recursively scan all files from SFTP storage.
+
+    Args:
+        config: SFTP connection config.
+        category: Optional category filter.
+        max_files: Maximum number of files to scan; stops early and logs a warning when hit.
+    """
+    try:
+        import paramiko  # noqa
+        import stat as stat_mod
+
+        file_filter = config.get('file_filter', '')
+        pattern = parse_file_filter_to_regex(file_filter)
+        # 优先 scan_root_path；若缺失则使用 remote_path + preview_path 兜底，避免启用时回退到步骤3顶层目录
+        root_base = _resolve_network_scan_root(config).rstrip('/')
+        root_path = root_base or '/'
+
+        ssh, sftp = _create_sftp_connection(config)
+        files: List[Dict[str, Any]] = []
+        limit_reached = False
+
+        def _walk(dir_path: str, rel_prefix: str):
+            nonlocal limit_reached
+            if limit_reached:
+                return
+            try:
+                for attr in sftp.listdir_attr(dir_path):
+                    if limit_reached:
+                        return
+                    name = attr.filename
+                    child_full = f'{dir_path.rstrip("/")}/{name}'
+                    child_rel = f'{rel_prefix}/{name}' if rel_prefix else name
+                    if stat_mod.S_ISDIR(attr.st_mode or 0):
+                        _walk(child_full, child_rel)
+                    elif stat_mod.S_ISREG(attr.st_mode or 0):
+                        if pattern and not pattern.match(name):
+                            continue
+                        files.append({
+                            'file_type': Path(name).suffix.lstrip('.') or 'unknown',
+                            'relative_path': child_rel,
+                        })
+                        if len(files) >= max_files:
+                            logger.warning(
+                                f'SFTP scan reached max_files={max_files} limit at {child_full}, '
+                                'stopping early. Reduce the scan scope or increase NETWORK_STORAGE_SCAN_MAX_FILES.'
+                            )
+                            limit_reached = True
+                            return
+            except (IOError, OSError):
+                pass
+
+        try:
+            _walk(root_path, '')
+        finally:
+            try:
+                sftp.close()
+            except Exception:
+                pass
+            try:
+                ssh.close()
+            except Exception:
+                pass
+
+        return files
+    except ImportError:
+        logger.error('paramiko library is not installed')
+        return []
+    except Exception as e:
+        logger.error(f'Failed to scan SFTP files recursively: {e}', exc_info=True)
+        return []
+
+
+def scan_ftp_files_recursive(config: Dict, category: str = None, max_files: int = NETWORK_STORAGE_SCAN_MAX_FILES) -> List[Dict[str, Any]]:
+    """Recursively scan all files from FTP storage.
+
+    Args:
+        config: FTP connection config.
+        category: Optional category filter.
+        max_files: Maximum number of files to scan; stops early and logs a warning when hit.
+    """
+    try:
+        import ftplib
+
+        file_filter = config.get('file_filter', '')
+        pattern = parse_file_filter_to_regex(file_filter)
+        # 优先 scan_root_path；若缺失则使用 remote_path + preview_path 兜底，避免启用时回退到步骤3顶层目录
+        root_base = _resolve_network_scan_root(config).rstrip('/')
+        root_path = root_base or '/'
+
+        host = str(config.get('host', '')).strip()
+        port = int(config.get('port', 21) or 21)
+        username = str(config.get('username', '') or '')
+        password = str(config.get('password', '') or '')
+
+        ftp = ftplib.FTP()
+        ftp.connect(host, port, timeout=30)
+        ftp.login(username, password)
+
+        files: List[Dict[str, Any]] = []
+        limit_reached = False
+
+        def _get_entries(dir_path: str):
+            entries = []
+            try:
+                for name, facts in ftp.mlsd(dir_path):
+                    if name in ('.', '..'):
+                        continue
+                    is_dir = facts.get('type', '').lower() == 'dir'
+                    entries.append((name, is_dir))
+                return entries
+            except ftplib.error_perm:
+                pass
+            try:
+                names = ftp.nlst(dir_path)
+            except ftplib.error_perm:
+                return []
+            for full_name in names:
+                name = Path(full_name).name
+                if not name or name in ('.', '..'):
+                    continue
+                is_dir = False
+                try:
+                    saved = ftp.pwd()
+                    ftp.cwd(f'{dir_path.rstrip("/")}/{name}')
+                    ftp.cwd(saved)
+                    is_dir = True
+                except ftplib.error_perm:
+                    pass
+                entries.append((name, is_dir))
+            return entries
+
+        def _walk(dir_path: str, rel_prefix: str):
+            nonlocal limit_reached
+            if limit_reached:
+                return
+            for name, is_dir in _get_entries(dir_path):
+                if limit_reached:
+                    return
+                child_rel = f'{rel_prefix}/{name}' if rel_prefix else name
+                if is_dir:
+                    _walk(f'{dir_path.rstrip("/")}/{name}', child_rel)
+                else:
+                    if pattern and not pattern.match(name):
+                        continue
+                    files.append({
+                        'file_type': Path(name).suffix.lstrip('.') or 'unknown',
+                        'relative_path': child_rel,
+                    })
+                    if len(files) >= max_files:
+                        logger.warning(
+                            f'FTP scan reached max_files={max_files} limit at {dir_path}/{name}, '
+                            'stopping early. Reduce the scan scope or increase NETWORK_STORAGE_SCAN_MAX_FILES.'
+                        )
+                        limit_reached = True
+                        return
+
+        try:
+            _walk(root_path, '')
+        finally:
+            try:
+                ftp.quit()
+            except Exception:
+                ftp.close()
+
+        return files
+    except ImportError:
+        logger.error('ftplib library is not available')
+        return []
+    except Exception as e:
+        logger.error(f'Failed to scan FTP files recursively: {e}', exc_info=True)
         return []
 
 
@@ -1203,10 +2057,10 @@ def scan_data_source_files(data_source) -> Dict[str, Any]:
                 f'file_filter: {config.get("file_filter", "")}')
     
     # Check if storage type is supported
-    if storage_type not in ['local', 'minio', 'client', 'governance_platform']:
+    if storage_type not in ['local', 'minio', 'sftp', 'ftp', 'client', 'governance_platform']:
         return {
             'success': False,
-            'error': f'不支持的存储类型: {storage_type}。目前仅支持服务器文件存储、MinIO分布式存储、客户端上传和数据治理平台',
+            'error': f'不支持的存储类型: {storage_type}',
             'files': []
         }
     
@@ -1215,6 +2069,20 @@ def scan_data_source_files(data_source) -> Dict[str, Any]:
             files = scan_local_files_recursive(config, category, data_source)
         elif storage_type == 'minio':
             files = scan_minio_files_recursive(config, category)
+        elif storage_type == 'sftp':
+            files = scan_sftp_files_recursive(config, category)
+            if len(files) >= NETWORK_STORAGE_SCAN_MAX_FILES:
+                logger.warning(
+                    f'SFTP data source {data_source.name} (ID: {data_source.id}) scan was capped at '
+                    f'{NETWORK_STORAGE_SCAN_MAX_FILES} files. Consider narrowing the remote_path or file_filter.'
+                )
+        elif storage_type == 'ftp':
+            files = scan_ftp_files_recursive(config, category)
+            if len(files) >= NETWORK_STORAGE_SCAN_MAX_FILES:
+                logger.warning(
+                    f'FTP data source {data_source.name} (ID: {data_source.id}) scan was capped at '
+                    f'{NETWORK_STORAGE_SCAN_MAX_FILES} files. Consider narrowing the remote_path or file_filter.'
+                )
         elif storage_type == 'client':
             files = scan_client_files_recursive(config, category, data_source)
         elif storage_type == 'governance_platform':
@@ -1365,8 +2233,27 @@ def scan_data_source_files_async(data_source_id: int):
                         else:
                             # Fallback: use data-sources/{id} format
                             formatted_path = f"local-storage://data-sources/{data_source_id}/{original_path}"
+                    elif storage_type == 'minio':
+                        minio_object_path = extract_minio_object_path(original_path, data_source_id=data_source_id)
+                        formatted_path = format_minio_storage_path(data_source_id, minio_object_path)
+                    elif storage_type == 'sftp':
+                        sftp_file_path = _normalize_network_relative_path_for_persistence(
+                            config,
+                            original_path,
+                            storage_type='sftp',
+                            data_source_id=data_source_id,
+                        )
+                        formatted_path = format_sftp_storage_path(data_source_id, sftp_file_path)
+                    elif storage_type == 'ftp':
+                        ftp_file_path = _normalize_network_relative_path_for_persistence(
+                            config,
+                            original_path,
+                            storage_type='ftp',
+                            data_source_id=data_source_id,
+                        )
+                        formatted_path = format_ftp_storage_path(data_source_id, ftp_file_path)
                     else:
-                        # For other storage types (e.g., minio), keep original path
+                        # For other storage types, keep original path
                         formatted_path = original_path
 
                     # 防止上游返回重复路径触发唯一索引冲突
@@ -1497,6 +2384,24 @@ def apply_selected_files_async(data_source_id: int):
                                 formatted_path = f"{data_source.server_path}/{original_path}"
                         else:
                             formatted_path = f"local-storage://data-sources/{data_source_id}/{original_path}"
+                    elif storage_type == 'minio':
+                        formatted_path = format_minio_storage_path(data_source_id, original_path)
+                    elif storage_type == 'sftp':
+                        sftp_file_path = _normalize_network_relative_path_for_persistence(
+                            config,
+                            original_path,
+                            storage_type='sftp',
+                            data_source_id=data_source_id,
+                        )
+                        formatted_path = format_sftp_storage_path(data_source_id, sftp_file_path)
+                    elif storage_type == 'ftp':
+                        ftp_file_path = _normalize_network_relative_path_for_persistence(
+                            config,
+                            original_path,
+                            storage_type='ftp',
+                            data_source_id=data_source_id,
+                        )
+                        formatted_path = format_ftp_storage_path(data_source_id, ftp_file_path)
                     else:
                         formatted_path = original_path
 

@@ -453,13 +453,14 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
     // 3. annotation.versions?.draft - 草稿标记
     // 注意：不使用 annotation.results 或 annotation.pk 来判断，因为这些只是表示有标注结果，不代表有修改
     const hasHistoryChanges = history?.canUndo === true;
+    const hasLocalUpdate = annotation?.localUpdate === true;
     const hasDraftId = annotation.draftId !== null && annotation.draftId !== undefined && annotation.draftId !== "";
     const hasDraftVersion = annotation.versions?.draft === true;
 
     // 在质检模式下，检测是否有修改
     // 优先使用 history.canUndo，因为它最准确地反映是否有编辑操作
     // 如果有草稿，也可能表示有修改，但需要谨慎判断（草稿可能是加载时的状态）
-    const hasChanges = hasHistoryChanges || (hasDraftId && !annotation.pk) || hasDraftVersion;
+    const hasChanges = hasHistoryChanges || hasLocalUpdate || (hasDraftId && !annotation.pk) || hasDraftVersion;
 
     // 调试日志（开发环境，仅在质检模式下输出）
     if (
@@ -469,6 +470,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
     ) {
       console.log("[Controls] 修改检测:", {
         hasHistoryChanges,
+        hasLocalUpdate,
         hasDraftId,
         hasDraftVersion,
         hasChanges,
@@ -1242,7 +1244,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
       } else if ((userGenerate && sentUserGenerate) || (!userGenerate && store.hasInterface("update"))) {
         const isUpdate = Boolean(isFF(FF_REVIEWER_FLOW) || sentUserGenerate || versions.result);
         // no changes were made over previously submitted version — no drafts, no pending changes
-        const noChanges = isFF(FF_REVIEWER_FLOW) && !history.canUndo && !annotation.draftId;
+        const noChanges = isFF(FF_REVIEWER_FLOW) && !history.canUndo && !annotation.draftId && !annotation.localUpdate;
         const isUpdateDisabled = isDisabled || noChanges;
 
         // 根据不同的禁用原因显示不同的提示

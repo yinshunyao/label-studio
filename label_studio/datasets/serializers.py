@@ -28,6 +28,7 @@ def _get_data_structure_display(data_source):
         'time_series': '时间序列',
         'time_series_multi': '时间序列（多个）',
         'text_info': '文本信息',
+        'point_matrix_3d': '3D点阵',
     }
     if data_structure:
         return mapping.get(data_structure, data_structure)
@@ -241,6 +242,7 @@ class DatasetSerializer(serializers.ModelSerializer):
             'id',
             'name',
             'quality_score',
+            'export_secret_key',
             'accuracy_score',
             'source_type',
             'protocol_type',
@@ -273,7 +275,17 @@ class DatasetSerializer(serializers.ModelSerializer):
             'deleted_at',
             'deleted_by',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'group', 'is_deleted', 'deleted_at', 'deleted_by']
+        read_only_fields = [
+            'id',
+            'export_secret_key',
+            'created_at',
+            'updated_at',
+            'created_by',
+            'group',
+            'is_deleted',
+            'deleted_at',
+            'deleted_by',
+        ]
     
     def get_data_source(self, obj):
         """Get data source object (含业务场景ID，供前端展示场景标签)"""
@@ -303,9 +315,6 @@ class DatasetSerializer(serializers.ModelSerializer):
         storage_type_map = {
             'local': '服务器文件存储',
             'minio': 'MinIO 对象存储',
-            's3': 'AWS S3',
-            'oss': '阿里云 OSS',
-            'cos': '腾讯云 COS',
             'sftp': 'SFTP',
             'ftp': 'FTP',
             'webdav': 'WebDAV',
@@ -323,7 +332,7 @@ class DatasetSerializer(serializers.ModelSerializer):
             connection_config = obj.data_source.get_decrypted_config() or {}
             storage_type = obj.data_source.storage_type
             
-            if storage_type == 'minio' or storage_type == 's3':
+            if storage_type == 'minio':
                 endpoint = connection_config.get('endpoint', '') or ''
                 bucket = connection_config.get('bucket', '') or ''
                 if endpoint and bucket:
@@ -332,27 +341,7 @@ class DatasetSerializer(serializers.ModelSerializer):
                     return endpoint
                 elif bucket:
                     return f"bucket: {bucket}"
-                return f"{storage_type.upper()}存储"
-            elif storage_type == 'oss':
-                endpoint = connection_config.get('endpoint', '') or ''
-                bucket = connection_config.get('bucket', '') or ''
-                if endpoint and bucket:
-                    return f"{endpoint}/{bucket}"
-                elif endpoint:
-                    return endpoint
-                elif bucket:
-                    return f"bucket: {bucket}"
-                return "阿里云OSS"
-            elif storage_type == 'cos':
-                region = connection_config.get('region', '') or ''
-                bucket = connection_config.get('bucket', '') or ''
-                if region and bucket:
-                    return f"cos://{bucket}.cos.{region}.myqcloud.com"
-                elif bucket:
-                    return f"bucket: {bucket}"
-                elif region:
-                    return f"region: {region}"
-                return "腾讯云COS"
+                return "MinIO对象存储"
             elif storage_type == 'mysql':
                 host = connection_config.get('host', '') or ''
                 port = connection_config.get('port', '') or ''
@@ -406,9 +395,6 @@ class DatasetSerializer(serializers.ModelSerializer):
             
             storage_type_display_map = {
                 'minio': 'MinIO对象存储',
-                's3': 'AWS S3',
-                'oss': '阿里云OSS',
-                'cos': '腾讯云COS',
                 'mysql': 'MySQL数据库',
                 'postgresql': 'PostgreSQL数据库',
                 'sftp': 'SFTP服务器',
@@ -423,9 +409,6 @@ class DatasetSerializer(serializers.ModelSerializer):
                 storage_type = obj.data_source.storage_type
                 storage_type_display_map = {
                     'minio': 'MinIO对象存储',
-                    's3': 'AWS S3',
-                    'oss': '阿里云OSS',
-                    'cos': '腾讯云COS',
                     'mysql': 'MySQL数据库',
                     'postgresql': 'PostgreSQL数据库',
                     'sftp': 'SFTP服务器',
@@ -640,6 +623,7 @@ class DatasetListSerializer(serializers.ModelSerializer):
             'id',
             'name',
             'quality_score',
+            'export_secret_key',
             'accuracy_score',
             'source_type',
             'protocol_type',
@@ -686,9 +670,6 @@ class DatasetListSerializer(serializers.ModelSerializer):
         storage_type_map = {
             'local': '服务器文件存储',
             'minio': 'MinIO 对象存储',
-            's3': 'AWS S3',
-            'oss': '阿里云 OSS',
-            'cos': '腾讯云 COS',
             'sftp': 'SFTP',
             'ftp': 'FTP',
             'webdav': 'WebDAV',
@@ -710,7 +691,7 @@ class DatasetListSerializer(serializers.ModelSerializer):
             storage_type = obj.data_source.storage_type
             
             # 根据不同的存储类型提取链接地址
-            if storage_type == 'minio' or storage_type == 's3':
+            if storage_type == 'minio':
                 endpoint = connection_config.get('endpoint', '') or ''
                 bucket = connection_config.get('bucket', '') or ''
                 if endpoint and bucket:
@@ -719,27 +700,7 @@ class DatasetListSerializer(serializers.ModelSerializer):
                     return endpoint
                 elif bucket:
                     return f"bucket: {bucket}"
-                return f"{storage_type.upper()}存储"
-            elif storage_type == 'oss':
-                endpoint = connection_config.get('endpoint', '') or ''
-                bucket = connection_config.get('bucket', '') or ''
-                if endpoint and bucket:
-                    return f"{endpoint}/{bucket}"
-                elif endpoint:
-                    return endpoint
-                elif bucket:
-                    return f"bucket: {bucket}"
-                return "阿里云OSS"
-            elif storage_type == 'cos':
-                region = connection_config.get('region', '') or ''
-                bucket = connection_config.get('bucket', '') or ''
-                if region and bucket:
-                    return f"cos://{bucket}.cos.{region}.myqcloud.com"
-                elif bucket:
-                    return f"bucket: {bucket}"
-                elif region:
-                    return f"region: {region}"
-                return "腾讯云COS"
+                return "MinIO对象存储"
             elif storage_type == 'mysql':
                 host = connection_config.get('host', '') or ''
                 port = connection_config.get('port', '') or ''
@@ -797,9 +758,6 @@ class DatasetListSerializer(serializers.ModelSerializer):
             # 如果都没有，至少返回存储类型
             storage_type_display_map = {
                 'minio': 'MinIO对象存储',
-                's3': 'AWS S3',
-                'oss': '阿里云OSS',
-                'cos': '腾讯云COS',
                 'mysql': 'MySQL数据库',
                 'postgresql': 'PostgreSQL数据库',
                 'sftp': 'SFTP服务器',
@@ -815,9 +773,6 @@ class DatasetListSerializer(serializers.ModelSerializer):
                 storage_type = obj.data_source.storage_type
                 storage_type_display_map = {
                     'minio': 'MinIO对象存储',
-                    's3': 'AWS S3',
-                    'oss': '阿里云OSS',
-                    'cos': '腾讯云COS',
                     'mysql': 'MySQL数据库',
                     'postgresql': 'PostgreSQL数据库',
                     'sftp': 'SFTP服务器',

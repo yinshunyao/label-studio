@@ -1,4 +1,5 @@
 import { PersonalInfo } from "./PersonalInfo";
+import { Appearance } from "./Appearance";
 import { ChangePassword } from "./ChangePassword";
 import { HotkeysManager } from "./Hotkeys";
 import type React from "react";
@@ -20,6 +21,12 @@ export const accountSettingsSections = (settings: AuthTokenSettings, permissions
       title: "个人信息",
       id: "personal-info",
       component: PersonalInfo,
+    },
+    {
+      title: "配色设置",
+      id: "appearance",
+      component: Appearance,
+      description: () => "切换系统浅色/深色配色。",
     },
     {
       title: "修改密码",

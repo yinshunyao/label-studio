@@ -42,75 +42,38 @@ const STORAGE_TYPES = [
   {
     id: "minio",
     name: "MinIO 对象存储",
-    category: "云对象存储",
+    category: "网络存储",
     description: "MinIO 兼容 S3 的对象存储服务",
-    icon: "☁️",
-  },
-  {
-    id: "s3",
-    name: "AWS S3",
-    category: "云对象存储",
-    description: "Amazon Web Services 对象存储",
-    icon: "☁️",
-  },
-  {
-    id: "oss",
-    name: "阿里云 OSS",
-    category: "云对象存储",
-    description: "阿里云对象存储服务",
-    icon: "☁️",
-  },
-  {
-    id: "cos",
-    name: "腾讯云 COS",
-    category: "云对象存储",
-    description: "腾讯云对象存储服务",
     icon: "☁️",
   },
   {
     id: "sftp",
     name: "SFTP",
-    category: "网络共享",
+    category: "网络存储",
     description: "SSH 文件传输协议",
     icon: "🌐",
   },
   {
     id: "ftp",
     name: "FTP",
-    category: "网络共享",
+    category: "网络存储",
     description: "文件传输协议",
     icon: "🌐",
   },
-  {
-    id: "webdav",
-    name: "WebDAV",
-    category: "网络共享",
-    description: "基于 HTTP 的分布式 Web 创作和版本控制协议",
-    icon: "🌐",
-  },
-  {
-    id: "mysql",
-    name: "MySQL",
-    category: "数据库",
-    description: "MySQL 关系型数据库",
-    icon: "🗄️",
-  },
-  {
-    id: "postgresql",
-    name: "PostgreSQL",
-    category: "数据库",
-    description: "PostgreSQL 关系型数据库",
-    icon: "🗄️",
-  },
 ];
 
-const STORAGE_CATEGORY_ORDER = ["本地存储", "平台接入", "云对象存储", "网络共享", "数据库"];
+const STORAGE_CATEGORY_ORDER = ["本地存储", "平台接入", "网络存储"];
 const DATA_STRUCTURE_OPTIONS = [
   { value: "structured", label: "结构化数据" },
   { value: "media", label: "媒体文件" },
   { value: "time_series", label: "时间序列" },
   { value: "time_series_multi", label: "时间序列（多个）" },
   { value: "text_info", label: "文本信息" },
+  { value: "point_matrix_3d", label: "3D点阵" },
+];
+const BOOLEAN_OPTIONS = [
+  { value: true, label: "是" },
+  { value: false, label: "否" },
 ];
 
 export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true }) => {
@@ -136,6 +99,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [allPreviewFiles, setAllPreviewFiles] = useState([]); // 所有文件数据
   const [displayedFiles, setDisplayedFiles] = useState([]); // 当前显示的文件（分页）
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const [previewNeedsDraft, setPreviewNeedsDraft] = useState(false); // SFTP/FTP/MinIO 新建时需先保存草稿才能预览
   const [governancePreviewError, setGovernancePreviewError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -176,6 +140,46 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [step5Page, setStep5Page] = useState(1);
   const step5PageSize = 20;
   const [loadingStep5, setLoadingStep5] = useState(false);
+  const [step5BlockedHint, setStep5BlockedHint] = useState("");
+
+  const isNetworkStorage = (storageType) =>
+    storageType === "minio" || storageType === "sftp" || storageType === "ftp";
+
+  const getSftpStep5BlockReason = () => {
+    if (formData.storage_type !== "sftp") return "";
+    const config = formData.connection_config || {};
+    const baseRemotePathRaw = String(config.remote_path || "/home").trim() || "/home";
+    const normalizedBase = (baseRemotePathRaw.startsWith("/") ? baseRemotePathRaw : `/${baseRemotePathRaw}`)
+      .replace(/\/+$/g, "") || "/";
+    const selectedPreviewPath = String(config.preview_path || previewCurrentPath || "")
+      .trim()
+      .replace(/^\/+|\/+$/g, "");
+    if (!selectedPreviewPath) {
+      return "为避免大目录递归耗时，请先在步骤4选择具体文件夹后再进行步骤5文件预览。";
+    }
+    if (normalizedBase === "/home" && !selectedPreviewPath) {
+      return "当前仍为默认 /home，请先在步骤4下钻选择具体文件夹后再进行步骤5。";
+    }
+    return "";
+  };
+
+  // 将步骤4下钻路径持久化到 connection_config.preview_path，用于草稿回填
+  const persistPreviewPath = (path) => {
+    setPreviewCurrentPath(path);
+    setFormData((prev) => {
+      if (!isNetworkStorage(prev.storage_type)) return prev;
+      const nextPath = path || "";
+      const currentPath = prev.connection_config?.preview_path || "";
+      if (currentPath === nextPath) return prev;
+      return {
+        ...prev,
+        connection_config: {
+          ...(prev.connection_config || {}),
+          preview_path: nextPath,
+        },
+      };
+    });
+  };
 
   useEffect(() => {
     if (dataSource) {
@@ -183,6 +187,16 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       const config = dataSource.connection_config || {};
       const quality = config.initial_quality_score;
       const items = config.selected_data_items;
+      // SFTP：根据已有字段推断认证方式，确保 auth_method 正确呈现
+      const normalizedConfig = { ...config };
+      if (dataSource.storage_type === "sftp" && !normalizedConfig.auth_method) {
+        normalizedConfig.auth_method = normalizedConfig.private_key ? "private_key" : "password";
+      }
+      if (isNetworkStorage(dataSource.storage_type)) {
+        setPreviewCurrentPath(normalizedConfig.preview_path || null);
+      } else {
+        setPreviewCurrentPath(null);
+      }
       setFormData({
         name: dataSource.name || "",
         code: dataSource.code || "",
@@ -191,7 +205,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         business_scenario_ids: Array.isArray(dataSource.business_scenario_ids) ? dataSource.business_scenario_ids : [],
         storage_type: dataSource.storage_type || "local",
         data_structure: dataSource.data_structure || "media",
-        connection_config: config,
+        connection_config: normalizedConfig,
         initial_quality_score: typeof quality === "number" ? Math.min(100, Math.max(0, quality)) : 60,
         selected_data_items: Array.isArray(items) ? items : [],
       });
@@ -316,8 +330,38 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }));
   };
 
+  const handleSftpKeyFileUpload = async (file) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (!text || !String(text).trim()) {
+        toast?.show({
+          message: "身份认证文件内容为空",
+          type: ToastType.error,
+        });
+        return;
+      }
+      handleConnectionConfigChange("private_key", text);
+      handleConnectionConfigChange("private_key_filename", file.name || "");
+      toast?.show({
+        message: "身份认证文件已载入",
+        type: ToastType.success,
+      });
+    } catch (error) {
+      console.error("Failed to load SFTP key file:", error);
+      toast?.show({
+        message: "身份认证文件读取失败",
+        type: ToastType.error,
+      });
+    }
+  };
+
   const inferDataStructureByFileFilter = (fileFilter) => {
     const normalized = String(fileFilter || "").toLowerCase();
+    const hitPointMatrix3D = ["pcd", "ply", "las", "laz", "xyz", "pts", "e57", "obj"].some((ext) =>
+      normalized.includes(ext),
+    );
+    if (hitPointMatrix3D) return "point_matrix_3d";
     const hitTextInfo = ["txt", "md", "log"].some((ext) => normalized.includes(ext));
     if (hitTextInfo) return "text_info";
     const hitStructured = ["csv", "tsv", "json", "jsonl"].some((ext) => normalized.includes(ext));
@@ -331,6 +375,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       time_series: "*.csv,*.tsv,*.json,*.jsonl",
       time_series_multi: "*.csv,*.tsv,*.json,*.jsonl",
       text_info: "*.txt,*.md,*.log,*.json,*.jsonl",
+      point_matrix_3d: "*.pcd,*.ply,*.las,*.laz,*.xyz,*.pts,*.e57,*.obj",
     };
     return mapping[dataStructure] || "";
   };
@@ -342,6 +387,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       time_series: "table",
       time_series_multi: "table",
       text_info: "text",
+      point_matrix_3d: "point_cloud",
     };
     return mapping[dataStructure] || "image";
   };
@@ -439,9 +485,27 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
   }, [formData.storage_type]);
 
+  useEffect(() => {
+    if (formData.storage_type !== "minio") return;
+    const secure = formData.connection_config?.secure;
+    if (secure === undefined || secure === null) {
+      handleConnectionConfigChange("secure", false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.storage_type]);
+
+  useEffect(() => {
+    if (formData.storage_type !== "sftp") return;
+    const remotePath = (formData.connection_config?.remote_path || "").trim();
+    if (!remotePath) {
+      handleConnectionConfigChange("remote_path", "/home");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.storage_type]);
+
   // 步骤5：加载文件列表（一次拉取较多，前端分页）
   const STEP5_LOAD_LIMIT = 5000;
-  const loadStep5Files = useCallback(async (page = 1) => {
+  const loadStep5Files = useCallback(async (page = 1, fileFilter = null) => {
     const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
     if (!dataSourceId && formData.storage_type !== "client") {
       setStep5AllFiles([]);
@@ -453,15 +517,47 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     try {
       let allFormatted = [];
       let total = 0;
-      if (formData.storage_type === "client" || formData.storage_type === "local") {
-        const result = await api.callApi("dataSourcePreviewFiles", {
-          params: {
-            id: dataSourceId,
-            limit: STEP5_LOAD_LIMIT,
-            ...(getCurrentFileFilter() ? { file_filter: getCurrentFileFilter() } : {}),
-            ...(formData.storage_type === "local" ? { recursive: 1 } : {}),
-          },
-        });
+      if (formData.storage_type === "client" || formData.storage_type === "local" || formData.storage_type === "minio" || formData.storage_type === "sftp" || formData.storage_type === "ftp") {
+        // MinIO/SFTP/FTP 通过 POST 携带当前表单 connection_config，确保步骤3修改了但尚未保存时也能用最新配置扫描文件
+        const useWithConfig = formData.storage_type === "minio" || formData.storage_type === "sftp" || formData.storage_type === "ftp";
+        const apiMethod = useWithConfig ? "dataSourcePreviewFilesWithConfig" : "dataSourcePreviewFiles";
+        const resolvedConnectionConfig = { ...(formData.connection_config || {}) };
+        // SFTP/FTP：步骤5扫描优先使用步骤4选定目录（preview_path）作为递归起点
+        if (formData.storage_type === "sftp" || formData.storage_type === "ftp") {
+          const baseRemotePath = String(resolvedConnectionConfig.remote_path || "").trim() || "/";
+          const selectedPreviewPath = String(
+            resolvedConnectionConfig.preview_path || previewCurrentPath || ""
+          )
+            .trim()
+            .replace(/^\/+|\/+$/g, "");
+          const normalizedBase = baseRemotePath.replace(/\/+$/g, "") || "/";
+          const effectiveScanRoot = selectedPreviewPath
+            ? `${normalizedBase}/${selectedPreviewPath}`.replace(/\/+/g, "/")
+            : normalizedBase;
+          resolvedConnectionConfig.scan_root_path = effectiveScanRoot.startsWith("/")
+            ? effectiveScanRoot
+            : `/${effectiveScanRoot}`;
+        }
+
+        const callOptions = useWithConfig
+          ? {
+              params: { id: dataSourceId },
+              body: {
+                limit: STEP5_LOAD_LIMIT,
+                recursive: 1,
+                ...(fileFilter ? { file_filter: fileFilter } : {}),
+                connection_config: resolvedConnectionConfig,
+              },
+            }
+          : {
+              params: {
+                id: dataSourceId,
+                limit: STEP5_LOAD_LIMIT,
+                ...(fileFilter ? { file_filter: fileFilter } : {}),
+                ...((formData.storage_type === "local") ? { recursive: 1 } : {}),
+              },
+            };
+        const result = await api.callApi(apiMethod, callOptions);
         if (result.success && Array.isArray(result.files)) {
           allFormatted = (result.files || []).map((f) => ({
             name: f.name,
@@ -503,14 +599,27 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     } finally {
       setLoadingStep5(false);
     }
-  }, [api, isEditMode, dataSource?.id, tempDataSourceId, formData.storage_type]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, isEditMode, dataSource?.id, tempDataSourceId, formData.storage_type, formData.connection_config, formData.data_structure, previewCurrentPath]);
 
   // 当切换到步骤5时，加载文件列表（有 dataSourceId 则请求接口；无 ID 且本地存储则递归浏览；否则用步骤4的 allPreviewFiles）
   useEffect(() => {
     if (currentStep !== 5) return;
+    const sftpBlockReason = getSftpStep5BlockReason();
+    if (sftpBlockReason) {
+      setStep5BlockedHint(sftpBlockReason);
+      setStep5AllFiles([]);
+      setStep5Files([]);
+      setStep5Total(0);
+      setStep5Page(1);
+      return;
+    }
+    setStep5BlockedHint("");
+
     const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
     if (dataSourceId) {
-      loadStep5Files(1);
+      // 传入当前最新的 fileFilter，避免 useCallback 的 stale closure 问题
+      loadStep5Files(1, getCurrentFileFilter());
       return;
     }
     if (formData.storage_type === "local") {
@@ -561,22 +670,29 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     setStep5Total(filesOnly.length);
     setStep5Files(filesOnly.slice(0, step5PageSize));
     setStep5Page(1);
-  }, [currentStep, isEditMode, dataSource?.id, tempDataSourceId, allPreviewFiles, loadStep5Files, formData.storage_type, formData.connection_config?.server_path, api]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentStep, isEditMode, dataSource?.id, tempDataSourceId, allPreviewFiles, loadStep5Files, formData.storage_type, formData.connection_config, previewCurrentPath, api]);
 
-  // 当切换到步骤4时，每次发起请求获取数据源文件列表（local 调 localStorageBrowse，client 调 dataSourcePreviewFiles）
+  // 当切换到步骤4时初始化预览列表（避免下钻过程中因 connection_config 变更被重置）
   useEffect(() => {
     if (currentStep === 4) {
       // 确保 formData 已经加载完成（编辑模式下）
       if (isEditMode && dataSource && !formData.name) {
         return;
       }
-      // 延迟一下确保 formData 已经更新，然后调用 loadPreview(null) 从数据源根目录加载（下钻时从子目录返回会单独调用 loadPreview(path)）
+      const cfg = formData.connection_config || {};
+      // 本地存储恢复 server_path；网络存储恢复草稿中的 preview_path；否则从根目录开始
+      const initialPath = formData.storage_type === "local"
+        ? (cfg.server_path || null)
+        : (isNetworkStorage(formData.storage_type) ? (cfg.preview_path || null) : null);
+      // 延迟一下确保 formData 已经更新，然后按初始路径加载；下钻时由点击事件单独调用 loadPreview(path)
       const timer = setTimeout(() => {
-        loadPreview(null);
+        loadPreview(initialPath);
       }, 100);
       return () => clearTimeout(timer);
     }
-  }, [currentStep, formData.storage_type, formData.connection_config]);
+  // 仅在进入步骤4或核心上下文变化时触发，避免下钻时因 preview_path 持久化导致回跳
+  }, [currentStep, formData.storage_type, isEditMode, dataSource?.id, formData.name, tempDataSourceId]);
 
   // 验证当前步骤
   const validateStep = (step) => {
@@ -615,6 +731,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           newErrors.auth = "密码或私钥至少填写一项";
         }
         if (!config.remote_path) newErrors.remote_path = "远程路径不能为空";
+      } else if (formData.storage_type === "ftp") {
+        if (!config.host) newErrors.host = "主机地址不能为空";
+        if (!config.remote_path) newErrors.remote_path = "远程路径不能为空";
       } else if (formData.storage_type === "client") {
         // 客户端上传类型：验证是否有上传文件
         if (!uploadedFiles || uploadedFiles.length === 0) {
@@ -647,6 +766,10 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       const score = formData.initial_quality_score;
       if (typeof score !== "number" || score < 0 || score > 100) {
         newErrors.initial_quality_score = "初始质量评分应为 0~100 的整数";
+      }
+      const sftpBlockReason = getSftpStep5BlockReason();
+      if (sftpBlockReason) {
+        newErrors.selected_folder = sftpBlockReason;
       }
       // 文件选择允许为空（可选）
     }
@@ -718,6 +841,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   // 加载文件预览。optionalPath: 仅 local 存储时有效；undefined=用当前路径，null=数据源根，string=指定路径；传入时会更新 previewCurrentPath
   const loadPreview = async (optionalPath) => {
     setLoadingPreview(true);
+    setPreviewNeedsDraft(false);
     try {
       const config = formData.connection_config || {};
 
@@ -812,41 +936,66 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         return;
       }
 
-      // 如果是服务器文件存储，直接使用浏览接口（支持下钻：通过 optionalPath / previewCurrentPath 指定子目录）
-      if (formData.storage_type === "local") {
+      // 本地存储、MinIO、SFTP、FTP：支持目录下钻浏览
+      if (formData.storage_type === "local" || formData.storage_type === "minio" || formData.storage_type === "sftp" || formData.storage_type === "ftp") {
         const pathToLoad = optionalPath !== undefined
           ? (optionalPath ?? (config.server_path || ""))
           : (previewCurrentPath ?? (config.server_path || ""));
         if (optionalPath !== undefined) {
-          setPreviewCurrentPath(optionalPath);
+          persistPreviewPath(optionalPath);
         }
         const relativePath = pathToLoad;
-        // 预览以当前表单中的过滤规则为准，编辑态下仅在未修改时回退旧值
         const fileFilter = config.file_filter || dataSource?.file_filter || "";
-        const result = await api.callApi("localStorageBrowse", {
-          params: {
-            ...(relativePath ? { path: relativePath } : {}),
-            ...(fileFilter ? { file_filter: fileFilter } : {}),
-          },
-        });
+        let result = null;
+        if (formData.storage_type === "local") {
+          result = await api.callApi("localStorageBrowse", {
+            params: {
+              ...(relativePath ? { path: relativePath } : {}),
+              ...(fileFilter ? { file_filter: fileFilter } : {}),
+            },
+          });
+        } else {
+          const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+          if (!dataSourceId) {
+            // 新建数据源尚未保存草稿，MinIO/SFTP/FTP 必须有数据源 ID 才能发起预览请求
+            setAllPreviewFiles([]);
+            setDisplayedFiles([]);
+            setPreviewFiles([]);
+            setHasMore(false);
+            setPreviewNeedsDraft(true);
+            setLoadingPreview(false);
+            return;
+          }
+          // MinIO/SFTP/FTP 预览：通过 POST 携带当前表单 connection_config，
+          // 后端将其临时覆盖已保存配置（不落库），确保步骤3修改了连接参数但尚未保存草稿时预览也能生效。
+          result = await api.callApi("dataSourcePreviewFilesWithConfig", {
+            params: {
+              id: dataSourceId,
+            },
+            body: {
+              limit: 500,
+              ...(relativePath ? { path: relativePath } : {}),
+              ...(fileFilter ? { file_filter: fileFilter } : {}),
+              connection_config: { ...(formData.connection_config || {}) },
+            },
+          });
+        }
 
-        if (result.success) {
-          // 合并目录和文件
+        if (result?.success) {
           const allItems = [
             ...(result.directories || []).map((d) => ({ ...d, isDirectory: true })),
             ...(result.files || []).map((f) => ({ ...f, isDirectory: false })),
           ];
           setAllPreviewFiles(allItems);
-          // 初始只显示前10条
           const initialFiles = allItems.slice(0, previewPageSize);
           setDisplayedFiles(initialFiles);
-          setPreviewFiles(initialFiles); // 保持兼容性
+          setPreviewFiles(initialFiles);
           setHasMore(allItems.length > previewPageSize);
         } else {
           setAllPreviewFiles([]);
           setDisplayedFiles([]);
           setPreviewFiles([]);
-          console.error("加载文件列表失败:", result.error);
+          console.error("加载文件列表失败:", result?.error);
         }
       } else if (isEditMode && dataSource?.id) {
         // 编辑模式：优先使用当前 formData 中的配置（服务器文件存储）
@@ -856,7 +1005,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             ? (optionalPath ?? (config.server_path || ""))
             : (previewCurrentPath ?? (config.server_path || ""));
           if (optionalPath !== undefined) {
-            setPreviewCurrentPath(optionalPath);
+            persistPreviewPath(optionalPath);
           }
           const relativePath = pathToLoad;
           // 预览以当前表单中的过滤规则为准，编辑态下仅在未修改时回退旧值
@@ -989,6 +1138,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       'mp4': 'video', 'webm': 'video', 'avi': 'video',
       'csv': 'table', 'xlsx': 'table', 'xls': 'table',
       'json': 'text', 'xml': 'text',
+      'pcd': 'point_cloud', 'ply': 'point_cloud', 'las': 'point_cloud', 'laz': 'point_cloud',
+      'xyz': 'point_cloud', 'pts': 'point_cloud', 'e57': 'point_cloud', 'obj': 'point_cloud',
     };
     return typeMap[ext] || 'file';
   };
@@ -1198,6 +1349,90 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(pathForApi)}&storage_type=client${dataSourceId ? `&data_source_id=${dataSourceId}` : ""}`;
 
       window.open(previewUrl, "_blank");
+    } else if (formData.storage_type === "minio") {
+      const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+      if (!dataSourceId) {
+        toast?.show({
+          message: "请先保存数据源草稿后再预览 MinIO 文件",
+          type: ToastType.warning,
+        });
+        return;
+      }
+      const rawPath = file.relative_path || file.path || file.name;
+      if (!rawPath) {
+        toast?.show({
+          message: "无法获取 MinIO 文件路径",
+          type: ToastType.error,
+        });
+        return;
+      }
+      const normalizeMinioPath = (inputPath, sourceId) => {
+        const prefix = "minio-storage://";
+        let current = String(inputPath || "").trim();
+        for (let i = 0; i < 5; i++) {
+          if (!current.startsWith(prefix)) break;
+          const content = current.slice(prefix.length);
+          const slashIndex = content.indexOf("/");
+          if (slashIndex < 0) return "";
+          const sid = content.slice(0, slashIndex);
+          if (String(sid) !== String(sourceId)) return "";
+          current = content.slice(slashIndex + 1).trim();
+        }
+        return current.replace(/^\/+/, "");
+      };
+      const normalizedObjectPath = normalizeMinioPath(rawPath, dataSourceId);
+      if (!normalizedObjectPath) {
+        toast?.show({
+          message: "MinIO 文件路径无效，请重新选择文件",
+          type: ToastType.error,
+        });
+        return;
+      }
+      const pathForApi = `minio-storage://${dataSourceId}/${normalizedObjectPath}`;
+      const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(pathForApi)}&storage_type=minio&data_source_id=${dataSourceId}`;
+      window.open(previewUrl, "_blank");
+    } else if (formData.storage_type === "sftp" || formData.storage_type === "ftp") {
+      const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+      if (!dataSourceId) {
+        toast?.show({
+          message: `请先保存数据源草稿后再预览 ${formData.storage_type.toUpperCase()} 文件`,
+          type: ToastType.warning,
+        });
+        return;
+      }
+      const rawPath = file.relative_path || file.path || file.name;
+      if (!rawPath) {
+        toast?.show({
+          message: "无法获取文件路径",
+          type: ToastType.error,
+        });
+        return;
+      }
+      const storagePrefix = `${formData.storage_type}-storage://`;
+      const normalizeNetPath = (inputPath, sourceId) => {
+        let current = String(inputPath || "").trim();
+        for (let i = 0; i < 5; i++) {
+          if (!current.startsWith(storagePrefix)) break;
+          const content = current.slice(storagePrefix.length);
+          const slashIndex = content.indexOf("/");
+          if (slashIndex < 0) return "";
+          const sid = content.slice(0, slashIndex);
+          if (String(sid) !== String(sourceId)) return "";
+          current = content.slice(slashIndex + 1).trim();
+        }
+        return current.replace(/^\/+/, "");
+      };
+      const normalizedFilePath = normalizeNetPath(rawPath, dataSourceId) || rawPath.replace(/^\/+/, "");
+      if (!normalizedFilePath) {
+        toast?.show({
+          message: `${formData.storage_type.toUpperCase()} 文件路径无效`,
+          type: ToastType.error,
+        });
+        return;
+      }
+      const pathForApi = `${storagePrefix}${dataSourceId}/${normalizedFilePath}`;
+      const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(pathForApi)}&storage_type=${formData.storage_type}&data_source_id=${dataSourceId}`;
+      window.open(previewUrl, "_blank");
     } else if (formData.storage_type === "governance_platform") {
       const url = file.relative_path || file.url || "";
       if (!url || !String(url).startsWith("http")) {
@@ -1210,7 +1445,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       window.open(url, "_blank");
     } else {
       toast?.show({
-        message: "文件预览功能仅支持本地存储、客户端上传和数据治理平台",
+        message: "文件预览功能仅支持本地存储、MinIO、SFTP、FTP、客户端上传和数据治理平台",
         type: ToastType.warning,
       });
     }
@@ -1250,13 +1485,17 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           category: inferCategoryByDataStructure(formData.data_structure),
         });
       } else {
+        const draftConnectionConfig = {
+          ...(formData.connection_config || {}),
+          ...(isNetworkStorage(formData.storage_type)
+            ? { preview_path: previewCurrentPath || "" }
+            : {}),
+          publish_now: false,
+        };
         await onSave({
           ...formData,
           category: inferCategoryByDataStructure(formData.data_structure),
-          connection_config: {
-            ...(formData.connection_config || {}),
-            publish_now: false,
-          },
+          connection_config: draftConnectionConfig,
         });
       }
     } catch (error) {
@@ -1306,8 +1545,26 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
     setSaving(true);
     try {
+      const currentConfig = { ...(formData.connection_config || {}) };
+      const selectedPreviewPath = isNetworkStorage(formData.storage_type)
+        ? String(currentConfig.preview_path || previewCurrentPath || "")
+            .trim()
+            .replace(/^\/+|\/+$/g, "")
+        : "";
+      const withEffectiveScanRoot = { ...currentConfig };
+      if (formData.storage_type === "sftp" || formData.storage_type === "ftp") {
+        const baseRemotePath = String(currentConfig.remote_path || "").trim() || "/";
+        const normalizedBase = baseRemotePath.replace(/\/+$/g, "") || "/";
+        const effectiveScanRoot = selectedPreviewPath
+          ? `${normalizedBase}/${selectedPreviewPath}`.replace(/\/+/g, "/")
+          : normalizedBase;
+        withEffectiveScanRoot.scan_root_path = effectiveScanRoot.startsWith("/")
+          ? effectiveScanRoot
+          : `/${effectiveScanRoot}`;
+      }
       const connectionConfig = {
-        ...formData.connection_config,
+        ...withEffectiveScanRoot,
+        ...(isNetworkStorage(formData.storage_type) ? { preview_path: previewCurrentPath || "" } : {}),
         uploaded_files: formData.storage_type === "client" ? uploadedFiles : formData.connection_config?.uploaded_files,
         initial_quality_score: formData.initial_quality_score,
         selected_data_items: formData.selected_data_items || [],
@@ -1777,6 +2034,19 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             </div>
 
             <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>是否使用 SSL（secure）</label>
+              <div className={rootClass.elem("select-wrapper")}>
+                <Select
+                  value={config.secure === true}
+                  onChange={(value) => handleConnectionConfigChange("secure", value === true)}
+                  options={BOOLEAN_OPTIONS}
+                  placeholder="默认否（false）"
+                />
+              </div>
+              <div className={rootClass.elem("form-hint")}>默认 false；若 MinIO 走 HTTPS 请设置为 true</div>
+            </div>
+
+            <div className={rootClass.elem("form-group")}>
               <label className={rootClass.elem("form-label")}>
                 Bucket Name <span className={rootClass.elem("required")}>*</span>
               </label>
@@ -1841,18 +2111,173 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
               {errors.username && <div className={rootClass.elem("error-message")}>{errors.username}</div>}
             </div>
 
+            {/* 认证方式选择 */}
             <div className={rootClass.elem("form-group")}>
               <label className={rootClass.elem("form-label")}>
-                密码 / 私钥 <span className={rootClass.elem("required")}>*</span>
+                认证方式 <span className={rootClass.elem("required")}>*</span>
               </label>
+              <div style={{ display: "flex", gap: 24, marginTop: 4 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                  <input
+                    type="radio"
+                    name="sftp_auth_method"
+                    checked={config.auth_method !== "private_key"}
+                    onChange={() => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        connection_config: {
+                          ...prev.connection_config,
+                          auth_method: "password",
+                          private_key: "",
+                          private_key_filename: "",
+                          private_key_passphrase: "",
+                        },
+                      }));
+                    }}
+                  />
+                  密码
+                </label>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                  <input
+                    type="radio"
+                    name="sftp_auth_method"
+                    checked={config.auth_method === "private_key"}
+                    onChange={() => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        connection_config: { ...prev.connection_config, auth_method: "private_key", password: "" },
+                      }));
+                    }}
+                  />
+                  私钥
+                </label>
+              </div>
+            </div>
+
+            {config.auth_method !== "private_key" ? (
+              <div className={rootClass.elem("form-group")}>
+                <label className={rootClass.elem("form-label")}>
+                  密码 <span className={rootClass.elem("required")}>*</span>
+                </label>
+                <Input
+                  type="password"
+                  value={config.password || ""}
+                  onChange={(e) => handleConnectionConfigChange("password", e.target.value)}
+                  placeholder="Password"
+                />
+                {errors.auth && <div className={rootClass.elem("error-message")}>{errors.auth}</div>}
+              </div>
+            ) : (
+              <div className={rootClass.elem("form-group")}>
+                <label className={rootClass.elem("form-label")}>
+                  私钥内容（PEM）<span className={rootClass.elem("required")}>*</span>
+                </label>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                  <input
+                    type="file"
+                    accept=".pem,.key,.ppk,.txt,*/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      handleSftpKeyFileUpload(file);
+                      e.target.value = "";
+                    }}
+                  />
+                  <Typography variant="body2" className={rootClass.elem("form-hint")} style={{ margin: 0 }}>
+                    {config.private_key_filename ? `已上传: ${config.private_key_filename}` : "可上传身份认证文件（可选）"}
+                  </Typography>
+                </div>
+                <textarea
+                  value={config.private_key || ""}
+                  onChange={(e) => handleConnectionConfigChange("private_key", e.target.value)}
+                  placeholder={"-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----"}
+                  rows={6}
+                  style={{
+                    width: "100%",
+                    padding: "8px",
+                    fontFamily: "monospace",
+                    fontSize: 12,
+                    border: "1px solid #d9d9d9",
+                    borderRadius: 4,
+                    resize: "vertical",
+                    boxSizing: "border-box",
+                  }}
+                />
+                {errors.auth && <div className={rootClass.elem("error-message")}>{errors.auth}</div>}
+                <div className={rootClass.elem("form-group")} style={{ marginTop: 8 }}>
+                  <label className={rootClass.elem("form-label")}>私钥口令（可选）</label>
+                  <Input
+                    type="password"
+                    value={config.private_key_passphrase || ""}
+                    onChange={(e) => handleConnectionConfigChange("private_key_passphrase", e.target.value)}
+                    placeholder="Passphrase (optional)"
+                  />
+                </div>
+                <div className={rootClass.elem("form-hint")}>
+                  粘贴 SSH 私钥完整内容，支持 RSA / ECDSA / Ed25519。阿里云等服务器禁用密码认证时请使用此方式。
+                </div>
+              </div>
+            )}
+
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>
+                远程路径 <span className={rootClass.elem("required")}>*</span>
+              </label>
+              <Input
+                type="text"
+                value={config.remote_path || ""}
+                onChange={(e) => handleConnectionConfigChange("remote_path", e.target.value)}
+                placeholder="/remote/path/to/data"
+              />
+              {errors.remote_path && <div className={rootClass.elem("error-message")}>{errors.remote_path}</div>}
+            </div>
+          </div>
+        )}
+
+        {formData.storage_type === "ftp" && (
+          <div className={rootClass.elem("connection-form")}>
+            <div className={rootClass.elem("form-row")}>
+              <div className={rootClass.elem("form-group").mod({ half: true })}>
+                <label className={rootClass.elem("form-label")}>
+                  主机地址 <span className={rootClass.elem("required")}>*</span>
+                </label>
+                <Input
+                  type="text"
+                  value={config.host || ""}
+                  onChange={(e) => handleConnectionConfigChange("host", e.target.value)}
+                  placeholder="example.com"
+                />
+                {errors.host && <div className={rootClass.elem("error-message")}>{errors.host}</div>}
+              </div>
+
+              <div className={rootClass.elem("form-group").mod({ half: true })}>
+                <label className={rootClass.elem("form-label")}>端口</label>
+                <Input
+                  type="number"
+                  value={config.port || "21"}
+                  onChange={(e) => handleConnectionConfigChange("port", e.target.value)}
+                  placeholder="21"
+                />
+              </div>
+            </div>
+
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>用户名</label>
+              <Input
+                type="text"
+                value={config.username || ""}
+                onChange={(e) => handleConnectionConfigChange("username", e.target.value)}
+                placeholder="Username（匿名登录可留空）"
+              />
+            </div>
+
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>密码</label>
               <Input
                 type="password"
                 value={config.password || ""}
                 onChange={(e) => handleConnectionConfigChange("password", e.target.value)}
-                placeholder="Password"
+                placeholder="Password（匿名登录可留空）"
               />
-              {errors.auth && <div className={rootClass.elem("error-message")}>{errors.auth}</div>}
-              <div className={rootClass.elem("form-hint")}>也可以使用私钥文件进行认证</div>
             </div>
 
             <div className={rootClass.elem("form-group")}>
@@ -2152,8 +2577,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             </div>
           )}
 
-          {/* 本地存储：下钻时显示当前路径与「返回上级」 */}
-          {formData.storage_type === "local" && (previewCurrentPath !== null && previewCurrentPath !== undefined) && (
+          {/* 本地存储/MinIO/SFTP/FTP：下钻时显示当前路径与「返回上级」 */}
+          {(formData.storage_type === "local" || formData.storage_type === "minio" || formData.storage_type === "sftp" || formData.storage_type === "ftp") && (previewCurrentPath !== null && previewCurrentPath !== undefined) && (
             <div className={rootClass.elem("preview-breadcrumb")} style={{ marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
               <Typography variant="body2">当前路径: {previewCurrentPath || formData.connection_config?.server_path || "（根目录）"}</Typography>
               <Button variant="ghost" size="small" onClick={handlePreviewBack}>
@@ -2182,7 +2607,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                       <tr
                         key={index}
                         onClick={
-                          file.isDirectory && formData.storage_type === "local"
+                          file.isDirectory && (formData.storage_type === "local" || formData.storage_type === "minio" || formData.storage_type === "sftp" || formData.storage_type === "ftp")
                             ? () => {
                                 const base = (previewCurrentPath ?? formData.connection_config?.server_path) || "";
                                 const subpath = file.relative_path || (base ? `${base}/${file.name}` : file.name);
@@ -2190,8 +2615,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                               }
                             : undefined
                         }
-                        style={file.isDirectory && formData.storage_type === "local" ? { cursor: "pointer" } : undefined}
-                        title={file.isDirectory && formData.storage_type === "local" ? "点击进入文件夹" : undefined}
+                        style={file.isDirectory && (formData.storage_type === "local" || formData.storage_type === "minio" || formData.storage_type === "sftp" || formData.storage_type === "ftp") ? { cursor: "pointer" } : undefined}
+                        title={file.isDirectory && (formData.storage_type === "local" || formData.storage_type === "minio" || formData.storage_type === "sftp" || formData.storage_type === "ftp") ? "点击进入文件夹" : undefined}
                       >
                         <td>
                           {file.isDirectory ? "📁" : "📄"} {file.name}
@@ -2202,6 +2627,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                         <td>
                           {!file.isDirectory &&
                             (formData.storage_type === "local" ||
+                              formData.storage_type === "minio" ||
+                              formData.storage_type === "sftp" ||
+                              formData.storage_type === "ftp" ||
                               formData.storage_type === "client" ||
                               formData.storage_type === "governance_platform") && (
                             <Button variant="ghost" size="small" onClick={(e) => { e.stopPropagation(); handlePreviewFile(file); }}>
@@ -2222,9 +2650,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           ) : (
             <div className={rootClass.elem("empty-state")}>
               <Typography variant="body2">
-                {formData.storage_type === "client" 
-                  ? "暂无文件，请在步骤3中上传文件" 
-                  : "暂无文件或连接失败，请检查连接配置"}
+                {formData.storage_type === "client"
+                  ? "暂无文件，请在步骤3中上传文件"
+                  : previewNeedsDraft
+                    ? `${formData.storage_type === "sftp" ? "SFTP" : formData.storage_type === "ftp" ? "FTP" : "MinIO"} 预览需要先保存草稿以建立数据源，请点击"保存草稿"后再查看`
+                    : "暂无文件或连接失败，请检查连接配置"}
               </Typography>
             </div>
           )}
@@ -2440,8 +2870,13 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
               </>
             ) : (
               <div className={rootClass.elem("empty-state")}>
-                <Typography variant="body2">暂无文件，请先在步骤4确认数据源可访问</Typography>
+                <Typography variant="body2">
+                  {step5BlockedHint || "暂无文件，请先在步骤4确认数据源可访问"}
+                </Typography>
               </div>
+            )}
+            {errors.selected_folder && (
+              <div className={rootClass.elem("error-message")}>{errors.selected_folder}</div>
             )}
           </div>
         </div>
@@ -2511,7 +2946,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                   {currentStep === 2 && "选择数据源所在的存储位置类型（*为必填项）"}
                   {currentStep === 3 && "配置所选存储类型的连接凭证与路径，确保平台能访问数据（*为必填项）"}
                   {currentStep === 4 && "预览可访问的数据文件列表，并最终确认创建（*为必填项）"}
-                  {currentStep === 5 && "设置数据结构（5项下拉）、初始质量评分，并选择要纳入数据源的文件（*为必填项）"}
+                  {currentStep === 5 && "设置数据结构（6项下拉）、初始质量评分，并选择要纳入数据源的文件（*为必填项）"}
                 </Typography>
               </div>
 

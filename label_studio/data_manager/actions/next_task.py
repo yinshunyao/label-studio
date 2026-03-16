@@ -55,8 +55,8 @@ def _qc_progress_for_project(project):
         quality_score = None
 
     config = getattr(project, 'task_config', None) or getattr(project, 'task_config_draft', None) or {}
-    # manual_check_percentage 不可为 null，默认 25 表示 25%
-    manual_check_percentage = config.get('manual_check_percentage') if config.get('manual_check_percentage') is not None else 25
+    # manual_check_percentage 不可为 null，默认 100 表示 100%
+    manual_check_percentage = config.get('manual_check_percentage') if config.get('manual_check_percentage') is not None else 100
 
     logger.debug(
         f'_qc_progress_for_project: project={project.id}, quality_checked={quality_checked}, '

@@ -13,6 +13,10 @@ def dataset_offline_zip_upload_path(instance, filename):
     return f'datasets/offline/{uuid.uuid4().hex}{ext}'
 
 
+def generate_dataset_export_secret_key():
+    return uuid.uuid4().hex
+
+
 class Dataset(models.Model):
     """Dataset Model - stores dataset definitions"""
 
@@ -35,6 +39,13 @@ class Dataset(models.Model):
     # Basic Information
     name = models.CharField(_('数据集名称'), max_length=255, help_text='数据集名称')
     quality_score = models.IntegerField(_('质量评分'), default=0, help_text='质量评分（0-100）')
+    export_secret_key = models.CharField(
+        _('导出密钥'),
+        max_length=64,
+        default=generate_dataset_export_secret_key,
+        db_index=True,
+        help_text='数据集导出鉴权密钥（用于 export-dataset 链接校验）',
+    )
 
     # High-quality dataset source metadata
     source_type = models.CharField(

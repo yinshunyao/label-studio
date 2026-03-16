@@ -92,7 +92,7 @@ const isPreAnnotateSystemUser = (user) => {
     roleCode === "pre_annotator" ||
     firstName === "预标注员" ||
     username === "预标注员" ||
-    (email.startsWith("pre_annotate_") && email.endsWith("@system.local"))
+    (email.startsWith("pre_annotate") && email.endsWith("@system.local"))
   );
 };
 
@@ -157,7 +157,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     // 步骤4: 质量配置
     // 1. 基础质量规则（含质检模式/人数）
     min_quality_score: 95,
-    manual_check_percentage: 25,
+    manual_check_percentage: 100,
     expert_quality_config: [], // [{ expert_id, expert_name?, tag_list: [label value] }]
     review_mode: "parallel", // 'sequential' | 'parallel' (质检模式，默认并行质检)
     min_reviewers: 1,
@@ -339,7 +339,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         labels: data.labels || [],
         // 步骤4: 质检配置（抽样检查比例存于 manual_check_percentage）
         min_quality_score: data.min_quality_score ?? 95,
-        manual_check_percentage: data.manual_check_percentage ?? data.sampling_check_percentage ?? 25,
+        manual_check_percentage: data.manual_check_percentage ?? data.sampling_check_percentage ?? 100,
         expert_quality_config: data.expert_quality_config || [],
         annotator_count_per_task: data.annotator_count_per_task ?? 1,
         calculate_consistency: false,
@@ -1054,6 +1054,7 @@ const Step2DataSource = ({
       time_series: "时间序列",
       time_series_multi: "时间序列（多个）",
       text_info: "文本信息",
+      point_matrix_3d: "3D点阵",
     };
     return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
   };
@@ -1089,6 +1090,7 @@ const Step2DataSource = ({
               时间序列: "time_series",
               "时间序列（多个）": "time_series_multi",
               文本信息: "text_info",
+              "3D点阵": "point_matrix_3d",
             };
             params.data_structure = dataStructureMap[dataSourceCategoryFilter] || dataSourceCategoryFilter;
           }
@@ -1142,6 +1144,7 @@ const Step2DataSource = ({
     { value: "时间序列", label: "时间序列" },
     { value: "时间序列（多个）", label: "时间序列（多个）" },
     { value: "文本信息", label: "文本信息" },
+    { value: "3D点阵", label: "3D点阵" },
   ];
 
   // 加载所有用户（用于添加成员弹窗）
@@ -1810,7 +1813,7 @@ const Step3Annotation = ({
     video: ["Videos"],
     media: ["Computer Vision", "Audio/Speech Processing", "Videos"],
     table: ["Structured Data Parsing"],
-    point_cloud: ["Custom Template"], // 点云使用自定义模板（需要特殊处理）
+    point_cloud: ["Point Cloud", "Custom Template"], // 点云优先走3D点阵分组，兼容保留自定义模板
   };
 
   // 模板类型的中文名称映射（包含所有10种类型）
@@ -1825,6 +1828,7 @@ const Step3Annotation = ({
     "Ranking & Scoring": "排名评分",
     "Time Series Analysis": "时间序列分析",
     "Generative AI": "生成式人工智能",
+    "Point Cloud": "3D点阵",
     "Custom Template": "自定义模板",
   };
 
@@ -1968,6 +1972,7 @@ const Step3Annotation = ({
     { value: "Ranking & Scoring", label: "排名评分", group: "Ranking & Scoring" },
     { value: "Time Series Analysis", label: "时间序列分析", group: "Time Series Analysis" },
     { value: "Generative AI", label: "生成式人工智能", group: "Generative AI" },
+    { value: "Point Cloud", label: "3D点阵", group: "Point Cloud" },
     { value: "Custom Template", label: "自定义模板", group: "Custom Template" },
   ];
 
@@ -2028,6 +2033,8 @@ const Step3Annotation = ({
         return t.group === "Time Series Analysis";
       } else if (categoryToFilter === "Generative AI") {
         return t.group === "Generative AI";
+      } else if (categoryToFilter === "Point Cloud") {
+        return t.group === "Point Cloud";
       } else if (categoryToFilter === "Custom Template") {
         // 自定义模板：返回空数组，因为没有对应的模板
         return false;
@@ -2900,9 +2907,9 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
                 type="number"
                 min={0}
                 max={100}
-                value={formData.manual_check_percentage ?? 25}
+                value={formData.manual_check_percentage ?? 100}
                 onChange={(e) =>
-                  updateFormData("manual_check_percentage", e.target.value ? Number.parseInt(e.target.value) : 25)
+                  updateFormData("manual_check_percentage", e.target.value ? Number.parseInt(e.target.value) : 100)
                 }
                 placeholder="0-100"
                 className={cn("task-config-wizard").elem("input-percent").toClassName()}
@@ -3474,6 +3481,7 @@ const DataSourceSelectModal = ({
       time_series: "时间序列",
       time_series_multi: "时间序列（多个）",
       text_info: "文本信息",
+      point_matrix_3d: "3D点阵",
     };
     return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
   };

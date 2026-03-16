@@ -174,10 +174,11 @@ export const DatasetsPage = () => {
     return `${Number(value).toFixed(2)}%`;
   };
 
-  const buildDatasetExportLink = (datasetId, page = 1, size = 100) => {
+  const buildDatasetExportLink = (datasetId, secretKey, page = 1, size = 100) => {
     const host = window.APP_SETTINGS?.hostname || window.location.origin;
     const query = new URLSearchParams({
       datasetId: String(datasetId),
+      secretKey: String(secretKey),
       page: String(page),
       size: String(size),
     });
@@ -208,7 +209,11 @@ export const DatasetsPage = () => {
       toast?.show({ message: "数据集信息异常，无法生成导出链接", type: ToastType.warning });
       return;
     }
-    const exportLink = buildDatasetExportLink(dataset.id);
+    if (!dataset?.export_secret_key) {
+      toast?.show({ message: "数据集缺少导出密钥，无法生成导出链接", type: ToastType.warning });
+      return;
+    }
+    const exportLink = buildDatasetExportLink(dataset.id, dataset.export_secret_key);
     try {
       await copyToClipboard(exportLink);
       toast?.show({ message: "导出链接已复制", type: ToastType.success });

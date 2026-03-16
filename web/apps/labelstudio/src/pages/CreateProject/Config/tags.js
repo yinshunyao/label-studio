@@ -65,6 +65,9 @@ const OBJECTS = {
   Video: {
     type: "Video",
   },
+  PointCloud: {
+    type: "PointCloud",
+  },
 };
 
 const Labels = {
@@ -155,6 +158,8 @@ const Labels = {
 const CONTROLS = {
   Labels,
   RectangleLabels: Labels,
+  CuboidLabels: Labels,
+  PointLabels: Labels,
 };
 
 const TAGS = { ...OBJECTS, ...CONTROLS };

@@ -58,6 +58,7 @@ export const useDataManagerUsers = (
           project: projectId,
           is_deleted: isDeleted,
           for_task_members: true, // 数据列表/任务中心场景，非管理员也可拉取组织成员
+          include_system_users: true, // 数据列表需要包含系统预标注用户，避免 annotators 用户引用缺失
         };
 
         if (role) params.role = role;

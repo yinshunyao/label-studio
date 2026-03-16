@@ -1,9 +1,12 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
+import base64
+import hashlib
 import json
 import logging
 import re
 from cryptography.fernet import Fernet
+from cryptography.fernet import InvalidToken
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -12,17 +15,49 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
+# Module-level cache: computed once per process from a stable source.
+_CACHED_ENCRYPTION_KEY: bytes = None
 
-def get_encryption_key():
-    """Get encryption key from settings or generate a default one"""
-    key = getattr(settings, 'DATA_SOURCE_ENCRYPTION_KEY', None)
-    if not key:
-        # In production, this should be set in settings
-        key = Fernet.generate_key()
-        logger.warning('DATA_SOURCE_ENCRYPTION_KEY not set, using generated key. This is not secure for production!')
-    if isinstance(key, str):
-        key = key.encode()
-    return key
+
+def get_encryption_key() -> bytes:
+    """Return a stable Fernet-compatible key.
+
+    Priority:
+    1. settings.DATA_SOURCE_ENCRYPTION_KEY (explicitly configured)
+    2. Derived deterministically from Django settings.SECRET_KEY (stable across restarts)
+    3. Module-level random key as last resort (unstable – only if SECRET_KEY also absent)
+    """
+    global _CACHED_ENCRYPTION_KEY
+
+    explicit = getattr(settings, 'DATA_SOURCE_ENCRYPTION_KEY', None)
+    if explicit:
+        key = explicit.encode() if isinstance(explicit, str) else explicit
+        return key
+
+    # Re-use cached derived/random key within this process.
+    if _CACHED_ENCRYPTION_KEY is not None:
+        return _CACHED_ENCRYPTION_KEY
+
+    django_secret = getattr(settings, 'SECRET_KEY', '')
+    if django_secret:
+        # Derive a URL-safe base64-encoded 32-byte key from Django SECRET_KEY.
+        raw = hashlib.sha256(django_secret.encode('utf-8')).digest()
+        derived_key = base64.urlsafe_b64encode(raw)
+        logger.warning(
+            'DATA_SOURCE_ENCRYPTION_KEY not set; '
+            'using a key derived from SECRET_KEY. '
+            'Set DATA_SOURCE_ENCRYPTION_KEY explicitly in production.'
+        )
+        _CACHED_ENCRYPTION_KEY = derived_key
+    else:
+        _CACHED_ENCRYPTION_KEY = Fernet.generate_key()
+        logger.warning(
+            'DATA_SOURCE_ENCRYPTION_KEY and SECRET_KEY both not configured; '
+            'using a randomly generated key. '
+            'Encrypted data will be unreadable after a process restart!'
+        )
+
+    return _CACHED_ENCRYPTION_KEY
 
 
 def encrypt_field(value):
@@ -39,16 +74,59 @@ def encrypt_field(value):
 
 
 def decrypt_field(value):
-    """Decrypt sensitive field value"""
+    """Decrypt sensitive field value. Returns raw value on failure instead of None."""
     if not value:
         return value
     try:
         f = Fernet(get_encryption_key())
         decrypted = f.decrypt(value.encode())
         return decrypted.decode()
+    except InvalidToken:
+        # Value is not encrypted with current key; treat as plaintext.
+        logger.warning('decrypt_field: InvalidToken – returning raw value as plaintext fallback')
+        return value
     except Exception as e:
         logger.error(f'Failed to decrypt field: {e}')
-        return None
+        return value
+
+
+def _decrypt_field_chain(value, max_depth: int = 3):
+    """Decrypt repeatedly to tolerate legacy double-encryption.
+
+    Falls back to the raw value when the current key cannot decrypt it,
+    so callers always receive a usable string rather than None.
+    """
+    if value is None:
+        return value
+    current = str(value)
+    fernet = Fernet(get_encryption_key())
+    for _ in range(max_depth):
+        try:
+            decrypted = fernet.decrypt(current.encode()).decode()
+            current = decrypted
+        except InvalidToken:
+            # No more layers to unwrap; current holds the plaintext (or original value).
+            break
+        except Exception as e:
+            logger.error(f'_decrypt_field_chain error: {e}')
+            break
+    return current
+
+
+def _is_fernet_encrypted(value) -> bool:
+    if value is None:
+        return False
+    text = str(value)
+    if not text:
+        return False
+    fernet = Fernet(get_encryption_key())
+    try:
+        fernet.decrypt(text.encode())
+        return True
+    except InvalidToken:
+        return False
+    except Exception:
+        return False
 
 
 class EncryptedTextField(models.TextField):
@@ -76,14 +154,8 @@ class DataSource(models.Model):
     class StorageType(models.TextChoices):
         LOCAL = 'local', _('服务器文件存储')
         MINIO = 'minio', _('MinIO 对象存储')
-        S3 = 's3', _('AWS S3')
-        OSS = 'oss', _('阿里云 OSS')
-        COS = 'cos', _('腾讯云 COS')
         SFTP = 'sftp', _('SFTP')
         FTP = 'ftp', _('FTP')
-        WEBDAV = 'webdav', _('WebDAV')
-        MYSQL = 'mysql', _('MySQL')
-        POSTGRESQL = 'postgresql', _('PostgreSQL')
         CLIENT = 'client', _('客户端上传')
         GOVERNANCE_PLATFORM = 'governance_platform', _('数据治理平台')
     
@@ -102,6 +174,7 @@ class DataSource(models.Model):
         TIME_SERIES = 'time_series', _('时间序列')
         TIME_SERIES_MULTI = 'time_series_multi', _('时间序列（多个）')
         TEXT_INFO = 'text_info', _('文本信息')
+        POINT_MATRIX_3D = 'point_matrix_3d', _('3D点阵')
     
     class ConnectionStatus(models.TextChoices):
         NOT_TESTED = 'not_tested', _('未测试')
@@ -129,7 +202,7 @@ class DataSource(models.Model):
         max_length=32,
         choices=DataStructure.choices,
         default=DataStructure.MEDIA,
-        help_text='数据结构类型：结构化、媒体、时间序列、时间序列（多个）',
+        help_text='数据结构类型：结构化、媒体、时间序列、时间序列（多个）、文本信息、3D点阵',
     )
     group = models.CharField(_('分组'), max_length=50, choices=DataGroup.choices, default=DataGroup.GENERAL, help_text='数据源分组')
     business_scenario_ids = models.JSONField(
@@ -205,7 +278,7 @@ class DataSource(models.Model):
         for field in sensitive_fields:
             if field in config and config[field]:
                 try:
-                    config[field] = decrypt_field(config[field])
+                    config[field] = _decrypt_field_chain(config[field])
                 except Exception as e:
                     logger.error(f'Failed to decrypt field {field}: {e}')
                     config[field] = None
@@ -215,14 +288,8 @@ class DataSource(models.Model):
         """Get list of sensitive fields that need encryption based on storage type"""
         sensitive_fields_map = {
             'minio': ['secret_key'],
-            's3': ['aws_secret_access_key'],
-            'oss': ['access_key_secret'],
-            'cos': ['secret_key'],
-            'sftp': ['password', 'private_key'],
+            'sftp': ['password', 'private_key', 'private_key_passphrase'],
             'ftp': ['password'],
-            'webdav': ['password'],
-            'mysql': ['password'],
-            'postgresql': ['password'],
         }
         return sensitive_fields_map.get(self.storage_type, ['password', 'secret_key', 'private_key'])
     
@@ -294,11 +361,12 @@ class DataSource(models.Model):
             sensitive_fields = self._get_sensitive_fields()
             for field in sensitive_fields:
                 if field in self.connection_config and self.connection_config[field]:
-                    # Only encrypt if not already encrypted (check if it's a valid base64 string)
                     try:
-                        self.connection_config[field] = encrypt_field(self.connection_config[field])
+                        # Keep encrypted values unchanged to avoid double encryption on update/merge flows.
+                        if not _is_fernet_encrypted(self.connection_config[field]):
+                            self.connection_config[field] = encrypt_field(self.connection_config[field])
                     except Exception:
-                        # If encryption fails, it might already be encrypted, skip
+                        # Keep original value on unexpected encryption error.
                         pass
         
         # Sync is_enabled with enable_status

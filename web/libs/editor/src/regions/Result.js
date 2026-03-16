@@ -38,6 +38,8 @@ const resultTypes = [
   "videorectangle",
   "ranker",
   "custominterface",
+  "cuboidlabels",
+  "pointlabels",
 ];
 
 const resultValues = {
@@ -64,6 +66,8 @@ const resultValues = {
   timeserieslabels: types.maybe(types.array(types.string)),
   timelinelabels: types.maybe(types.array(types.string)), // new one
   bitmasklabels: types.maybe(types.array(types.string)),
+  cuboidlabels: types.maybe(types.array(types.string)),
+  pointlabels: types.maybe(types.array(types.string)),
   taxonomy: types.frozen(), // array of arrays of strings
   sequence: types.frozen(),
   custom: types.maybe(types.frozen()), // for CustomInterface regions
@@ -278,11 +282,13 @@ const Result = types
 
     get style() {
       if (!self.tag) return null;
-      const fillcolor = self.tag.background || self.tag.parent?.fillcolor;
+      const parent = self.tag.parent ?? self.from_name;
+      if (!parent) return null;
+      const fillcolor = self.tag.background || parent.fillcolor;
 
       if (!fillcolor) return null;
-      const strokecolor = self.tag.background || self.tag.parent.strokecolor;
-      const { strokewidth, fillopacity, opacity } = self.tag.parent;
+      const strokecolor = self.tag.background || parent.strokecolor;
+      const { strokewidth, fillopacity, opacity } = parent;
 
       return { strokecolor, strokewidth, fillcolor, fillopacity, opacity };
     },
@@ -291,11 +297,13 @@ const Result = types
       const emptyLabel = self.from_name.emptyLabel;
 
       if (!emptyLabel) return null;
-      const fillcolor = emptyLabel.background || emptyLabel.parent.fillcolor;
+      const parent = emptyLabel.parent ?? self.from_name;
+      if (!parent) return null;
+      const fillcolor = emptyLabel.background || parent.fillcolor;
 
       if (!fillcolor) return null;
-      const strokecolor = emptyLabel.background || emptyLabel.parent.strokecolor;
-      const { strokewidth, fillopacity, opacity } = emptyLabel.parent;
+      const strokecolor = emptyLabel.background || parent.strokecolor;
+      const { strokewidth, fillopacity, opacity } = parent;
 
       return { strokecolor, strokewidth, fillcolor, fillopacity, opacity };
     },

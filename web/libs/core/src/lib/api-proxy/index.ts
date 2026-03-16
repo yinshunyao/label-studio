@@ -25,6 +25,9 @@ const IGNORED_ERRORS = new RegExp(
   ].join("|"),
   "i",
 );
+const NETWORK_UNAVAILABLE_ERRORS = new RegExp(["failed to fetch", "networkerror"].join("|"), "i");
+const REQUEST_BACKOFF_BASE_MS = 5_000;
+const REQUEST_BACKOFF_MAX_MS = 60_000;
 
 export type ApiParams = {
   headers?: RequestInit["headers"];
@@ -53,6 +56,10 @@ export class APIProxy<T extends {}> {
   methods = {} as ApiMethods<T>;
 
   onRequestFinished?: (res: Response) => void;
+
+  private requestBackoffUntil = new Map<string, number>();
+
+  private requestBackoffFailures = new Map<string, number>();
 
   constructor(options: APIProxyOptions<T>) {
     this.commonHeaders = options.commonHeaders ?? {};
@@ -170,6 +177,11 @@ export class APIProxy<T extends {}> {
         );
 
         const requestMethod = method ?? (methodSettings.method ?? "get").toUpperCase();
+        const requestKey = this.getRequestBackoffKey(requestMethod, apiCallURL);
+
+        if (this.shouldSkipRequestByBackoff(requestMethod, requestKey)) {
+          return null;
+        }
 
         const initialheaders = Object.assign(
           this.getDefaultHeaders(requestMethod as RequestMethod),
@@ -234,10 +246,15 @@ export class APIProxy<T extends {}> {
         } else {
           try {
             rawResponse = await fetch(apiCallURL, requestParams);
+            this.clearRequestBackoff(requestKey);
           } catch (err: unknown) {
             if (!(err instanceof Error)) {
               console.warn("Can't handle error", err);
               return null;
+            }
+            if (NETWORK_UNAVAILABLE_ERRORS.test(err.message)) {
+              NETWORK_UNAVAILABLE_ERRORS.lastIndex = -1;
+              this.bumpRequestBackoff(requestMethod, requestKey);
             }
             // we don't want the user to see some of the errors
             // so we fail silently
@@ -295,6 +312,36 @@ export class APIProxy<T extends {}> {
 
       return responseResult;
     };
+  }
+
+  private getRequestBackoffKey(method: string, url: string) {
+    return `${method}:${url}`;
+  }
+
+  private shouldSkipRequestByBackoff(method: string, requestKey: string) {
+    if (method !== "GET") return false;
+    const until = this.requestBackoffUntil.get(requestKey);
+    if (!until) return false;
+    if (Date.now() >= until) {
+      this.requestBackoffUntil.delete(requestKey);
+      return false;
+    }
+    return true;
+  }
+
+  private bumpRequestBackoff(method: string, requestKey: string) {
+    if (method !== "GET") return;
+    const previousFailures = this.requestBackoffFailures.get(requestKey) ?? 0;
+    const failures = previousFailures + 1;
+    this.requestBackoffFailures.set(requestKey, failures);
+
+    const delay = Math.min(REQUEST_BACKOFF_BASE_MS * 2 ** (failures - 1), REQUEST_BACKOFF_MAX_MS);
+    this.requestBackoffUntil.set(requestKey, Date.now() + delay);
+  }
+
+  private clearRequestBackoff(requestKey: string) {
+    this.requestBackoffUntil.delete(requestKey);
+    this.requestBackoffFailures.delete(requestKey);
   }
 
   /**

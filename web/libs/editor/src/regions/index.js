@@ -16,6 +16,8 @@ import { RichTextRegionModel } from "./RichTextRegion";
 import { TimelineRegionModel } from "./TimelineRegion";
 import { VideoRectangleRegionModel } from "./VideoRectangleRegion";
 import { CustomRegionModel } from "./CustomRegion";
+import { Cuboid3DRegionModel } from "./Cuboid3DRegion";
+import { Point3DRegionModel } from "./Point3DRegion";
 
 const AllRegionsType = types.union(
   AudioRegionModel,
@@ -34,6 +36,8 @@ const AllRegionsType = types.union(
   ParagraphsRegionModel,
   VideoRectangleRegionModel,
   CustomRegionModel,
+  Cuboid3DRegionModel,
+  Point3DRegionModel,
   ...Registry.customTags.map((t) => t.region).filter(Boolean),
 );
 
@@ -63,4 +67,6 @@ export {
   TimelineRegionModel,
   VideoRectangleRegionModel,
   CustomRegionModel,
+  Cuboid3DRegionModel,
+  Point3DRegionModel,
 };

@@ -31,6 +31,17 @@ from users.serializers import (
 
 logger = logging.getLogger(__name__)
 
+
+def _exclude_pre_annotate_system_users(queryset):
+    """Exclude auto-created pre-annotation system users from generic user lists."""
+    return queryset.exclude(
+        Q(role__code='pre_annotator')
+        | Q(role__name='预标注员')
+        | Q(first_name='预标注员')
+        | Q(username='预标注员')
+        | (Q(email__istartswith='pre_annotate') & Q(email__iendswith='@system.local'))
+    )
+
 _user_schema = {
     'type': 'object',
     'properties': {
@@ -208,6 +219,7 @@ class UserAPI(viewsets.ModelViewSet):
         """列表用户"""
         # 如果是任务中心添加成员场景，放宽权限要求
         is_for_task_members = request.query_params.get('for_task_members', '').lower() == 'true'
+        include_system_users = request.query_params.get('include_system_users', '').lower() == 'true'
         
         if not is_for_task_members and not self.check_admin_permission(request.user):
             from rest_framework.exceptions import PermissionDenied
@@ -224,19 +236,17 @@ class UserAPI(viewsets.ModelViewSet):
             organization = request.user.active_organization
             if organization:
                 queryset = User.objects.filter(organizations=organization).select_related('role')
-                # 任务成员选择排除预标注系统用户，避免被误选为任务成员
-                queryset = queryset.exclude(
-                    Q(role__code='pre_annotator')
-                    | Q(role__name='预标注员')
-                    | Q(first_name='预标注员')
-                    | Q(username='预标注员')
-                    | (Q(email__istartswith='pre_annotate_') & Q(email__iendswith='@system.local'))
-                )
+                # 默认排除预标注系统用户，避免被误选为任务成员；
+                # 仅数据列表场景显式传 include_system_users=true 时包含系统用户，供标注人列展示与引用解析。
+                if not include_system_users:
+                    queryset = _exclude_pre_annotate_system_users(queryset)
             else:
                 queryset = User.objects.none()
         else:
             # 管理员场景：使用原有的查询逻辑
             queryset = self.get_queryset()
+            # 用户管理列表默认过滤预标注系统用户，避免误操作
+            queryset = _exclude_pre_annotate_system_users(queryset)
         
         # 应用搜索过滤
         if search:

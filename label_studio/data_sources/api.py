@@ -41,6 +41,11 @@ from .utils import (
     scan_data_source_files_async,
     apply_selected_files_async,
     preview_governance_files,
+    extract_minio_object_path,
+    _create_minio_client,
+    extract_sftp_file_path,
+    _create_sftp_connection,
+    extract_ftp_file_path,
 )
 from .image_variants import IMAGE_MODE_ORIGINAL, normalize_image_mode, resolve_image_path_for_mode
 from core.redis import start_job_async_or_sync
@@ -48,6 +53,7 @@ from core.redis import start_job_async_or_sync
 logger = logging.getLogger(__name__)
 SCENARIO_EDIT_LOCK_TTL_SECONDS = 120
 SCENARIO_EDIT_LOCK_ROW_KEY = 'business_scenarios'
+POINT_CLOUD_SUFFIXES = {'xyz', 'pts', 'ply', 'pcd', 'las', 'laz'}
 
 
 def _check_admin_permission(user):
@@ -57,6 +63,96 @@ def _check_admin_permission(user):
     role = getattr(user, 'role', None)
     role_code = getattr(role, 'code', None)
     return role_code in ('admin', 'super_admin')
+
+
+def _is_point_cloud_suffix(file_path: Path) -> bool:
+    return file_path.suffix.lower().lstrip('.') in POINT_CLOUD_SUFFIXES
+
+
+def _parse_xyz_like_points(path: Path, max_scan_lines: int = 20000):
+    """Parse xyz-like text file and return (count, min_xyz, max_xyz, truncated)."""
+    count = 0
+    truncated = False
+    min_xyz = [float('inf'), float('inf'), float('inf')]
+    max_xyz = [float('-inf'), float('-inf'), float('-inf')]
+
+    with open(path, 'r', encoding='utf-8', errors='ignore') as f:
+        for i, line in enumerate(f):
+            if i >= max_scan_lines:
+                truncated = True
+                break
+            text = line.strip()
+            if not text:
+                continue
+            parts = text.replace(',', ' ').split()
+            if len(parts) < 3:
+                continue
+            try:
+                x = float(parts[0])
+                y = float(parts[1])
+                z = float(parts[2])
+            except ValueError:
+                continue
+            count += 1
+            if x < min_xyz[0]:
+                min_xyz[0] = x
+            if y < min_xyz[1]:
+                min_xyz[1] = y
+            if z < min_xyz[2]:
+                min_xyz[2] = z
+            if x > max_xyz[0]:
+                max_xyz[0] = x
+            if y > max_xyz[1]:
+                max_xyz[1] = y
+            if z > max_xyz[2]:
+                max_xyz[2] = z
+
+    if count == 0:
+        return 0, None, None, truncated
+    return count, min_xyz, max_xyz, truncated
+
+
+def _parse_ply_header(path: Path, max_header_lines: int = 200):
+    """Read PLY header and return declared vertex count if present."""
+    vertex_count = None
+    with open(path, 'rb') as f:
+        for _ in range(max_header_lines):
+            line = f.readline()
+            if not line:
+                break
+            text = line.decode('utf-8', errors='ignore').strip().lower()
+            if text.startswith('element vertex'):
+                parts = text.split()
+                if len(parts) >= 3:
+                    try:
+                        vertex_count = int(parts[2])
+                    except ValueError:
+                        pass
+            if text == 'end_header':
+                break
+    return vertex_count
+
+
+def _parse_pcd_header(path: Path, max_header_lines: int = 200):
+    """Read PCD header and return declared points if present."""
+    points = None
+    with open(path, 'rb') as f:
+        for _ in range(max_header_lines):
+            line = f.readline()
+            if not line:
+                break
+            text = line.decode('utf-8', errors='ignore').strip()
+            upper = text.upper()
+            if upper.startswith('POINTS'):
+                parts = upper.split()
+                if len(parts) >= 2:
+                    try:
+                        points = int(parts[1])
+                    except ValueError:
+                        pass
+            if upper.startswith('DATA'):
+                break
+    return points
 
 
 def _build_lock_payload(user, expires_at=None, acquired_at=None):
@@ -532,6 +628,9 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         The scan process is asynchronous. Users should refresh to check status.
         """
         data_source = self.get_object()
+        force_restart = str(
+            request.data.get('force_restart', request.query_params.get('force_restart', '0'))
+        ).lower() in ('1', 'true', 'yes')
         
         # 检查权限：创建者或管理员可以启用/停用
         is_creator = data_source.created_by == request.user
@@ -550,26 +649,26 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # 检查是否已经在扫描中
-        if data_source.enable_status == DataSource.EnableStatus.SCANNING:
+        # 检查是否已经在扫描中：默认拦截，force_restart=true 时允许重新触发
+        if data_source.enable_status == DataSource.EnableStatus.SCANNING and not force_restart:
             return Response(
                 {'error': '数据源正在扫描中，请勿重复启用'},
                 status=status.HTTP_400_BAD_REQUEST
             )
         
         # 检查存储类型和数据类型是否支持
-        # 支持文件类的数据源（local、minio和client存储类型）
+        # 支持文件类的数据源（local、minio、sftp、ftp、client）以及治理平台
         storage_type = data_source.storage_type
         
         # 检查存储类型是否支持
-        if storage_type not in ['local', 'minio', 'client', 'governance_platform']:
+        if storage_type not in ['local', 'minio', 'sftp', 'ftp', 'client', 'governance_platform']:
             return Response(
-                {'error': f'不支持的存储类型: {data_source.get_storage_type_display()}。目前仅支持本地存储、MinIO分布式存储、客户端上传和数据治理平台'},
+                {'error': f'不支持的存储类型: {data_source.get_storage_type_display()}。目前仅支持本地存储、MinIO分布式存储、SFTP、FTP、客户端上传和数据治理平台'},
                 status=status.HTTP_400_BAD_REQUEST
             )
         
         try:
-            # 设置状态为扫描中
+            # 设置状态为扫描中（force_restart 情况下也会重置扫描流程）
             data_source.enable_status = DataSource.EnableStatus.SCANNING
             data_source.is_enabled = False
             data_source.save(update_fields=['enable_status', 'is_enabled'])
@@ -591,7 +690,7 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                     job_timeout=3600,
                     redis=True
                 )
-                message = '数据源启用中，正在按已选文件重新处理...'
+                message = '数据源重启中，正在按已选文件重新处理...' if force_restart else '数据源启用中，正在按已选文件重新处理...'
             else:
                 # 启动异步扫描任务
                 logger.info(f'启动异步扫描任务: {data_source.name} (ID: {data_source.id})')
@@ -602,7 +701,7 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                     job_timeout=3600 * 2,  # 2 hours timeout for large scans
                     redis=True
                 )
-                message = '数据源启用中，正在扫描文件...'
+                message = '数据源重启中，正在扫描文件...' if force_restart else '数据源启用中，正在扫描文件...'
 
             return Response({
                 'success': True,
@@ -674,35 +773,72 @@ class DataSourceViewSet(viewsets.ModelViewSet):
     
     @extend_schema(
         summary='Preview files from data source',
-        description='Preview files available in the data source. Use recursive=1 for local storage to list files in all subdirectories.',
+        description='Preview files available in the data source. '
+                    'GET: query params only. '
+                    'POST: supports connection_config body field to override stored config for this preview only (no DB write). '
+                    'Use recursive=1 for local storage to list files in all subdirectories.',
         parameters=[
             OpenApiParameter(name='limit', type=int, description='Maximum number of files to return', required=False),
             OpenApiParameter(name='recursive', type=int, description='If 1, list files recursively (local storage only)', required=False),
             OpenApiParameter(name='file_filter', type=str, description='Override file filter for current preview only', required=False),
+            OpenApiParameter(name='path', type=str, description='Current relative directory path for minio/local browse', required=False),
         ],
         responses={200: DataSourceFileSerializer(many=True)},
     )
-    @action(detail=True, methods=['get'])
+    @action(detail=True, methods=['get', 'post'])
     def preview_files(self, request, pk=None):
-        """Preview files from the data source"""
+        """Preview files from the data source.
+
+        GET  - all parameters via query string.
+        POST - parameters may come from request body; additionally accepts
+               ``connection_config`` dict to override stored config for this
+               preview only (no DB write). Useful when step-3 edits are not yet
+               saved but step-4 preview must reflect the latest form values.
+        """
         data_source = self.get_object()
-        limit = int(request.query_params.get('limit', 100))
-        recursive = request.query_params.get('recursive', '0') in ('1', 'true', 'yes')
-        preview_file_filter = request.query_params.get('file_filter')
+
+        if request.method == 'POST':
+            params = request.data
+        else:
+            params = request.query_params
+
+        limit = int(params.get('limit', 100))
+        recursive = str(params.get('recursive', '0')).lower() in ('1', 'true', 'yes')
+        preview_file_filter = params.get('file_filter') or None
+        current_path = params.get('path') or None
+
+        # Build a one-off connection config override (POST only).
+        preview_connection_config = None
+        if request.method == 'POST':
+            raw_config = params.get('connection_config')
+            if isinstance(raw_config, dict) and raw_config:
+                from .models import _decrypt_field_chain, _is_fernet_encrypted
+                preview_connection_config = dict(raw_config)
+                # Decrypt any sensitive fields that arrived encrypted (e.g. the user
+                # hadn't changed them so the frontend sent back the Fernet ciphertext).
+                for field in data_source._get_sensitive_fields():
+                    value = preview_connection_config.get(field)
+                    if value and isinstance(value, str) and _is_fernet_encrypted(value):
+                        preview_connection_config[field] = _decrypt_field_chain(value)
 
         result = list_storage_files(
             data_source,
             limit=limit,
             recursive=recursive,
             preview_file_filter=preview_file_filter,
+            current_path=current_path,
+            preview_connection_config=preview_connection_config,
         )
         
         if result.get('success'):
             files = result.get('files', [])
+            directories = result.get('directories', [])
             serializer = DataSourceFileSerializer(files, many=True)
+            dir_serializer = DataSourceFileSerializer(directories, many=True)
             return Response({
                 'success': True,
                 'files': serializer.data,
+                'directories': dir_serializer.data,
                 'total': result.get('total', len(files)),
             }, status=status.HTTP_200_OK)
         else:
@@ -710,6 +846,7 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                 'success': False,
                 'error': result.get('error', '获取文件列表失败'),
                 'files': [],
+                'directories': [],
             }, status=status.HTTP_400_BAD_REQUEST)
     
     @extend_schema(
@@ -1266,7 +1403,7 @@ class DataSourceFilePreviewAPI(APIView):
                 name='storage_type',
                 type=str,
                 location='query',
-                description='Storage type: local or client',
+                description='Storage type: local, client, minio, sftp or ftp',
                 required=False
             ),
             OpenApiParameter(
@@ -1317,91 +1454,291 @@ class DataSourceFilePreviewAPI(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
         
         try:
-            # Use unified interface for all local file access
-            # Both 'local' and 'client' storage types use local-storage:// format
-            # and access files through DATA_ROOT_DIR
-            abs_path = self._get_file_path_from_local_storage(file_path)
-            
-            if not abs_path.exists():
-                logger.warning(
-                    f'File not found: path={file_path}, resolved={abs_path}, '
-                    f'storage_type={storage_type}, data_source_id={data_source_id}'
-                )
-                raise Http404('文件不存在')
-            
-            if not abs_path.is_file():
-                return Response({
-                    'success': False,
-                    'error': '路径不是文件',
-                }, status=status.HTTP_400_BAD_REQUEST)
+            if storage_type == 'minio':
+                if not data_source_id:
+                    return Response(
+                        {'success': False, 'error': 'MinIO预览需要 data_source_id'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                data_source = DataSource.objects.filter(id=data_source_id).first()
+                if not data_source:
+                    raise Http404('数据源不存在')
+                if data_source.storage_type != DataSource.StorageType.MINIO:
+                    return Response(
+                        {'success': False, 'error': 'data_source_id 对应的数据源不是 MinIO 类型'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
-            # In download mode always keep original bytes.
-            served_path = abs_path
-            if not download:
-                served_path = resolve_image_path_for_mode(abs_path, image_mode)
-            
-            # Get file stats for ETag and size check
-            stat_result = served_path.stat()
-            file_size = stat_result.st_size
-            
-            # Build ETag for caching
-            etag = self._build_etag(stat_result)
-            
-            # Check if client has valid cached version
-            if self._check_if_none_match(request, etag):
-                response = HttpResponseNotModified()
-                response['ETag'] = etag
-                return response
-            
-            # Determine content type
-            content_type = self._get_content_type(served_path)
-            is_image = self._is_image_file(served_path)
-            
-            # For images, always use FileResponse for better performance
-            # For large files (>10MB) or download requests, force download
-            max_preview_size = 10 * 1024 * 1024  # 10MB
-            
-            if download:
-                # Force download
-                response = FileResponse(
-                    open(served_path, 'rb'),
-                    as_attachment=True,
-                    filename=served_path.name,
-                    content_type=content_type,
-                )
-            elif is_image or file_size > max_preview_size:
-                # For images or large files, use FileResponse (streaming)
-                response = FileResponse(
-                    open(served_path, 'rb'),
-                    content_type=content_type,
-                )
-                response['Content-Disposition'] = f'inline; filename="{served_path.name}"'
-            else:
-                # For small text files, read into memory
-                with open(served_path, 'rb') as f:
-                    content = f.read()
-                
-                # Try to decode text files as UTF-8
-                if content_type.startswith('text/') or 'json' in content_type or 'xml' in content_type:
-                    try:
-                        content = content.decode('utf-8')
-                        response = HttpResponse(content, content_type=content_type)
-                    except UnicodeDecodeError:
-                        # If UTF-8 fails, return as binary
-                        response = HttpResponse(content, content_type=content_type)
-                else:
+                object_path = extract_minio_object_path(file_path, data_source_id=data_source.id)
+                if not object_path:
+                    return Response(
+                        {'success': False, 'error': 'MinIO对象路径不能为空'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                config = data_source.get_decrypted_config() or {}
+                bucket_name = str(config.get('bucket_name', '')).strip()
+                if not bucket_name:
+                    return Response(
+                        {'success': False, 'error': 'MinIO bucket_name 未配置'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                root_prefix = str(config.get('prefix', '')).strip().strip('/')
+                object_name = '/'.join([p for p in [root_prefix, object_path] if p]).strip('/')
+                client = _create_minio_client(config)
+
+                stat_result = client.stat_object(bucket_name, object_name)
+                file_size = int(getattr(stat_result, 'size', 0) or 0)
+                last_modified = getattr(stat_result, 'last_modified', None)
+                mtime_ns = int(last_modified.timestamp() * 1_000_000_000) if last_modified else 0
+                etag = f'W/"{mtime_ns:x}-{file_size:x}"'
+                if self._check_if_none_match(request, etag):
+                    response = HttpResponseNotModified()
+                    response['ETag'] = etag
+                    return response
+
+                content_type = self._get_content_type(Path(object_path))
+                obj = client.get_object(bucket_name, object_name)
+                try:
+                    content = obj.read()
+                finally:
+                    obj.close()
+                    obj.release_conn()
+
+                filename = Path(object_path).name or 'file'
+                if download:
                     response = HttpResponse(content, content_type=content_type)
-            
+                    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+                else:
+                    if content_type.startswith('text/') or 'json' in content_type or 'xml' in content_type:
+                        try:
+                            response = HttpResponse(content.decode('utf-8'), content_type=content_type)
+                        except UnicodeDecodeError:
+                            response = HttpResponse(content, content_type=content_type)
+                    else:
+                        response = HttpResponse(content, content_type=content_type)
+                        response['Content-Disposition'] = f'inline; filename="{filename}"'
+            elif storage_type == 'sftp':
+                if not data_source_id:
+                    return Response(
+                        {'success': False, 'error': 'SFTP预览需要 data_source_id'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                data_source = DataSource.objects.filter(id=data_source_id).first()
+                if not data_source:
+                    raise Http404('数据源不存在')
+                if data_source.storage_type != DataSource.StorageType.SFTP:
+                    return Response(
+                        {'success': False, 'error': 'data_source_id 对应的数据源不是 SFTP 类型'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                rel_path = extract_sftp_file_path(file_path, data_source_id=data_source.id)
+                if not rel_path:
+                    return Response(
+                        {'success': False, 'error': 'SFTP文件路径不能为空'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                config = data_source.get_decrypted_config() or {}
+                root_path = str(config.get('remote_path', '/') or '/').strip().rstrip('/')
+                full_remote_path = f'{root_path}/{rel_path}'
+
+                try:
+                    import paramiko  # noqa
+                    ssh, sftp = _create_sftp_connection(config)
+                    try:
+                        stat_result = sftp.stat(full_remote_path)
+                        file_size = int(stat_result.st_size or 0)
+                        mtime = float(stat_result.st_mtime or 0)
+                        etag = f'W/"{int(mtime * 1_000_000_000):x}-{file_size:x}"'
+                        if self._check_if_none_match(request, etag):
+                            response = HttpResponseNotModified()
+                            response['ETag'] = etag
+                            return response
+
+                        content_type = self._get_content_type(Path(rel_path))
+                        filename = Path(rel_path).name or 'file'
+                        with sftp.open(full_remote_path, 'rb') as remote_file:
+                            content = remote_file.read()
+                    finally:
+                        try:
+                            sftp.close()
+                        except Exception:
+                            pass
+                        try:
+                            ssh.close()
+                        except Exception:
+                            pass
+                except ImportError:
+                    return Response({'success': False, 'error': 'paramiko库未安装'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+                if download:
+                    response = HttpResponse(content, content_type=content_type)
+                    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+                else:
+                    if content_type.startswith('text/') or 'json' in content_type or 'xml' in content_type:
+                        try:
+                            response = HttpResponse(content.decode('utf-8'), content_type=content_type)
+                        except UnicodeDecodeError:
+                            response = HttpResponse(content, content_type=content_type)
+                    else:
+                        response = HttpResponse(content, content_type=content_type)
+                        response['Content-Disposition'] = f'inline; filename="{filename}"'
+            elif storage_type == 'ftp':
+                if not data_source_id:
+                    return Response(
+                        {'success': False, 'error': 'FTP预览需要 data_source_id'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                data_source = DataSource.objects.filter(id=data_source_id).first()
+                if not data_source:
+                    raise Http404('数据源不存在')
+                if data_source.storage_type != DataSource.StorageType.FTP:
+                    return Response(
+                        {'success': False, 'error': 'data_source_id 对应的数据源不是 FTP 类型'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                rel_path = extract_ftp_file_path(file_path, data_source_id=data_source.id)
+                if not rel_path:
+                    return Response(
+                        {'success': False, 'error': 'FTP文件路径不能为空'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                config = data_source.get_decrypted_config() or {}
+                root_path = str(config.get('remote_path', '/') or '/').strip().rstrip('/')
+                full_remote_path = f'{root_path}/{rel_path}'
+                host = str(config.get('host', '')).strip()
+                port = int(config.get('port', 21) or 21)
+                username = str(config.get('username', '') or '')
+                password = str(config.get('password', '') or '')
+
+                try:
+                    import ftplib
+                    import io
+                    ftp = ftplib.FTP()
+                    ftp.connect(host, port, timeout=30)
+                    ftp.login(username, password)
+                    try:
+                        buf = io.BytesIO()
+                        ftp.retrbinary(f'RETR {full_remote_path}', buf.write)
+                        content = buf.getvalue()
+                        file_size = len(content)
+                        etag = f'W/"{file_size:x}"'
+                        if self._check_if_none_match(request, etag):
+                            response = HttpResponseNotModified()
+                            response['ETag'] = etag
+                            return response
+                    finally:
+                        try:
+                            ftp.quit()
+                        except Exception:
+                            ftp.close()
+                except ImportError:
+                    return Response({'success': False, 'error': 'ftplib库不可用'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+                content_type = self._get_content_type(Path(rel_path))
+                filename = Path(rel_path).name or 'file'
+                if download:
+                    response = HttpResponse(content, content_type=content_type)
+                    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+                else:
+                    if content_type.startswith('text/') or 'json' in content_type or 'xml' in content_type:
+                        try:
+                            response = HttpResponse(content.decode('utf-8'), content_type=content_type)
+                        except UnicodeDecodeError:
+                            response = HttpResponse(content, content_type=content_type)
+                    else:
+                        response = HttpResponse(content, content_type=content_type)
+                        response['Content-Disposition'] = f'inline; filename="{filename}"'
+            else:
+                # Use unified interface for all local file access
+                # Both 'local' and 'client' storage types use local-storage:// format
+                # and access files through DATA_ROOT_DIR
+                abs_path = self._get_file_path_from_local_storage(file_path)
+
+                if not abs_path.exists():
+                    logger.warning(
+                        f'File not found: path={file_path}, resolved={abs_path}, '
+                        f'storage_type={storage_type}, data_source_id={data_source_id}'
+                    )
+                    raise Http404('文件不存在')
+
+                if not abs_path.is_file():
+                    return Response({
+                        'success': False,
+                        'error': '路径不是文件',
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # In download mode always keep original bytes.
+                served_path = abs_path
+                if not download:
+                    served_path = resolve_image_path_for_mode(abs_path, image_mode)
+
+                # Get file stats for ETag and size check
+                stat_result = served_path.stat()
+                file_size = stat_result.st_size
+
+                # Build ETag for caching
+                etag = self._build_etag(stat_result)
+
+                # Check if client has valid cached version
+                if self._check_if_none_match(request, etag):
+                    response = HttpResponseNotModified()
+                    response['ETag'] = etag
+                    return response
+
+                # Determine content type
+                content_type = self._get_content_type(served_path)
+                is_image = self._is_image_file(served_path)
+
+                # For images, always use FileResponse for better performance
+                # For large files (>10MB) or download requests, force download
+                max_preview_size = 10 * 1024 * 1024  # 10MB
+
+                if download:
+                    # Force download
+                    response = FileResponse(
+                        open(served_path, 'rb'),
+                        as_attachment=True,
+                        filename=served_path.name,
+                        content_type=content_type,
+                    )
+                elif is_image or file_size > max_preview_size:
+                    # For images or large files, use FileResponse (streaming)
+                    response = FileResponse(
+                        open(served_path, 'rb'),
+                        content_type=content_type,
+                    )
+                    response['Content-Disposition'] = f'inline; filename="{served_path.name}"'
+                else:
+                    # For small text files, read into memory
+                    with open(served_path, 'rb') as f:
+                        content = f.read()
+
+                    # Try to decode text files as UTF-8
+                    if content_type.startswith('text/') or 'json' in content_type or 'xml' in content_type:
+                        try:
+                            content = content.decode('utf-8')
+                            response = HttpResponse(content, content_type=content_type)
+                        except UnicodeDecodeError:
+                            # If UTF-8 fails, return as binary
+                            response = HttpResponse(content, content_type=content_type)
+                    else:
+                        response = HttpResponse(content, content_type=content_type)
+
             # Set caching headers for better performance
             response['ETag'] = etag
             response['Cache-Control'] = 'public, max-age=3600'  # Cache for 1 hour
             response['Content-Length'] = str(file_size)
-            
+
             # Add CORS headers if needed
             response['Access-Control-Allow-Origin'] = '*'
             response['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS'
             response['Access-Control-Allow-Headers'] = 'If-None-Match, Range'
-            
+
             return response
             
         except Http404:
@@ -1481,6 +1818,128 @@ class DataSourceFilePreviewAPI(APIView):
         return False
 
 
+class DataSourcePointCloudMetaAPI(DataSourceFilePreviewAPI):
+    """Return lightweight metadata for point cloud preview bootstrap."""
+
+    permission_required = ViewClassPermission(
+        GET=all_permissions.projects_view,
+    )
+
+    @extend_schema(
+        summary='Get point cloud metadata from data source file',
+        description='Read basic metadata for point cloud files to initialize 3D preview.',
+        parameters=[
+            OpenApiParameter(
+                name='path',
+                type=str,
+                location='query',
+                description='File path (local-storage:// or relative path)',
+                required=True,
+            ),
+            OpenApiParameter(
+                name='storage_type',
+                type=str,
+                location='query',
+                description='Storage type: local or client',
+                required=False,
+            ),
+            OpenApiParameter(
+                name='data_source_id',
+                type=int,
+                location='query',
+                description='Data source ID',
+                required=False,
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(description='Point cloud metadata'),
+            400: OpenApiResponse(description='Invalid request'),
+            404: OpenApiResponse(description='File not found'),
+        },
+    )
+    def get(self, request):
+        file_path = request.query_params.get('path', '')
+        if not file_path:
+            return Response(
+                {'success': False, 'error': '缺少文件路径参数 (path)'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            abs_path = self._get_file_path_from_local_storage(file_path)
+            if not abs_path.exists():
+                raise Http404('文件不存在')
+            if not abs_path.is_file():
+                return Response(
+                    {'success': False, 'error': '路径不是文件'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            suffix = abs_path.suffix.lower().lstrip('.')
+            if suffix not in POINT_CLOUD_SUFFIXES:
+                return Response(
+                    {'success': False, 'error': f'不支持的点云文件类型: {suffix or "unknown"}'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            stat_result = abs_path.stat()
+            estimated_points = None
+            bounds = None
+            warnings = []
+            loader = 'unknown'
+            can_stream = False
+
+            if suffix in {'xyz', 'pts'}:
+                loader = 'xyz-text'
+                points, min_xyz, max_xyz, truncated = _parse_xyz_like_points(abs_path)
+                estimated_points = points
+                if min_xyz and max_xyz:
+                    bounds = {'min': min_xyz, 'max': max_xyz}
+                if truncated:
+                    warnings.append('文件较大，仅扫描了前20000行用于估算')
+            elif suffix == 'ply':
+                loader = 'ply'
+                estimated_points = _parse_ply_header(abs_path)
+                warnings.append('PLY 当前仅解析头部点数，未计算边界框')
+            elif suffix == 'pcd':
+                loader = 'pcd'
+                estimated_points = _parse_pcd_header(abs_path)
+                warnings.append('PCD 当前仅解析头部点数，未计算边界框')
+            else:
+                loader = suffix
+                can_stream = suffix in {'las', 'laz'}
+                warnings.append('该格式仅返回基础元数据，渲染将在后续阶段完善')
+
+            return Response(
+                {
+                    'success': True,
+                    'file_name': abs_path.name,
+                    'suffix': suffix,
+                    'size_bytes': stat_result.st_size,
+                    'last_modified': int(stat_result.st_mtime),
+                    'estimated_points': estimated_points,
+                    'bounds': bounds,
+                    'preview_capabilities': {
+                        'potree_supported': suffix in {'ply', 'pcd', 'las', 'laz'},
+                        'fallback_renderer_supported': suffix in {'xyz', 'pts', 'ply'},
+                        'supported_loader': loader,
+                        'can_stream': can_stream,
+                    },
+                    'warnings': warnings,
+                }
+            )
+        except Http404:
+            raise
+        except ValidationError as e:
+            return Response({'success': False, 'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'Failed to get point cloud metadata: {e}', exc_info=True)
+            return Response(
+                {'success': False, 'error': f'点云元数据读取失败: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
 class LocalStorageFilePreviewAPI(DataSourceFilePreviewAPI):
     """API for previewing and downloading files from local storage (backward compatibility)
     
@@ -1518,6 +1977,26 @@ class LocalStorageFilePreviewAPI(DataSourceFilePreviewAPI):
             404: OpenApiResponse(description='File not found'),
         },
     )
+    @staticmethod
+    def _infer_storage_from_path(raw_path: str):
+        """Infer storage_type/data_source_id from prefixed path for backward compatibility."""
+        path = str(raw_path or '').strip()
+        prefix_map = {
+            'sftp-storage://': 'sftp',
+            'ftp-storage://': 'ftp',
+            'minio-storage://': 'minio',
+        }
+        for prefix, storage_type in prefix_map.items():
+            if path.startswith(prefix):
+                content = path[len(prefix):]
+                source_id = None
+                if '/' in content:
+                    source_id_part = content.split('/', 1)[0]
+                    if source_id_part.isdigit():
+                        source_id = source_id_part
+                return storage_type, source_id
+        return 'local', None
+
     def get(self, request):
         """Preview or download file from server file storage
         
@@ -1528,9 +2007,15 @@ class LocalStorageFilePreviewAPI(DataSourceFilePreviewAPI):
         
         Supports proper caching with ETag headers for performance.
         """
-        # 设置默认存储类型为 local，然后调用父类方法
+        # 兼容兜底：历史调用仍访问 local-storage/preview，
+        # 若 path 已是 sftp/ftp/minio 前缀，自动转发到统一 files/preview 的对应 storage_type 逻辑。
+        file_path = request.query_params.get('path', '')
+        inferred_storage_type, inferred_data_source_id = self._infer_storage_from_path(file_path)
+
         request.query_params._mutable = True
-        request.query_params['storage_type'] = 'local'
+        request.query_params['storage_type'] = inferred_storage_type
+        if inferred_data_source_id and not request.query_params.get('data_source_id'):
+            request.query_params['data_source_id'] = inferred_data_source_id
         request.query_params._mutable = False
         return super().get(request)
 

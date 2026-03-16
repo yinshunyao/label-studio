@@ -86,12 +86,10 @@ def get_file_url_from_data_source(data_source, relative_path: str) -> str:
 
         return format_local_storage_path(normalized)
     elif storage_type == 'minio':
-        # MinIO存储：构建MinIO的访问URL
-        endpoint = config.get('endpoint', '').replace('http://', '').replace('https://', '')
-        bucket_name = config.get('bucket_name', '')
-        use_secure = config.get('endpoint', '').startswith('https://')
-        protocol = 'https' if use_secure else 'http'
-        return f"{protocol}://{endpoint}/{bucket_name}/{relative_path}"
+        # MinIO存储：统一转为内部协议，后续由 Task.resolve_uri 代理到 Django 接口
+        from data_sources.utils import format_minio_storage_path
+        object_path = str(relative_path or '').strip()
+        return format_minio_storage_path(getattr(data_source, 'id', None), object_path)
     elif storage_type == 'sftp':
         # SFTP存储：返回相对路径，需要通过SFTP API访问
         return relative_path

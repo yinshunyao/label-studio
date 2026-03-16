@@ -690,6 +690,24 @@ class Task(TaskMixin, FsmHistoryStateModel):
                         logger.warning(f'Failed to extract relative path from {value}: {e}')
                         # 如果提取失败，保持原值不变
                     continue
+
+                # 处理 MinIO 协议路径，统一走 Django 预览代理接口，避免直连对象存储
+                if isinstance(value, str) and value.startswith('minio-storage://'):
+                    try:
+                        prefix_content = value[len('minio-storage://'):]
+                        if '/' not in prefix_content:
+                            continue
+                        data_source_id = prefix_content.split('/', 1)[0]
+                        from django.urls import reverse
+                        from urllib.parse import quote
+                        api_path = (
+                            reverse('data_sources:data-source-file-preview')
+                            + f'?path={quote(value)}&storage_type=minio&data_source_id={quote(data_source_id)}'
+                        )
+                        task_data[field] = urljoin(settings.HOSTNAME, api_path)
+                    except Exception as e:
+                        logger.warning(f'Failed to resolve minio path {value}: {e}')
+                    continue
                 
                 # 对文件语义字段/文件路径样式值做兜底：将本地相对路径转换为 preview URL
                 if _should_resolve_to_local_preview_url(field, value):

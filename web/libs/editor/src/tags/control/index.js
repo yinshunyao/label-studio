@@ -30,6 +30,8 @@ import { PolygonModel } from "./Polygon";
 import { VectorModel } from "./Vector";
 import { RectangleLabelsModel } from "./RectangleLabels";
 import { RectangleModel } from "./Rectangle";
+import { CuboidLabelsModel } from "./CuboidLabels";
+import { PointLabelsModel } from "./PointLabels";
 
 import { RelationsModel } from "./Relations";
 import { RelationModel } from "./Relation";
@@ -64,6 +66,8 @@ export {
   PolygonModel,
   VectorModel,
   RectangleLabelsModel,
+  CuboidLabelsModel,
+  PointLabelsModel,
   RectangleModel,
   RelationsModel,
   RelationModel,

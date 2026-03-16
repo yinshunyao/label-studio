@@ -335,8 +335,10 @@ export const DataSourcesPage = () => {
   // 处理启用/重启数据源（都复用 enable 接口）
   const handleEnableDataSource = async (dataSourceId, actionLabel = "启用") => {
     try {
+      const isRestart = actionLabel === "重启";
       const result = await api.callApi("dataSourceEnable", {
         params: { id: dataSourceId },
+        body: isRestart ? { force_restart: true } : {},
         suppressError: true, // 阻止全局错误处理，我们自己处理错误
       });
 
@@ -438,7 +440,7 @@ export const DataSourcesPage = () => {
 
   const getEnableActionLabel = (enableStatus) => {
     if (enableStatus === "disabled") return "启用";
-    if (enableStatus === "enabled") return "重启";
+    if (enableStatus === "enabled" || enableStatus === "scanning") return "重启";
     return "";
   };
 
@@ -479,6 +481,7 @@ export const DataSourcesPage = () => {
       time_series: "时间序列",
       time_series_multi: "时间序列（多个）",
       text_info: "文本信息",
+      point_matrix_3d: "3D点阵",
     };
     return mapping[dataStructure] || dataStructure || "-";
   };

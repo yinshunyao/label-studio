@@ -578,10 +578,10 @@ class TaskConfigSerializer(serializers.Serializer):
     manual_check_percentage = serializers.IntegerField(
         required=False,
         allow_null=True,
-        default=25,
+        default=100,
         min_value=0,
         max_value=100,
-        help_text='抽样检查比例（0-100），不可为 null，默认 25 表示 25%'
+        help_text='抽样检查比例（0-100），不可为 null，默认 100 表示 100%'
     )
     quality_checkers = serializers.ListField(
         child=serializers.IntegerField(),

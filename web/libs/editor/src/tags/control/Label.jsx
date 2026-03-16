@@ -86,7 +86,9 @@ const Model = types
         "ParagraphLabels",
         "BitmaskLabels",
         "VectorLabels",
-        ...Registry.customTags.map((t) => t.tag).filter((tag) => tag.endsWith("Labels")),
+        "CuboidLabels",
+        "PointLabels",
+        ...Registry.customTags.map((t) => t.tag).filter((tag) => tag.toLowerCase().endsWith("labels")),
       ]),
     ),
   })
@@ -122,6 +124,54 @@ const Model = types
      * Select label
      */
     toggleSelected() {
+      // PointCloud 标签采用简化选择路径，避免受区域联动判断影响导致点击不生效
+      const toNameTag = self.parent?.toNameTag ?? self.annotation?.names?.get?.(self.parent?.toname);
+      const parentType = String(self.parent?.type || "").toLowerCase();
+      const parentToName = String(self.parent?.toname || "").trim();
+      const fallbackToNameTag = parentToName ? self.annotation?.names?.get?.(parentToName) : null;
+      const isPointCloudControl =
+        toNameTag?.type === "pointcloud" ||
+        fallbackToNameTag?.type === "pointcloud" ||
+        parentType === "cuboidlabels" ||
+        parentType === "pointlabels" ||
+        (parentType === "labels" && (toNameTag?.type === "pointcloud" || fallbackToNameTag?.type === "pointcloud"));
+
+      if (isPointCloudControl) {
+        if (self.annotation.isReadOnly()) return;
+        const labels = self.parent;
+
+        if (!labels) return;
+        const emitPointCloudLabelEvent = (selected) => {
+          try {
+            window.dispatchEvent(
+              new CustomEvent("ls-pointcloud:label-clicked", {
+                detail: {
+                  toName: labels.toname,
+                  controlName: labels.name,
+                  controlType: labels.type,
+                  labelValue: self.alias || self.value,
+                  selected: !!selected,
+                },
+              }),
+            );
+          } catch (_err) {
+            // ignore custom event failures
+          }
+        };
+
+        // 新建模式：仅切换当前创建类别，不直接修改已有区域标签
+        if (labels.shouldBeUnselected) {
+          labels.unselectAll();
+          self.setSelected(true);
+          emitPointCloudLabelEvent(true);
+        } else {
+          const nextSelected = !self.selected;
+          self.setSelected(nextSelected);
+          emitPointCloudLabelEvent(nextSelected);
+        }
+        return;
+      }
+
       let sameObjectSelectedRegions = [];
 
       // here we check if you click on label from labels group
@@ -162,6 +212,7 @@ const Model = types
       }
 
       const labels = self.parent;
+      if (!labels) return;
 
       // check if there is a region selected and if it is and user
       // is changing the label we need to make sure that region is
@@ -275,6 +326,57 @@ const Model = types
     },
 
     onClick() {
+      const normalizeName = (name) => String(name || "").replace(/#.*/, "").trim();
+      const labels = self.parent;
+      const parentType = String(labels?.type || "").toLowerCase();
+      const parentToNameRaw = String(labels?.toname || "").trim();
+      const parentToName = normalizeName(parentToNameRaw);
+
+      let toNameTag = labels?.toNameTag ?? self.annotation?.names?.get?.(parentToNameRaw) ?? self.annotation?.names?.get?.(parentToName);
+      if (!toNameTag && self.annotation?.names?.values && parentToName) {
+        for (const tag of self.annotation.names.values()) {
+          if (normalizeName(tag?.name) === parentToName) {
+            toNameTag = tag;
+            break;
+          }
+        }
+      }
+
+      const isPointCloudControl =
+        parentType === "cuboidlabels" ||
+        parentType === "pointlabels" ||
+        (parentType === "labels" && toNameTag?.type === "pointcloud");
+
+      const emitPointCloudLabelClicked = () => {
+        try {
+          window.dispatchEvent(
+            new CustomEvent("ls-pointcloud:label-clicked", {
+              detail: {
+                toName: labels?.toname,
+                controlName: labels?.name,
+                controlType: labels?.type,
+                labelValue: self.alias || self.value,
+                selected: true,
+              },
+            }),
+          );
+        } catch (_err) {
+          // ignore custom event failures
+        }
+      };
+
+      if (isPointCloudControl && !self.annotation.isReadOnly()) {
+        labels?.unselectAll?.();
+        self.setSelected(true);
+        emitPointCloudLabelClicked();
+        return false;
+      }
+
+      // 兜底：即使未命中点云特例，也向点云侧广播标签点击，避免 toName 判定差异导致新建类别不同步
+      if (["cuboidlabels", "pointlabels"].includes(parentType)) {
+        emitPointCloudLabelClicked();
+      }
+
       self.onLabelInteract();
       return false;
     },

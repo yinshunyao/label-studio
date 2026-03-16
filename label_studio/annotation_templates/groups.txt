@@ -8,4 +8,5 @@ Structured Data Parsing
 Time Series Analysis
 Videos
 Generative AI
+Point Cloud
 Community Contributions

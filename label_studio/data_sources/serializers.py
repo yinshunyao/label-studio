@@ -12,12 +12,15 @@ def _get_default_file_filter_for_data_structure(data_structure: str) -> str:
 
 
 STRUCTURED_EXT_KEYS = ('csv', 'tsv', 'json', 'jsonl')
+POINT_MATRIX_3D_EXT_KEYS = ('pcd', 'ply', 'las', 'laz', 'xyz', 'pts', 'e57', 'obj')
 
 
 def _infer_data_structure(category: str, connection_config: dict, fallback: str = None) -> str:
     """Infer data_structure from file_filter/category when not explicitly provided."""
     config = connection_config or {}
     file_filter = str(config.get('file_filter') or '').lower()
+    if any(ext in file_filter for ext in POINT_MATRIX_3D_EXT_KEYS):
+        return DataSource.DataStructure.POINT_MATRIX_3D
     if any(ext in file_filter for ext in ('txt', 'md', 'log')):
         return 'text_info'
     if any(ext in file_filter for ext in STRUCTURED_EXT_KEYS):

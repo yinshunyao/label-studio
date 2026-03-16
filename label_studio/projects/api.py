@@ -787,6 +787,7 @@ GROUP_LABELS_ZH = {
     'Time Series Analysis': '时间序列分析',
     'Videos': '视频',
     'Generative AI': '生成式人工智能',
+    'Point Cloud': '3D点阵',
     'Community Contributions': '社区贡献',
 }
 
@@ -1010,12 +1011,12 @@ class ProjectQualityReportAPI(generics.RetrieveAPIView):
             .count()
         )
         # 抽检比例实际值 = 已经质检的子任务数 / 子任务总数 * 100；要求仅依据任务配置「抽样检查比例」（存于 manual_check_percentage）
-        # manual_check_percentage 不可为 null，默认 25 表示 25%；0 为有效值（不用 or 判断）
+        # manual_check_percentage 不可为 null，默认 100 表示 100%；0 为有效值（不用 or 判断）
         _raw_pct = task_config.get('manual_check_percentage')
         if _raw_pct is None:
             _raw_pct = task_config_draft.get('manual_check_percentage')
         if _raw_pct is None:
-            _raw_pct = 25
+            _raw_pct = 100
         if _raw_pct is not None and isinstance(_raw_pct, (int, float)) and 0 < _raw_pct <= 1:
             sampling_requirement_pct = int(round(_raw_pct * 100))
         elif _raw_pct is not None:

@@ -16,5 +16,6 @@ urlpatterns = [
     path('api/data-sources/local-storage/preview/', api.LocalStorageFilePreviewAPI.as_view(), name='local-storage-preview'),
     path('api/data-sources/sources/<pk>/upload/', api.DataSourceFileUploadAPI.as_view(), name='data-source-upload'),
     path('api/data-sources/files/preview/', api.DataSourceFilePreviewAPI.as_view(), name='data-source-file-preview'),
+    path('api/data-sources/files/point-cloud-meta/', api.DataSourcePointCloudMetaAPI.as_view(), name='data-source-point-cloud-meta'),
 ]
 

@@ -233,7 +233,7 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
               <span className="titleFirst">高质量数据集</span>
             </div>
             <div className="titleLine">
-              <span className="titleSecond">建设系统</span>
+              <span className="titleSecond">标注系统</span>
             </div>
           </div>
         </div>
@@ -254,7 +254,7 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
             <span className="titleFirst">高质量数据集</span>
           </div>
           <div className="titleLine">
-            <span className="titleSecond">建设系统</span>
+            <span className="titleSecond">标注系统</span>
           </div>
           <div className="sub" title="数据集">
             {/* 数据集名称可以在这里显示 */}

@@ -616,6 +616,7 @@ export const AppStore = types
       // for_task_members=true 让后端按「任务中心/数据列表」场景处理：仅需组织成员权限，标注员等非管理员也可拉取用户列表
       const list = yield self.apiCall("users", {
         for_task_members: true,
+        include_system_users: true,
         __useQueryCache: {
           prefixKey: "organizationMembers",
           staleTime: 60 * 1000,
