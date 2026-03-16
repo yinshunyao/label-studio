@@ -86,6 +86,39 @@ def _normalize_file_type(file_type: str) -> str:
     return f'.{value}'
 
 
+def _read_sample_file_text(data_source, relative_path: str, normalized_path: str, storage_type: str) -> str:
+    """Read file content as text from any storage type for sample/preview purposes.
+
+    Returns empty string on failure so callers can simply check ``if not text``.
+    """
+    if storage_type in {'local', 'client'}:
+        from data_sources.local_storage_access import read_file
+        return read_file(normalized_path, mode='r')
+
+    if storage_type == 'minio':
+        from data_sources.utils import _read_minio_object_bytes
+        raw = _read_minio_object_bytes(data_source, relative_path)
+        if raw is None:
+            return ''
+        return raw.decode('utf-8-sig', errors='ignore')
+
+    if storage_type == 'sftp':
+        from data_sources.utils import _read_sftp_file_bytes
+        raw = _read_sftp_file_bytes(data_source, relative_path)
+        if raw is None:
+            return ''
+        return raw.decode('utf-8-sig', errors='ignore')
+
+    if storage_type == 'ftp':
+        from data_sources.utils import _read_ftp_file_bytes
+        raw = _read_ftp_file_bytes(data_source, relative_path)
+        if raw is None:
+            return ''
+        return raw.decode('utf-8-sig', errors='ignore')
+
+    return ''
+
+
 def _normalize_preview_path(data_source, relative_path: str):
     """Normalize preview path and storage_type by data source storage type."""
     if not data_source or not relative_path:
@@ -103,6 +136,26 @@ def _normalize_preview_path(data_source, relative_path: str):
         if not object_path:
             return '', ''
         return format_minio_storage_path(data_source.id, object_path), 'minio'
+
+    if storage_type == 'sftp':
+        from data_sources.utils import format_sftp_storage_path, extract_sftp_file_path
+
+        file_path = extract_sftp_file_path(raw_path, data_source_id=getattr(data_source, 'id', None))
+        if not file_path:
+            file_path = raw_path.strip().lstrip('/')
+        if not file_path:
+            return '', ''
+        return format_sftp_storage_path(data_source.id, file_path), 'sftp'
+
+    if storage_type == 'ftp':
+        from data_sources.utils import format_ftp_storage_path, extract_ftp_file_path
+
+        file_path = extract_ftp_file_path(raw_path, data_source_id=getattr(data_source, 'id', None))
+        if not file_path:
+            file_path = raw_path.strip().lstrip('/')
+        if not file_path:
+            return '', ''
+        return format_ftp_storage_path(data_source.id, file_path), 'ftp'
 
     from data_sources.local_storage_access import format_local_storage_path
 
@@ -145,7 +198,7 @@ def _infer_code_language(file_suffix: str) -> str:
 
 def _build_preview_url(data_source_id: int, normalized_path: str, storage_type: str) -> str:
     encoded_path = quote(normalized_path, safe='')
-    normalized_storage = storage_type if storage_type in {'local', 'client', 'minio'} else 'client'
+    normalized_storage = storage_type if storage_type in {'local', 'client', 'minio', 'sftp', 'ftp'} else 'client'
     return (
         f'/api/data-sources/files/preview?path={encoded_path}'
         f'&storage_type={normalized_storage}&data_source_id={data_source_id}'
@@ -369,7 +422,6 @@ def _build_time_series_interface_schema(sample_rows):
 
 
 def _load_structured_sample(data_source):
-    from data_sources.local_storage_access import read_file
     from data_sources.models import DataSourceFile
     from data_sources.utils import list_storage_files, parse_structured_task_data
 
@@ -431,7 +483,7 @@ def _load_structured_sample(data_source):
             }
 
         try:
-            raw_text = read_file(normalized_path, mode='r')
+            raw_text = _read_sample_file_text(data_source, relative_path, normalized_path, _preview_storage_type)
         except Exception:
             continue
         if not isinstance(raw_text, str) or not raw_text.strip():
@@ -503,7 +555,6 @@ def _load_structured_sample(data_source):
 
 
 def _load_time_series_sample(data_source):
-    from data_sources.local_storage_access import read_file
     from data_sources.models import DataSourceFile
     from data_sources.utils import list_storage_files
 
@@ -546,7 +597,7 @@ def _load_time_series_sample(data_source):
             continue
 
         try:
-            raw_text = read_file(normalized_path, mode='r')
+            raw_text = _read_sample_file_text(data_source, relative_path, normalized_path, preview_storage_type)
         except Exception:
             continue
         if not isinstance(raw_text, str) or not raw_text.strip():
@@ -603,7 +654,6 @@ def _load_time_series_sample(data_source):
 
 
 def _load_text_info_sample(data_source):
-    from data_sources.local_storage_access import read_file
     from data_sources.models import DataSourceFile
     from data_sources.utils import list_storage_files
 
@@ -647,7 +697,7 @@ def _load_text_info_sample(data_source):
             continue
 
         try:
-            raw_text = read_file(normalized_path, mode='r')
+            raw_text = _read_sample_file_text(data_source, relative_path, normalized_path, _preview_storage_type)
         except Exception:
             continue
         if not isinstance(raw_text, str):

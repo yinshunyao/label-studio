@@ -91,8 +91,13 @@ def get_file_url_from_data_source(data_source, relative_path: str) -> str:
         object_path = str(relative_path or '').strip()
         return format_minio_storage_path(getattr(data_source, 'id', None), object_path)
     elif storage_type == 'sftp':
-        # SFTP存储：返回相对路径，需要通过SFTP API访问
-        return relative_path
+        from data_sources.utils import format_sftp_storage_path
+        file_path = str(relative_path or '').strip()
+        return format_sftp_storage_path(getattr(data_source, 'id', None), file_path)
+    elif storage_type == 'ftp':
+        from data_sources.utils import format_ftp_storage_path
+        file_path = str(relative_path or '').strip()
+        return format_ftp_storage_path(getattr(data_source, 'id', None), file_path)
     else:
         logger.warning(f"Unsupported storage type: {storage_type}")
         return relative_path
@@ -390,16 +395,29 @@ def get_files_from_data_source(data_source) -> List[Dict[str, Any]]:
     from data_sources.models import DataSourceFile
 
     files = []
+    storage_type = data_source.storage_type
+    _NETWORK_PREFIXES = {'sftp-storage://', 'ftp-storage://', 'minio-storage://'}
     file_records = DataSourceFile.objects.filter(data_source=data_source).order_by('relative_path')
     for file_record in file_records:
         formatted_path = file_record.relative_path
-        if not formatted_path.startswith('local-storage://'):
-            config = data_source.get_decrypted_config()
-            storage_type = data_source.storage_type
+        already_prefixed = (
+            formatted_path.startswith('local-storage://')
+            or any(formatted_path.startswith(p) for p in _NETWORK_PREFIXES)
+        )
+        if not already_prefixed:
             if storage_type == 'local':
                 formatted_path = f"local-storage://{formatted_path}"
             elif storage_type == 'client':
                 formatted_path = f"local-storage://data-sources/{data_source.id}/{formatted_path}"
+            elif storage_type == 'minio':
+                from data_sources.utils import format_minio_storage_path
+                formatted_path = format_minio_storage_path(data_source.id, formatted_path)
+            elif storage_type == 'sftp':
+                from data_sources.utils import format_sftp_storage_path
+                formatted_path = format_sftp_storage_path(data_source.id, formatted_path)
+            elif storage_type == 'ftp':
+                from data_sources.utils import format_ftp_storage_path
+                formatted_path = format_ftp_storage_path(data_source.id, formatted_path)
         files.append({
             'relative_path': formatted_path,
             'file_type': getattr(file_record, 'file_type', ''),

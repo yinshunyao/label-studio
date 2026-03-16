@@ -127,11 +127,66 @@ def _resolve_image_to_url(
         )
         return _build_preview_url(host_url, relative_path, image_mode=image_mode)
 
-    # 3. 本地文件系统路径
+    # 3. 网络存储路径（sftp-storage:// / ftp-storage:// / minio-storage://）
+    #    从对应存储后端下载文件字节并转为 base64 data URL
+    network_prefixes = {
+        'sftp-storage://': 'sftp',
+        'ftp-storage://': 'ftp',
+        'minio-storage://': 'minio',
+    }
+    for prefix, storage_type in network_prefixes.items():
+        if image_input.startswith(prefix):
+            return _resolve_network_storage_to_base64(image_input, prefix, storage_type)
+
+    # 4. 本地文件系统路径
     path = Path(image_input).resolve()
     if not path.exists():
         raise FileNotFoundError(f"图片不存在: {image_input}")
     return _file_to_base64_url(path)
+
+
+def _resolve_network_storage_to_base64(path: str, prefix: str, storage_type: str) -> str:
+    """Download file from SFTP/FTP/MinIO via DataSource and return base64 data URL."""
+    content = path[len(prefix):]
+    if '/' not in content:
+        raise FileNotFoundError(f"图片路径格式无效: {path}")
+    ds_id_str, _ = content.split('/', 1)
+    try:
+        ds_id = int(ds_id_str)
+    except (ValueError, TypeError):
+        raise FileNotFoundError(f"无法解析 data_source_id: {path}")
+
+    try:
+        from data_sources.models import DataSource
+        data_source = DataSource.objects.get(id=ds_id)
+    except Exception:
+        raise FileNotFoundError(f"数据源 {ds_id} 不存在: {path}")
+
+    raw_bytes = None
+    if storage_type == 'sftp':
+        from data_sources.utils import _read_sftp_file_bytes
+        raw_bytes = _read_sftp_file_bytes(data_source, path)
+    elif storage_type == 'ftp':
+        from data_sources.utils import _read_ftp_file_bytes
+        raw_bytes = _read_ftp_file_bytes(data_source, path)
+    elif storage_type == 'minio':
+        from data_sources.utils import _read_minio_object_bytes
+        raw_bytes = _read_minio_object_bytes(data_source, path)
+
+    if raw_bytes is None:
+        raise FileNotFoundError(f"图片不存在: {path}")
+
+    ext = Path(path).suffix.lower()
+    mime = (
+        "image/png" if ext == ".png"
+        else "image/jpeg" if ext in (".jpg", ".jpeg")
+        else "image/webp" if ext == ".webp"
+        else "image/gif" if ext == ".gif"
+        else "image/png"
+    )
+    import base64 as b64mod
+    encoded = b64mod.standard_b64encode(raw_bytes).decode("ascii")
+    return f"data:{mime};base64,{encoded}"
 
 
 def _build_preview_url(host_url: str, relative_path: str, image_mode: str = "original") -> str:

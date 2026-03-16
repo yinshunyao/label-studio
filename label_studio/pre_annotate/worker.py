@@ -598,12 +598,7 @@ def _extract_image_from_task(task) -> Optional[str]:
 
     # 最后尝试返回 data 中的第一个字符串值
     for key, value in data.items():
-        if isinstance(value, str) and (
-            value.startswith('local-storage://') or
-            value.startswith('http://') or
-            value.startswith('https://') or
-            value.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'))
-        ):
+        if isinstance(value, str) and _is_media_like_value(value):
             return value
 
     return None
@@ -678,11 +673,19 @@ COCO_ZH_TO_EN = {
 }
 
 
+_STORAGE_PREFIXES = (
+    'local-storage://',
+    'sftp-storage://',
+    'ftp-storage://',
+    'minio-storage://',
+)
+
+
 def _is_media_like_value(value: str) -> bool:
     if not isinstance(value, str):
         return False
     return (
-        value.startswith('local-storage://')
+        any(value.startswith(p) for p in _STORAGE_PREFIXES)
         or value.startswith('http://')
         or value.startswith('https://')
         or value.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.mp4', '.avi', '.mov'))
@@ -741,6 +744,81 @@ def _normalize_task_data_for_small_model(task_data: dict, label_config: str) -> 
     return normalized
 
 
+def _build_network_storage_preview_url(
+    host_url: str,
+    raw_path: str,
+    storage_type: str,
+    data_source_id: str,
+    image_mode: str = 'original',
+) -> str:
+    host = host_url.rstrip('/')
+    encoded_path = quote(raw_path, safe='/')
+    url = (
+        f"{host}/api/data-sources/files/preview/"
+        f"?path={encoded_path}&storage_type={storage_type}&data_source_id={data_source_id}"
+    )
+    if image_mode and image_mode != 'original':
+        url += f"&image_mode={image_mode}"
+    return url
+
+
+def _download_network_file_to_local(
+    path: str,
+    prefix: str,
+    storage_type: str,
+) -> Optional[str]:
+    """Download file from SFTP/FTP/MinIO to a local temp file, return local path.
+
+    The small model (YOLO) needs a local file path, not base64 or a URL.
+    """
+    import tempfile
+
+    content = path[len(prefix):]
+    if '/' not in content:
+        return None
+    ds_id_str, _ = content.split('/', 1)
+    try:
+        ds_id = int(ds_id_str)
+    except (ValueError, TypeError):
+        return None
+
+    try:
+        from data_sources.models import DataSource
+        data_source = DataSource.objects.get(id=ds_id)
+    except Exception:
+        logger.warning(f'网络存储文件下载失败: 数据源 {ds_id_str} 不存在')
+        return None
+
+    raw_bytes = None
+    try:
+        if storage_type == 'sftp':
+            from data_sources.utils import _read_sftp_file_bytes
+            raw_bytes = _read_sftp_file_bytes(data_source, path)
+        elif storage_type == 'ftp':
+            from data_sources.utils import _read_ftp_file_bytes
+            raw_bytes = _read_ftp_file_bytes(data_source, path)
+        elif storage_type == 'minio':
+            from data_sources.utils import _read_minio_object_bytes
+            raw_bytes = _read_minio_object_bytes(data_source, path)
+    except Exception as exc:
+        logger.warning(f'网络存储文件下载失败: {path}: {exc}')
+        return None
+
+    if raw_bytes is None:
+        logger.warning(f'网络存储文件下载为空: {path}')
+        return None
+
+    ext = Path(path).suffix or '.tmp'
+    try:
+        fd, tmp_path = tempfile.mkstemp(suffix=ext, prefix='pre_annotate_')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(raw_bytes)
+        return tmp_path
+    except Exception as exc:
+        logger.warning(f'网络存储文件写入临时文件失败: {path}: {exc}')
+        return None
+
+
 def _resolve_small_model_media_value(
     value: str,
     host_url: Optional[str],
@@ -750,11 +828,25 @@ def _resolve_small_model_media_value(
     """
     小模型服务媒体路径归一化：
     - local-storage:// -> 本地绝对路径（优先，按 image_mode 解析变体）
+    - sftp-storage:// / ftp-storage:// / minio-storage:// -> preview URL
     - 解析失败时回退 preview URL（若 host_url 可用）
     """
     if not isinstance(value, str):
         return value
     raw = value.strip()
+
+    network_prefixes = {
+        'sftp-storage://': 'sftp',
+        'ftp-storage://': 'ftp',
+        'minio-storage://': 'minio',
+    }
+    for prefix, storage_type in network_prefixes.items():
+        if raw.startswith(prefix):
+            local_path = _download_network_file_to_local(raw, prefix, storage_type)
+            if local_path:
+                return local_path
+            return raw
+
     if not raw.startswith('local-storage://'):
         return raw
 

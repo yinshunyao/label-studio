@@ -4,6 +4,7 @@ import logging
 import os
 import json
 import csv
+import posixpath
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 from datetime import date, timedelta, datetime
@@ -1432,6 +1433,140 @@ def _read_minio_object_bytes(data_source, relative_path: str) -> Optional[bytes]
                 pass
 
 
+def _resolve_network_full_remote_path(config: Dict[str, Any], relative_path: str) -> str:
+    remote_root = _normalize_abs_path(config.get('remote_path', '/')).rstrip('/')
+    clean_relative = str(relative_path or '').strip().lstrip('/')
+    return f'{remote_root}/{clean_relative}' if clean_relative else (remote_root or '/')
+
+
+def _ftp_retr_to_bytes(ftp, retr_path: str) -> bytes:
+    """Execute RETR and return file bytes. Caller must handle exceptions."""
+    import io
+    buf = io.BytesIO()
+    ftp.retrbinary(f'RETR {retr_path}', buf.write)
+    return buf.getvalue()
+
+
+def _read_sftp_file_bytes(data_source, relative_path: str) -> Optional[bytes]:
+    rel_path = extract_sftp_file_path(relative_path, data_source_id=getattr(data_source, 'id', None))
+    if not rel_path:
+        return None
+
+    config = data_source.get_decrypted_config() or {}
+    full_remote_path = _resolve_network_full_remote_path(config, rel_path)
+
+    try:
+        ssh, sftp = _create_sftp_connection(config)
+        try:
+            with sftp.open(full_remote_path, 'rb') as remote_file:
+                return remote_file.read()
+        finally:
+            try:
+                sftp.close()
+            except Exception:
+                pass
+            try:
+                ssh.close()
+            except Exception:
+                pass
+    except Exception as exc:
+        logger.warning(f'SFTP file read failed for {relative_path}: {exc}')
+        return None
+
+
+def _read_ftp_file_bytes(data_source, relative_path: str) -> Optional[bytes]:
+    rel_path = extract_ftp_file_path(relative_path, data_source_id=getattr(data_source, 'id', None))
+    if not rel_path:
+        return None
+
+    config = data_source.get_decrypted_config() or {}
+    host = str(config.get('host', '')).strip()
+    if not host:
+        return None
+    port = int(config.get('port', 21) or 21)
+    username = str(config.get('username', '') or '')
+    password = str(config.get('password', '') or '')
+
+    scan_root = _resolve_network_scan_root(config).rstrip('/') or '/'
+    remote_root = _normalize_abs_path(config.get('remote_path', '/')).rstrip('/') or '/'
+    clean_rel = rel_path.strip('/')
+
+    try:
+        import ftplib
+    except ImportError:
+        logger.warning(f'FTP file read failed for {relative_path}: ftplib not available')
+        return None
+
+    ftp = None
+    tried = []
+    last_error = None
+    try:
+        ftp = ftplib.FTP()
+        ftp.connect(host, port, timeout=30)
+        ftp.login(username, password)
+
+        target_basename = posixpath.basename(clean_rel)
+        rel_dir_part = posixpath.dirname(clean_rel).strip('/')
+
+        candidate_dirs = []
+        if rel_dir_part:
+            candidate_dirs.append(f'{scan_root}/{rel_dir_part}'.replace('//', '/'))
+            candidate_dirs.append(f'{remote_root}/{rel_dir_part}'.replace('//', '/'))
+        candidate_dirs.append(scan_root)
+        if remote_root != scan_root:
+            candidate_dirs.append(remote_root)
+        seen_dirs = []
+        for d in candidate_dirs:
+            if d not in seen_dirs:
+                seen_dirs.append(d)
+
+        for target_dir in seen_dirs:
+            try:
+                ftp.cwd(target_dir)
+                tried.append(f'cwd({target_dir})+retr({target_basename})')
+                return _ftp_retr_to_bytes(ftp, target_basename)
+            except Exception as exc:
+                last_error = exc
+
+        full_abs = f'{remote_root}/{clean_rel}'.replace('//', '/')
+        try:
+            tried.append(f'retr({full_abs})')
+            return _ftp_retr_to_bytes(ftp, full_abs)
+        except Exception as exc:
+            last_error = exc
+
+        for target_dir in seen_dirs:
+            try:
+                ftp.cwd(target_dir)
+                server_names = ftp.nlst()
+                for sname in server_names:
+                    name = posixpath.basename(sname) if '/' in sname else sname
+                    if name == target_basename:
+                        tried.append(f'nlst_match({target_dir})+retr({sname})')
+                        return _ftp_retr_to_bytes(ftp, sname)
+            except Exception as exc:
+                last_error = exc
+
+        tried_display = ', '.join(tried[:8])
+        logger.warning(
+            f'FTP file read failed for {relative_path}: {last_error}; '
+            f'tried=[{tried_display}]'
+        )
+        return None
+    except Exception as exc:
+        logger.warning(f'FTP file read failed for {relative_path}: {exc}')
+        return None
+    finally:
+        if ftp is not None:
+            try:
+                ftp.quit()
+            except Exception:
+                try:
+                    ftp.close()
+                except Exception:
+                    pass
+
+
 def _validate_structured_file_content(file_info: Dict[str, Any], data_source, storage_type: str) -> bool:
     ext = _extract_file_ext(file_info)
 
@@ -1447,9 +1582,11 @@ def _validate_structured_file_content(file_info: Dict[str, Any], data_source, st
         if raw_content is None:
             return False
         abs_path = None
-    else:
+    elif storage_type in {'sftp', 'ftp'}:
         # Remote storage types currently do not perform content-level parse checks.
         return True
+    else:
+        return False
 
     # Known structured formats use format-specific lightweight parsing.
     try:
@@ -1544,8 +1681,8 @@ def parse_structured_task_data(file_info: Dict[str, Any], data_source, storage_t
         return []
 
     storage_type = storage_type or getattr(data_source, 'storage_type', '')
-    if storage_type not in {'local', 'client', 'minio'}:
-        # Structured parsing currently supports local and MinIO files.
+    if storage_type not in {'local', 'client', 'minio', 'sftp', 'ftp'}:
+        # Unsupported storage types do not perform structured row expansion.
         return []
 
     rel_path = file_info.get('relative_path')
@@ -1558,6 +1695,14 @@ def parse_structured_task_data(file_info: Dict[str, Any], data_source, storage_t
             return []
     elif storage_type == 'minio':
         raw_content = _read_minio_object_bytes(data_source, rel_path)
+        if raw_content is None:
+            return []
+    elif storage_type == 'sftp':
+        raw_content = _read_sftp_file_bytes(data_source, rel_path)
+        if raw_content is None:
+            return []
+    elif storage_type == 'ftp':
+        raw_content = _read_ftp_file_bytes(data_source, rel_path)
         if raw_content is None:
             return []
 
