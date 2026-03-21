@@ -1,8 +1,8 @@
-title: ASR Hypotheses Selection
+title: ASR假设选择
 type: community
 group: Ranking & Scoring
 image: /static/templates/asr-hypotheses.png
-details: <h1>Choose the most accurate Automatic Speach Recognition (ASR) hypothese</h1>
+details: <h1>选择最准确的自动语音识别(ASR)假设</h1>
 config: |
   <View>
     <Audio name="audio" value="$audio"/>

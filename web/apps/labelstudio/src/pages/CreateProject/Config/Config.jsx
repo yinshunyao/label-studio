@@ -908,6 +908,16 @@ const Configurator = ({
         project={project}
         loading={loading}
         error={parserError || error || (configure === "code" && warning)}
+        fallbackImage={
+          project?.id?.toString()?.startsWith("temp-") && !previewTaskData && sampleImage
+            ? sampleImage
+            : undefined
+        }
+        errorFallbackImage={
+          project?.id?.toString()?.startsWith("temp-") && sampleImage
+            ? sampleImage
+            : undefined
+        }
       />
     </div>
   );

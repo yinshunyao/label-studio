@@ -1,16 +1,16 @@
-title: LLM Response Grading
+title: LLM响应评分
 type: community
 group: Generative AI
 order: 6
 image: /static/templates/response-grading.png
 details: |
-  <h1>Assign a grade to LLM responses based on how well it meets your internal guidelines</h1>
+  <h1>根据内部指南为LLM响应打分</h1>
   <dl>
-    <dt>Industry Applications</dt>
+    <dt>行业应用</dt>
     <dd>model evaluation, content quality assessment, educational assessment, AI tutoring systems, automated grading, writing assessment, customer service evaluation, chatbot quality control, academic writing, student response evaluation, content moderation, LLM benchmarking, AI evaluation</dd>
-    <dt>Associated Models</dt>
+    <dt>相关模型</dt>
     <dd>human evaluation, quality metrics, response scoring, rubric-based assessment</dd>
-    <dt>Domain Terminology</dt>
+    <dt>领域术语</dt>
     <dd>gen AI, response quality, content grading, automated assessment, performance rating</dd>
   </dl>
 config: |

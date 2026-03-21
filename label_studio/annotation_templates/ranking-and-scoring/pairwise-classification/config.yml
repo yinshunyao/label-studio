@@ -1,8 +1,8 @@
-title: Pairwise classification
+title: 成对分类
 type: community
 group: Ranking & Scoring
 image: /static/templates/pairwise-classification.png
-details: <h1>Select one of two items</h1>
+details: <h1>从两个选项中选择一个</h1>
 config: |
   <View>
     <Header>Select one of two items</Header>

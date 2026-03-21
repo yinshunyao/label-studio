@@ -1154,12 +1154,39 @@ def get_template_name_display(template_name):
     将模板名称（template_name/template_id）转换为中文展示
     """
     template_name_mapping = {
+        # Time Series Analysis
         'Time Series Forecasting': '时间序列预测',
         'Signal Quality': '信号质量',
-        'Outliers & Anomaly Detection': '异常值检测',
-        'outliers-anomaly-detection': '异常值检测',
+        'Outliers & Anomaly Detection': '异常值与异常检测',
+        'outliers-anomaly-detection': '异常值与异常检测',
         'Change Point Detection': '变化点检测',
         'Activity Recognition': '活动识别',
+        # Ranking & Scoring
+        'Pairwise classification': '成对分类',
+        'ASR Hypotheses Selection': 'ASR假设选择',
+        'Text-to-Image Generation': '文本生成图像',
+        'Pairwise regression': '成对回归',
+        'Document Retrieval': '文档检索',
+        'Content-based Image Retrieval': '基于内容的图像检索',
+        'Search Page Ranking': '搜索页面排名',
+        # Structured Data Parsing
+        'HTML Entity Recognition': 'HTML实体识别',
+        'Tabular Data': '表格数据',
+        'PDF Classification': 'PDF分类',
+        'Freeform Metadata': '自由元数据',
+        # Generative AI
+        'Visual Ranker': '视觉排序器',
+        'Supervised Language Model Fine-tuning': '监督式语言模型微调',
+        'LLM Response Grading': 'LLM响应评分',
+        'LLM Ranker': 'LLM排序器',
+        'Human Preference collection for RLHF': 'RLHF人类偏好收集',
+        'Chatbot Model Assessment': '聊天机器人模型评估',
+        # Community Contributions
+        'HTML NER Tagging': 'HTML NER标注',
+        'Breast Cancer Mammogram Classification': '乳腺癌乳腺X光片分类',
+        'NER Tagging for Invoices (BIO Format)': '发票NER标注（BIO格式）',
+        'OCR Invoices Pre-NER BIO Format': '发票OCR预NER BIO格式',
+        'Two-Level Sentiment Analysis of X / Twitter posts': 'X/Twitter帖子两级情感分析',
     }
 
     if not template_name:
@@ -1507,10 +1534,10 @@ def filter_projects_by_status(queryset, status, role):
         # 审核员：仅显示审核中
         return queryset.filter(project_status__in=['审核中', 'REVIEWING'])
     
-    # 管理员和超级管理员：显示所有状态（除草稿外）
+    # 管理员和超级管理员："全部"不做过滤，显示所有状态（含草稿）
     role_set = {'admin', 'super_admin'}
     if role in role_set and (not status or status == 'all'):
-        return queryset.exclude(project_status__in=['草稿', 'CREATED'])
+        return queryset
 
     if not status or status == 'all':
         return queryset

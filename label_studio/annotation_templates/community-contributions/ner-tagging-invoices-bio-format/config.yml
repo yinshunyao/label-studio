@@ -1,8 +1,8 @@
-title: NER Tagging for Invoices (BIO Format)
+title: 发票NER标注（BIO格式）
 type: community
 group: Community Contributions
 image: /static/templates/community-contributions/ner-tagging-invoices-bio-format.jpg
-details: <h1>NER Tagging for Invoices (BIO Format)</h1>
+details: <h1>发票NER标注（BIO格式）</h1>
 source_repo: https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/ner-tagging-invoices-bio-format
 config: |
   <View style="display: flex; align-items: flex-start; gap: 1em;">

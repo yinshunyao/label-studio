@@ -1,15 +1,15 @@
-title: Activity Recognition
+title: 活动识别
 type: community
 group: Time Series Analysis
 image: /static/templates/activity-recognition.png
 details: |
-  <h1>Track and classify activity from sensors and IMU devices</h1>
+  <h1>从传感器和IMU设备跟踪和分类活动</h1>
   <dl>
-    <dt>Industry Applications</dt>
+    <dt>行业应用</dt>
     <dd>fitness tracking, health monitoring, elderly care, sports performance, rehabilitation, smartphone applications, wearable devices, smart home systems, assisted living, behavior analysis, clinical research, physical therapy, athlete training, IoT sensor monitoring</dd>
-    <dt>Associated Models</dt>
+    <dt>相关模型</dt>
     <dd>LSTM, CNN-LSTM, Random Forest, SVM, Hidden Markov Models, attention mechanisms</dd>
-    <dt>Domain Terminology</dt>
+    <dt>领域术语</dt>
     <dd>CSV, Excel, XLS, Sheet, human activity recognition, HAR, IMU sensors, accelerometer, gyroscope, motion sensing</dd>
   </dl>
 config: |

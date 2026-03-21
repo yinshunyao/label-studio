@@ -1,8 +1,8 @@
-title: HTML NER Tagging
+title: HTML NER标注
 type: community
 group: Community Contributions
 image: /static/templates/community-contributions/html-ner-tagging-person-and-organization.jpg
-details: <h1>HTML NER Tagging</h1>
+details: <h1>HTML NER标注</h1>
 source_repo: https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/html-ner-tagging-person-and-organization
 config: |
   <View>

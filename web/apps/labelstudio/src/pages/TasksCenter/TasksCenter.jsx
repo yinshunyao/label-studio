@@ -42,7 +42,7 @@ export const TasksCenterPage = () => {
     return options;
   };
 
-  const fetchTasks = async (page = currentPage, pageSize = defaultPageSize) => {
+  const fetchTasks = async (page = currentPage, pageSize = defaultPageSize, statusOverride) => {
     setNetworkState("loading");
     abortController.renew();
 
@@ -56,9 +56,10 @@ export const TasksCenterPage = () => {
       requestParams.search = searchValue;
     }
 
-    // 添加状态筛选参数
-    if (statusFilter && statusFilter !== "all") {
-      requestParams.status = statusFilter;
+    // 添加状态筛选参数（优先使用显式传入的值，避免 stale closure）
+    const effectiveStatus = statusOverride !== undefined ? statusOverride : statusFilter;
+    if (effectiveStatus && effectiveStatus !== "all") {
+      requestParams.status = effectiveStatus;
     }
 
     try {
@@ -114,7 +115,7 @@ export const TasksCenterPage = () => {
   const handleStatusFilterChange = (value) => {
     setStatusFilter(value);
     setCurrentPage(1);
-    fetchTasks(1, defaultPageSize);
+    fetchTasks(1, defaultPageSize, value);
   };
 
   // 处理搜索输入框回车

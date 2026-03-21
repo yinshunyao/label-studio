@@ -18,11 +18,12 @@ const loadDependencies = async () => {
   return dependencies;
 };
 
-export const Preview = ({ config, data, error, loading, project }) => {
+export const Preview = ({ config, data, error, loading, project, fallbackImage, errorFallbackImage }) => {
   // @see comment about dependencies above
   loadDependencies();
 
   const [storeReady, setStoreReady] = useState(false);
+  const [lsfHasErrors, setLsfHasErrors] = useState(false);
   const lsf = useRef(null);
   const rootRef = useRef();
   const api = useAPI();
@@ -108,13 +109,28 @@ export const Preview = ({ config, data, error, loading, project }) => {
   }, []);
 
   useEffect(() => {
-    const opacity = loading || error ? 0.6 : 1;
-    // to avoid rerenders and data loss we do it this way
+    if (lsfHasErrors) {
+      setLsfHasErrors(false);
+      if (lsf.current) {
+        lsf.current.destroy();
+        lsf.current = null;
+        setStoreReady(false);
+      }
+    }
+  }, [currentConfig, currentTask]);
 
-    document.getElementById("label-studio").style.opacity = opacity;
-  }, [loading, error]);
+  const showFallback = fallbackImage || (lsfHasErrors && errorFallbackImage);
+  const fallbackSrc = fallbackImage || errorFallbackImage;
 
   useEffect(() => {
+    if (showFallback) return;
+    const opacity = loading || error ? 0.6 : 1;
+    const el = document.getElementById("label-studio");
+    if (el) el.style.opacity = opacity;
+  }, [loading, error, showFallback]);
+
+  useEffect(() => {
+    if (showFallback) return;
     initLabelStudio(currentConfig, currentTask).then(() => {
       if (storeReady && lsf.current?.store) {
         const store = lsf.current.store;
@@ -129,10 +145,20 @@ export const Preview = ({ config, data, error, loading, project }) => {
         });
 
         store.annotationStore.selectAnnotation(c.id);
-        console.log("LSF updated");
+
+        const checkErrors = (attempt = 0) => {
+          if (!lsf.current?.store) return;
+          const validation = store.annotationStore.validation;
+          if (validation && validation.length > 0) {
+            setLsfHasErrors(true);
+          } else if (attempt < 3) {
+            setTimeout(() => checkErrors(attempt + 1), 500);
+          }
+        };
+        setTimeout(() => checkErrors(0), 300);
       }
     });
-  }, [currentConfig, currentTask, storeReady]);
+  }, [currentConfig, currentTask, storeReady, showFallback]);
 
   useEffect(() => {
     return () => {
@@ -143,6 +169,26 @@ export const Preview = ({ config, data, error, loading, project }) => {
       }
     };
   }, []);
+
+  if (showFallback && fallbackSrc) {
+    return (
+      <div className={configClass.elem("preview")}>
+        <h3>界面预览</h3>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "20px" }}>
+          {lsfHasErrors && (
+            <div style={{ color: "#faad14", marginBottom: "12px", fontSize: "13px" }}>
+              模板预览数据与配置不匹配，已切换为模板示例图
+            </div>
+          )}
+          <img
+            src={fallbackSrc}
+            alt="模板预览"
+            style={{ maxWidth: "100%", maxHeight: "60vh", objectFit: "contain", borderRadius: "8px", border: "1px solid #e0e0e0" }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={configClass.elem("preview")}>

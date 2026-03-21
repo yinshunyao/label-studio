@@ -1,8 +1,8 @@
-title: Search Page Ranking
+title: 搜索页面排名
 type: community
 group: Ranking & Scoring
 image: /static/templates/serp-ranking.png
-details: <h1>Rank different kinds of results by given search query</h1>
+details: <h1>按搜索查询对不同类型的结果进行排名</h1>
 config: |
   <View>
     <View style="margin:5px;      width:575px;      border-radius:30px;      border:1px solid #dcdcdc;             height:45px;      width:500px;      font-size:16px;             display: flex;             justify-content: center;             padding: 8px;      outline: none;             background-image: url('https://htx-pub.s3.amazonaws.com/samples/google-search-magnifying-glass-icon-5.jpeg');             background-position: left center;             background-size: 24px;             background-repeat: no-repeat;             background-origin: content-box;                ">

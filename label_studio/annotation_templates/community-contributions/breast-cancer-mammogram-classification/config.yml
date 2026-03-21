@@ -1,8 +1,8 @@
-title: Breast Cancer Mammogram Classification
+title: 乳腺癌乳腺X光片分类
 type: community
 group: Community Contributions
 image: /static/templates/community-contributions/breast-cancer-mammogram-classification.jpg
-details: <h1>Breast Cancer Mammogram Classification</h1>
+details: <h1>乳腺癌乳腺X光片分类</h1>
 source_repo: https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/breast-cancer-mammogram-classification
 config: |
   <View>

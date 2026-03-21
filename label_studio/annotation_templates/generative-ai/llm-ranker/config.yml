@@ -1,16 +1,16 @@
-title: "LLM Ranker"
+title: "LLM排序器"
 type: community
 group: Generative AI
 order: 4
 image: /static/templates/llm-ranker.png
 details: |
-  <h1>Rank and compare LLM responses</h1>
+  <h1>排名和比较LLM响应</h1>
   <dl>
-    <dt>Industry Applications</dt>
+    <dt>行业应用</dt>
     <dd>model evaluation, A/B testing, model comparison, performance ranking, response quality, model benchmarking, AI model selection, bias detection, fairness evaluation, AI safety, red teaming, harmful content, model auditing, responsible AI, chatbot evaluation, conversational AI, customer service AI, content generation</dd>
-    <dt>Associated Models</dt>
+    <dt>相关模型</dt>
     <dd>RLHF, reward modeling, constitutional AI, alignment, fine-tuning, instruction tuning</dd>
-    <dt>Domain Terminology</dt>
+    <dt>领域术语</dt>
     <dd>gen AI, human feedback, preference learning, prompt engineering</dd>
   </dl>
 config: |

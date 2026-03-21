@@ -1,15 +1,15 @@
-title: Content-based Image Retrieval
+title: 基于内容的图像检索
 type: community
 group: Ranking & Scoring
 image: /static/templates/content-based-image-search.png
 details: |
-  <h1>Select images related to the query image</h1>
+  <h1>选择与查询图像相关的图像</h1>
   <dl>
-    <dt>Industry Applications</dt>
+    <dt>行业应用</dt>
     <dd>e-commerce search, stock photo platforms, medical imaging, forensic analysis, art history research, fashion search, reverse image search, copyright detection, product discovery, visual shopping, museum collections, digital asset management</dd>
-    <dt>Associated Models</dt>
+    <dt>相关模型</dt>
     <dd>convolutional neural networks, CLIP, ResNet features</dd>
-    <dt>Domain Terminology</dt>
+    <dt>领域术语</dt>
     <dd>visual similarity, feature extraction, visual search, image similarity, perceptual hashing, visual features, image embeddings</dd>
   </dl>
 config: |

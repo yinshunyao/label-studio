@@ -30,6 +30,14 @@ import "./TimeSeries/Channel";
 import { getChannelColor } from "./TimeSeries/palette";
 import { FF_TIMESERIES_SYNC, isFF } from "../../utils/feature-flags";
 import { ff } from "@humansignal/core";
+
+const _addErrorOnce = (store, error) => {
+  const existing = store.annotationStore.validation || [];
+  const val = error.value || "";
+  if (!existing.some((e) => (e.value || "") === val)) {
+    store.annotationStore.addErrors([error]);
+  }
+};
 /**
  * The `TimeSeries` tag can be used to label time series data. Read more about Time Series Labeling on [the time series template page](../templates/time_series.html).
  *
@@ -833,18 +841,18 @@ const Model = types
                     value = jsonContent;
                   }
                 } else {
-                  const message = `Invalid JSON response from <b>${idFromValue(self.value)}</b>. Expected an object or array, but got ${typeof jsonContent}.`;
-                  store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+                  const message = `<b>${idFromValue(self.value)}</b> 返回的 JSON 格式无效，期望对象或数组，但得到 ${typeof jsonContent}。`;
+                  _addErrorOnce(store, errorBuilder.generalError(message));
                   return;
                 }
               } else {
-                const message = `Failed to fetch data from <b>${idFromValue(self.value)}</b>: ${response.status} ${response.statusText}`;
-                store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+                const message = `从 <b>${idFromValue(self.value)}</b> 获取数据失败: ${response.status} ${response.statusText}`;
+                _addErrorOnce(store, errorBuilder.generalError(message));
                 return;
               }
             } catch (e) {
-              const message = `Failed to fetch JSON from <b>${idFromValue(self.value)}</b>: ${e?.message || e}`;
-              store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+              const message = `从 <b>${idFromValue(self.value)}</b> 获取 JSON 数据失败: ${e?.message || e}`;
+              _addErrorOnce(store, errorBuilder.generalError(message));
               return;
             }
           }
@@ -877,8 +885,8 @@ const Model = types
                 value = columnData;
                 console.info(`TimeSeries: Converted array of objects format to column arrays format. Columns: ${columns.join(", ")}`);
               } else {
-                const message = `Invalid array format for <b>${idFromValue(self.value)}</b>. Expected an array of objects (e.g., [{time: 0, signal: 1}, ...]) or an object with column arrays (e.g., {time: [0, 1], signal: [1, 2]}).`;
-                store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+                const message = `<b>${idFromValue(self.value)}</b> 的数组格式无效，期望对象数组或列数组对象。`;
+                _addErrorOnce(store, errorBuilder.generalError(message));
                 return;
               }
             }
@@ -887,11 +895,11 @@ const Model = types
             if (typeof value !== "object" || Array.isArray(value)) {
               // If value is still a string (URL that wasn't fetched), provide helpful error
               if (typeof value === "string") {
-                const message = `Data from <b>${idFromValue(self.value)}</b> is a URL but could not be fetched. Please check the URL or use <b>valueType="url"</b> for URL-based data sources.`;
-                store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+                const message = `<b>${idFromValue(self.value)}</b> 的数据是 URL 但无法获取，请检查 URL 或使用 <b>valueType="url"</b>。`;
+                _addErrorOnce(store, errorBuilder.generalError(message));
               } else {
-                const message = `Invalid data format for <b>${idFromValue(self.value)}</b>. Expected an object with column arrays, but got ${Array.isArray(value) ? "an array" : typeof value}.`;
-                store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+                const message = `<b>${idFromValue(self.value)}</b> 的数据格式无效，期望列数组对象，但得到 ${Array.isArray(value) ? "数组" : typeof value}。`;
+                _addErrorOnce(store, errorBuilder.generalError(message));
               }
               return;
             }
@@ -900,16 +908,16 @@ const Model = types
             if (self.timecolumn) {
               const timeColumnKey = self.timecolumn.toLowerCase();
               if (!value[timeColumnKey] || !Array.isArray(value[timeColumnKey]) || value[timeColumnKey].length === 0) {
-                const message = `Time column <b>${self.timecolumn}</b> not found or empty in data from <b>${idFromValue(self.value)}</b>. Available keys: ${Object.keys(value).join(", ")}.`;
-                store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+                const message = `时间列 <b>${self.timecolumn}</b> 在 <b>${idFromValue(self.value)}</b> 的数据中未找到或为空。可用的列: ${Object.keys(value).join(", ")}`;
+                _addErrorOnce(store, errorBuilder.generalError(message));
                 return;
               }
             } else {
               // If no timeColumn specified, check if there's at least one array column
               const arrayColumns = Object.values(value).filter(v => Array.isArray(v) && v.length > 0);
               if (arrayColumns.length === 0) {
-                const message = `No valid array columns found in data from <b>${idFromValue(self.value)}</b>. Expected an object with array values.`;
-                store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+                const message = `在 <b>${idFromValue(self.value)}</b> 的数据中未找到有效的数组列。`;
+                _addErrorOnce(store, errorBuilder.generalError(message));
                 return;
               }
             }
@@ -925,9 +933,9 @@ const Model = types
       }
 
       if (!self.value) {
-        const message = `Attribute <b>value</b> for <b>${self.name}</b> should be provided when <b>valuetype="url"</b>`;
+        const message = `当 <b>valuetype="url"</b> 时，必须为 <b>${self.name}</b> 提供 <b>value</b> 属性`;
 
-        store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+        _addErrorOnce(store, errorBuilder.generalError(message));
         return;
       }
       let url = parseValue(self.value, dataObj);
@@ -940,9 +948,9 @@ const Model = types
         if (dataObj && dataObj.data_file) {
           url = dataObj.data_file;
         } else {
-          const message = `Cannot find url in <b>${idFromValue(self.value)}</b> field of your task`;
+          const message = `在任务数据中未找到 <b>${idFromValue(self.value)}</b> 字段对应的 URL`;
 
-          store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+          _addErrorOnce(store, errorBuilder.generalError(message));
           return;
         }
       }
@@ -954,8 +962,7 @@ const Model = types
         url = `${hostname}/api/data-sources/local-storage/preview?path=${encodeURIComponent(relativePath)}`;
       }
 
-      // Check if value looks like a valid URL (http://, https://, or absolute path starting with /)
-      const isValidURL = /^https?:\/\//.test(url) || url.startsWith("/");
+      const isValidURL = /^https?:\/\//.test(url) || url.startsWith("/") || url.startsWith("data:");
       
       // If not a valid URL, check if it looks like CSV text content
       // CSV text typically contains newlines and comma/tab separators
@@ -989,17 +996,16 @@ const Model = types
             self.updateValue(store);
             return;
           } catch (e) {
-            const message = `Problems with parsing CSV: ${e?.message || e}`;
+            const message = `CSV 解析失败: ${e?.message || e}`;
 
-            store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+            _addErrorOnce(store, errorBuilder.generalError(message));
             return;
           }
         }
         
-        // If it's not a URL and not CSV text, report error
-        const message = `URL in <b>${idFromValue(self.value)}</b> field is not valid: ${url}`;
+        const message = `<b>${idFromValue(self.value)}</b> 字段中的 URL 无效: ${url}`;
 
-        store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+        _addErrorOnce(store, errorBuilder.generalError(message));
         return;
       }
       
@@ -1011,14 +1017,12 @@ const Model = types
         res = await fetch(url);
         if (!res.ok) {
           if (res.status === 400) {
-            store.annotationStore.addErrors([
-              errorBuilder.loadingError(
-                `${res.status} ${res.statusText}`,
-                url,
-                self.value,
-                getEnv(store).messages.ERR_LOADING_S3,
-              ),
-            ]);
+            _addErrorOnce(store, errorBuilder.loadingError(
+              `${res.status} ${res.statusText}`,
+              url,
+              self.value,
+              getEnv(store).messages.ERR_LOADING_S3,
+            ));
             return;
           }
           throw new Error(`${res.status} ${res.statusText}`);
@@ -1035,9 +1039,7 @@ const Model = types
             error = e;
           }
         }
-        store.annotationStore.addErrors([
-          errorBuilder.loadingError(error, url, self.value, cors ? getEnv(store).messages.ERR_LOADING_CORS : undefined),
-        ]);
+        _addErrorOnce(store, errorBuilder.loadingError(error, url, self.value, cors ? getEnv(store).messages.ERR_LOADING_CORS : undefined));
         return;
       }
 
@@ -1060,9 +1062,9 @@ const Model = types
         self.setColumnNames(headers);
         self.updateValue(store);
       } catch (e) {
-        const message = `Problems with parsing CSV: ${e?.message || e}<br>URL: ${url}`;
+        const message = `CSV 解析失败: ${e?.message || e}<br>URL: ${url}`;
 
-        store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+        _addErrorOnce(store, errorBuilder.generalError(message));
       }
     },
 
@@ -1075,20 +1077,17 @@ const Model = types
         }
         data = self.dataObj;
       } catch (e) {
-        store.annotationStore.addErrors([errorBuilder.generalError(e.message)]);
+        _addErrorOnce(store, errorBuilder.generalError(e.message));
         return;
       }
       if (!data) return;
       const times = data[self.keyColumn];
 
       if (!times || !Array.isArray(times) || times.length === 0) {
-        const message = [
-          `<b>${self.keyColumn}</b> not found in data or is not a valid array.`,
-          'Use <b>valueType="url"</b> for data loading or column index for headless csv',
-          `Available keys: ${Object.keys(data).join(", ")}`,
-        ].join(" ");
+        const availableKeys = Object.keys(data).join(", ");
+        const message = `时间列 <b>${self.keyColumn}</b> 在数据中未找到或不是有效数组。可用的列: ${availableKeys}`;
 
-        store.annotationStore.addErrors([errorBuilder.generalError(message)]);
+        _addErrorOnce(store, errorBuilder.generalError(message));
         return;
       }
       // if current view already restored by PersistentState

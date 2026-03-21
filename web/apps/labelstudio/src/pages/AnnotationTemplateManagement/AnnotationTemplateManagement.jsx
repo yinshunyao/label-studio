@@ -59,6 +59,7 @@ export const AnnotationTemplateManagementPage = () => {
   const templateGroupToChinese = useMemo(() => ({ ...groupLabelMap }), [groupLabelMap]);
   const templateTitleToChinese = useMemo(
     () => ({
+      // Generative AI
       "Visual Ranker": "视觉排序器",
       "Supervised Language Model Fine-tuning": "监督式语言模型微调",
       "LLM Response Grading": "LLM响应评分",
@@ -71,6 +72,26 @@ export const AnnotationTemplateManagementPage = () => {
       "llm-ranker": "LLM排序器",
       "human-feedback-collection": "RLHF人类偏好收集",
       "chatbot-assessment": "聊天机器人模型评估",
+      // Time Series Analysis
+      "Time Series Forecasting": "时间序列预测",
+      "Signal Quality": "信号质量",
+      "Activity Recognition": "活动识别",
+      "Change Point Detection": "变化点检测",
+      "Outliers & Anomaly Detection": "异常值与异常检测",
+      // Ranking & Scoring
+      "Pairwise classification": "成对分类",
+      "ASR Hypotheses Selection": "ASR假设选择",
+      "Text-to-Image Generation": "文本生成图像",
+      "Pairwise regression": "成对回归",
+      "Document Retrieval": "文档检索",
+      "Content-based Image Retrieval": "基于内容的图像检索",
+      "Search Page Ranking": "搜索页面排名",
+      // Structured Data Parsing
+      "HTML Entity Recognition": "HTML实体识别",
+      "Tabular Data": "表格数据",
+      "PDF Classification": "PDF分类",
+      "Freeform Metadata": "自由元数据",
+      // Community Contributions
       "HTML NER Tagging": "HTML NER标注",
       "Two-Level Sentiment Analysis of X / Twitter posts": "X/Twitter帖子两级情感分析",
       "OCR Invoices Pre-NER BIO Format": "发票OCR预NER BIO格式",
