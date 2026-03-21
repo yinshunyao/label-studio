@@ -786,18 +786,16 @@ class ProjectActionsAPI(APIView):
             prepare_params.ordering = []
             queryset = Task.prepared.only_filtered(prepare_params=prepare_params)
             queryset = queryset.order_by()
-        # 质检模式：仅分发 质检中、复检中 的子任务
+        # 质检模式：分发范围见 quality_check_policy.qc_distribution_task_statuses
         if getattr(prepare_params, 'quality_check', False):
-            from tasks.choices import TaskStatusChoices
+            from projects.quality_check_policy import qc_distribution_task_statuses
 
             before_qc_filter = queryset.count()
-            queryset = queryset.filter(
-                task_status__in=[TaskStatusChoices.QUALITY_CHECKING, TaskStatusChoices.RECHECK]
-            )
+            queryset = queryset.filter(task_status__in=qc_distribution_task_statuses(project))
             after_qc_filter = queryset.count()
             logger.debug(
                 f'next_task quality_check: project={project.id}, '
-                f'tasks before 质检中/复检中 filter={before_qc_filter}, after={after_qc_filter}'
+                f'tasks before QC status filter={before_qc_filter}, after={after_qc_filter}'
             )
 
         # 标注员整改模式：项目处于质检中/复检中，非质检模式的 next_task 请求，仅分发整改中的子任务

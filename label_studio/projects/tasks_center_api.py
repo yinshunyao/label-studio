@@ -1437,26 +1437,17 @@ def get_status_filters_for_role(role):
         'all': '全部',
     }
     
-    if role == 'annotator':  # 标注员
+    if role == 'annotator':  # 标注员：仅显示标注中和整改中
         status_filters.update({
             'annotating': '标注中',
             'correction': '整改中',
-            'quality_checking': '质检中',
-            'recheck': '复检中',
-            'reviewing': '审核中',
-            'rechecking': '复核中',
-            'completed': '已完成',
         })
-    elif role == 'quality_inspector':  # 质检员（统一使用quality_inspector）
-        # 质检员可以查看所有状态，除了草稿状态
+    elif role == 'quality_inspector':  # 质检员：质检/复检 + 审核阶段补充质检入口（审核中/复核中）
         status_filters.update({
-            'annotating': '标注中',
-            'correction': '整改中',
             'quality_checking': '质检中',
             'recheck': '复检中',
             'reviewing': '审核中',
             'rechecking': '复核中',
-            'completed': '已完成',
         })
     elif role == 'expert':  # 专家：可查看分配给自己的标注任务并进行质检
         status_filters.update({
@@ -1468,11 +1459,9 @@ def get_status_filters_for_role(role):
             'rechecking': '复核中',
             'completed': '已完成',
         })
-    elif role == 'reviewer':  # 审核员
+    elif role == 'reviewer':  # 审核员：仅显示审核中
         status_filters.update({
-            'pending_review': '待审核',
-            'pending_recheck': '待复核',
-            'completed': '已完成',
+            'reviewing': '审核中',
         })
     elif role == 'admin' or role == 'super_admin':  # 管理员和超级管理员
         status_filters.update({
@@ -1496,7 +1485,30 @@ def filter_projects_by_status(queryset, status, role):
     """
     根据状态和角色筛选项目（优先基于 Project.project_status 轻量过滤）
     """
-    role_set = {'annotator', 'quality_inspector', 'expert'}
+    # 普通角色默认状态过滤：当未指定状态或选择"全部"时，自动过滤为对应角色允许的状态
+    if role == 'annotator' and (not status or status == 'all'):
+        # 标注员：仅显示标注中和整改中
+        return queryset.filter(project_status__in=['标注中', 'IN_PROGRESS', 'ANNOTATING', 'ANNOTATION_IN_PROGRESS', '整改中', 'CORRECTION'])
+    elif role == 'quality_inspector' and (not status or status == 'all'):
+        # 质检员：质检中/复检中 + 审核中/复核中（补充更新已提交审核的子任务）
+        return queryset.filter(
+            project_status__in=[
+                '质检中',
+                'QUALITY_CHECKING',
+                '复检中',
+                'RECHECK',
+                '审核中',
+                'REVIEWING',
+                '复核中',
+                'RECHECKING',
+            ]
+        )
+    elif role == 'reviewer' and (not status or status == 'all'):
+        # 审核员：仅显示审核中
+        return queryset.filter(project_status__in=['审核中', 'REVIEWING'])
+    
+    # 管理员和超级管理员：显示所有状态（除草稿外）
+    role_set = {'admin', 'super_admin'}
     if role in role_set and (not status or status == 'all'):
         return queryset.exclude(project_status__in=['草稿', 'CREATED'])
 
@@ -4891,48 +4903,24 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
                     task.quality_status = quality_status
                     task.save()
         else:
-            # 质检员：检查任务状态为质检中或复检中
-            allowed_states = [
-                TaskStatusChoices.QUALITY_CHECKING,
-                TaskStatusChoices.RECHECK,
-                'QUALITY_CHECKING',
-                'RECHECK',
-                'quality_checking',
-                'recheck',
-                '质检中',
-                '复检中',
-            ]
-            def is_status_allowed(status_value, allowed_statuses):
-                if not status_value:
-                    return False
-                status_str = str(status_value).strip()
-                for allowed_status in allowed_statuses:
-                    allowed_str = str(allowed_status).strip()
-                    if status_str == allowed_str:
-                        return True
-                    if status_str.lower() == allowed_str.lower():
-                        return True
-                    if '质检' in status_str and '质检' in allowed_str:
-                        return True
-                    if '复检' in status_str and '复检' in allowed_str:
-                        return True
-                return False
-            
+            # 质检员：与单条质检 API 一致（含审核阶段补充质检）
+            from projects.quality_check_policy import quality_inspector_can_operate_task
+
             with transaction.atomic():
                 tasks = Task.objects.filter(project=project, id__in=task_ids)
                 valid_tasks = []
                 invalid_task_ids = []
                 for task in tasks:
-                    if is_status_allowed(task.task_status, allowed_states):
+                    if quality_inspector_can_operate_task(project, task):
                         valid_tasks.append(task)
                     else:
                         invalid_task_ids.append((task.id, task.task_status))
-            
+
             if not valid_tasks:
                 if invalid_task_ids:
                     invalid_statuses = ', '.join([f'任务{tid}: {status}' for tid, status in invalid_task_ids])
                     return Response(
-                        {'error': f'所有任务的状态都不是质检中或复检中，无法执行质检操作。任务状态：{invalid_statuses}'},
+                        {'error': f'所选任务均不可执行批量质检（含整改中或不在补充质检范围内）。任务状态：{invalid_statuses}'},
                         status=status.HTTP_400_BAD_REQUEST
                     )
                 return Response(
@@ -4943,18 +4931,20 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
             task_config = project.task_config or {}
             review_mode = task_config.get('review_mode', 'parallel')
             min_reviewers = task_config.get('min_reviewers', 1)
-            
+            from projects.quality_check_policy import task_in_supplemental_qc_subtask_state
+
             for task in valid_tasks:
                 quality_status = task.quality_status or {}
                 t_status = task.task_status
                 is_first_round = t_status in (
                     TaskStatusChoices.QUALITY_CHECKING, 'QUALITY_CHECKING', 'quality_checking', '质检中'
                 )
+                is_supplemental_subtask = task_in_supplemental_qc_subtask_state(task)
                 if action == 'approve_all':
                     quality_status['status'] = 'passed'
                     task.reject_result = task.reject_result or 0
                     
-                    if review_mode == 'sequential':
+                    if review_mode == 'sequential' and not is_supplemental_subtask:
                         records = list(task.quality_check_records or [])
                         user_id = request.user.id
                         now_str = timezone.now().isoformat()
@@ -5086,38 +5076,20 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # 质检员需要检查任务状态为质检中或复检中；专家不受此限制
+        # 质检员：质检中/复检中可检；审核中/复核中且整任务处于审核/复检窗口时可补充质检；整改中不可
         task_status = task.task_status
         if role == 'quality_inspector':
-            allowed_states = [
-                TaskStatusChoices.QUALITY_CHECKING,
-                TaskStatusChoices.RECHECK,
-                'QUALITY_CHECKING',
-                'RECHECK',
-                'quality_checking',
-                'recheck',
-                '质检中',
-                '复检中',
-            ]
-            def is_status_allowed(status_value, allowed_statuses):
-                if not status_value:
-                    return False
-                status_str = str(status_value).strip()
-                for allowed_status in allowed_statuses:
-                    allowed_str = str(allowed_status).strip()
-                    if status_str == allowed_str:
-                        return True
-                    if status_str.lower() == allowed_str.lower():
-                        return True
-                    if '质检' in status_str and '质检' in allowed_str:
-                        return True
-                    if '复检' in status_str and '复检' in allowed_str:
-                        return True
-                return False
-            if not is_status_allowed(task_status, allowed_states):
+            from projects.quality_check_policy import quality_inspector_can_operate_task
+
+            if not quality_inspector_can_operate_task(project, task):
                 return Response(
-                    {'error': f'任务状态不是质检中或复检中，无法执行质检操作。当前任务状态：{task_status}'},
-                    status=status.HTTP_400_BAD_REQUEST
+                    {
+                        'error': (
+                            '当前子任务状态不允许质检操作（整改中、或整任务未处于审核中/复核中/复检中时的待审核子任务等）。'
+                            f'当前子任务状态：{task_status}，项目状态：{project.project_status}'
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
         
         action = request.data.get('action')
@@ -5178,8 +5150,11 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
                 task_config = project.task_config or {}
                 review_mode = task_config.get('review_mode', 'parallel')
                 min_reviewers = task_config.get('min_reviewers', 1)
-                
-                if review_mode == 'sequential':
+                from projects.quality_check_policy import task_in_supplemental_qc_subtask_state
+
+                is_supplemental_subtask = task_in_supplemental_qc_subtask_state(task)
+
+                if review_mode == 'sequential' and not is_supplemental_subtask:
                     # 顺序质检模式：记录质检结果，判断是否达到最少质检人数
                     # quality_result 仅在顺序质检最终完成时更新，中间状态不更新
                     records = list(task.quality_check_records or [])

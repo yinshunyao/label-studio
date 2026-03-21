@@ -153,6 +153,9 @@ if DATA_ROOT_DIR:
     os.makedirs(DATA_ROOT_DIR, exist_ok=True)
     logger.info('=> Local storage data root directory: %s', DATA_ROOT_DIR)
 
+# Fernet URL-safe base64 key for data source credential encryption (see data_sources.models.get_encryption_key)
+DATA_SOURCE_ENCRYPTION_KEY = get_env('DATA_SOURCE_ENCRYPTION_KEY', None)
+
 # This indicates whether the code is running in a Continuous Integration environment.
 CI = get_bool_env('CI', False)
 
@@ -616,7 +619,8 @@ DATA_UNDEFINED_NAME = '$undefined$'
 LICENSE = {}
 VERSIONS = {}
 VERSION_EDITION = 'Community'
-LATEST_VERSION_CHECK = get_bool_env('LATEST_VERSION_CHECK', True)
+# False: no PyPI request on startup (see core.utils.common.check_for_the_latest_version)
+LATEST_VERSION_CHECK = get_bool_env('LATEST_VERSION_CHECK', False)
 VERSIONS_CHECK_TIME = 0
 ALLOW_ORGANIZATION_WEBHOOKS = get_bool_env('ALLOW_ORGANIZATION_WEBHOOKS', False)
 CONVERTER_DOWNLOAD_RESOURCES = get_bool_env('CONVERTER_DOWNLOAD_RESOURCES', True)

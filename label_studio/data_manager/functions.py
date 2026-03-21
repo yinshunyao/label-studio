@@ -428,13 +428,11 @@ def _task_sort_method_to_ordering(task_sort_method):
 def get_prepared_queryset(request, project):
     prepare_params = get_prepare_params(request, project)
     queryset = Task.prepared.only_filtered(prepare_params=prepare_params)
-    # 质检模式：仅分发 质检中、复检中 的子任务
+    # 质检模式：默认可分发 质检中/复检中；整任务处于审核/复检窗口时再包含 待审核子任务（审核中/复核中）
     if getattr(prepare_params, 'quality_check', False):
-        from tasks.choices import TaskStatusChoices
+        from projects.quality_check_policy import qc_distribution_task_statuses
 
-        queryset = queryset.filter(
-            task_status__in=[TaskStatusChoices.QUALITY_CHECKING, TaskStatusChoices.RECHECK]
-        )
+        queryset = queryset.filter(task_status__in=qc_distribution_task_statuses(project))
     return queryset
 
 

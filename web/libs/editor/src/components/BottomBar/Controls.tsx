@@ -313,7 +313,18 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
       return false;
     };
 
-    const isTaskInQualityCheckState = isStatusMatch(statusToCheck, allowedTaskStatuses);
+    // 整任务处于审核/复检窗口时，允许对「待审核/待复核」子任务补充质检（与后端 quality_check_policy 一致）
+    const supplementalProjectStatuses = ["审核中", "复核中", "复检中", "REVIEWING", "RECHECKING", "RECHECK"];
+    const psNorm = String(projectState || "").trim();
+    const projectAllowsSupplementalQc = supplementalProjectStatuses.some(
+      (s) => psNorm === s || psNorm.toUpperCase() === s.toUpperCase(),
+    );
+    const supplementalTaskStatuses = ["审核中", "复核中", "REVIEWING", "RECHECKING"];
+    const isSupplementalQcTask = isStatusMatch(statusToCheck, supplementalTaskStatuses);
+
+    const isTaskInQualityCheckState =
+      isStatusMatch(statusToCheck, allowedTaskStatuses) ||
+      (projectAllowsSupplementalQc && isSupplementalQcTask);
 
     // 调试日志（始终输出，方便排查问题）
     console.log("[Controls] 状态检测:", {
@@ -385,7 +396,19 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
       }
 
       // 在 useEffect 内部重新计算状态判断，确保使用最新的状态值
-      const currentIsQualityChecking = isStatusMatch(currentStatus, allowedTaskStatuses);
+      const ps = String(
+        (project as any)?.project_status ||
+          (project as any)?.state ||
+          (project as any)?.current_state ||
+          (project as any)?._current_state ||
+          "",
+      ).trim();
+      const pSup = supplementalProjectStatuses.some(
+        (s) => ps === s || ps.toUpperCase() === s.toUpperCase(),
+      );
+      const tSup = isStatusMatch(currentStatus, supplementalTaskStatuses);
+      const currentIsQualityChecking =
+        isStatusMatch(currentStatus, allowedTaskStatuses) || (pSup && tSup);
       const currentIsTaskInAnnotationState = isStatusMatch(currentStatus, allowedAnnotationStatuses);
 
       // 判断当前用户是否可以编辑
@@ -430,6 +453,9 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
       annotation,
       allowedTaskStatuses,
       allowedAnnotationStatuses,
+      supplementalProjectStatuses,
+      supplementalTaskStatuses,
+      project,
     ]);
 
     // 调试日志（始终输出，方便排查问题）

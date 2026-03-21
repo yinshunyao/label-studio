@@ -635,7 +635,12 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
   const renderQualityInspectorActions = () => {
     const isQualityChecking = taskState === "质检中" || taskState === "QUALITY_CHECKING";
     const isRechecking = taskState === "复检中" || taskState === "RECHECK";
-    const canQualityCheck = isQualityChecking || isRechecking;
+    const isReviewWindow =
+      taskState === "审核中" ||
+      taskState === "REVIEWING" ||
+      taskState === "复核中" ||
+      taskState === "RECHECKING";
+    const canQualityCheck = isQualityChecking || isRechecking || isReviewWindow;
 
     return (
       <div className={cn("task-card").elem("actions").toClassName()}>
@@ -651,7 +656,7 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
             variant="primary"
             className={cn("task-card").elem("action-btn").toClassName()}
           >
-            {isQualityChecking ? "质检" : "复检"}
+            {isRechecking && !isQualityChecking ? "复检" : "质检"}
           </Button>
         ) : (
           <Button

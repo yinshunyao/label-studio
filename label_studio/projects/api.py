@@ -1300,7 +1300,17 @@ class ProjectQualityReportReviewAPI(generics.GenericAPIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        from tasks.choices import TaskStatusChoices
+        from tasks.models import Task
+
         with transaction.atomic():
+            project = Project.objects.select_for_update().get(pk=project.pk)
+            if project.project_status not in [ProjectStatusChoices.REVIEWING, ProjectStatusChoices.RECHECKING]:
+                return Response(
+                    {'error': f'项目状态为{project.project_status}，不能进行审核操作'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             # 更新审核备注
             task_config = project.task_config or {}
             if 'quality_report' not in task_config:
@@ -1308,13 +1318,26 @@ class ProjectQualityReportReviewAPI(generics.GenericAPIView):
             task_config['quality_report']['reviewer_note'] = reviewer_note
             project.task_config = task_config
 
-            # 根据操作更新项目状态
+            # 根据操作更新项目状态（整任务审核，不按子任务）
             if action == 'approve':
                 project.project_status = ProjectStatusChoices.COMPLETED
             elif action == 'reject':
                 project.project_status = ProjectStatusChoices.RECHECK
 
             project.save(update_fields=['task_config', 'project_status'])
+
+            # 已与质检结论同步提交、处于待整任务审核的子任务：与整任务审核结论对齐展示状态；标注中/整改中等不改
+            pending_tasks = Task.objects.select_for_update().filter(
+                project=project,
+                task_status__in=[TaskStatusChoices.REVIEWING, TaskStatusChoices.RECHECKING],
+            )
+            if action == 'approve':
+                pending_tasks.update(task_status=TaskStatusChoices.COMPLETED)
+            else:
+                for t in pending_tasks:
+                    t.task_status = TaskStatusChoices.RECHECK
+                    t.quality_check_records = []
+                    t.save(update_fields=['task_status', 'quality_check_records'])
 
         return Response({
             'message': '审核操作成功',

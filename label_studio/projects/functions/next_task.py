@@ -513,10 +513,14 @@ def get_next_task_quality_check(
 
         not_solved_tasks = prepared_tasks
 
-        # 顺序质检模式：排除当前用户已质检过的子任务
+        # 顺序质检模式：排除当前用户已质检过的子任务（待整任务审核的补充质检子任务除外）
         if review_mode == 'sequential':
+            from projects.quality_check_policy import task_in_supplemental_qc_subtask_state
+
             excluded_task_ids = []
-            for task in not_solved_tasks.only('id', 'quality_check_records'):
+            for task in not_solved_tasks.only('id', 'quality_check_records', 'task_status'):
+                if task_in_supplemental_qc_subtask_state(task):
+                    continue
                 records = task.quality_check_records or []
                 for rec in records:
                     if rec.get('user_id') == user.id:
