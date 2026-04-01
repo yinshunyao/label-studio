@@ -704,8 +704,10 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
         }
         try {
           const api = (window as any)?.APP_SETTINGS?.hostname || "";
-          // 根据是否有修改，调用不同的接口
-          const apiUrl = `${api}/api/tasks-center/${projectId}/files/${taskId}/quality-check/`;
+          // 与当前页 URL 查询参数对齐（含 entry=data_list），供后端区分「数据列表指定样本」与队列分发
+          const pageSearch =
+            typeof window !== "undefined" && window.location.search ? window.location.search : "";
+          const apiUrl = `${api}/api/tasks-center/${projectId}/files/${taskId}/quality-check/${pageSearch}`;
 
           console.log("Sending quality check request:", {
             url: apiUrl,
@@ -824,14 +826,20 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
               // 即使获取失败，也不影响操作成功的提示
             }
 
-            // 质检成功后自动切换到下一任务或质检完成页（按比例质检时可能无下一任务，则显示完成页）
-            try {
-              const env = getEnv(store);
-              if (env?.events?.invoke) {
-                env.events.invoke("nextTask", undefined, undefined);
+            // 队列入口（质检所有任务）：成功后自动拉取下一任务或显示质检完成页（抽样比例已满时无下一任务）。
+            // 数据列表入口（entry=data_list）：指定样本查看/质检，不得走 next_task，否则比例已满时会误显示「队列中没有更多任务」。
+            const isDataListEntry =
+              typeof window !== "undefined" &&
+              new URLSearchParams(window.location.search).get("entry") === "data_list";
+            if (!isDataListEntry) {
+              try {
+                const env = getEnv(store);
+                if (env?.events?.invoke) {
+                  env.events.invoke("nextTask", undefined, undefined);
+                }
+              } catch (e) {
+                console.warn("质检后跳转下一任务失败:", e);
               }
-            } catch (e) {
-              console.warn("质检后跳转下一任务失败:", e);
             }
 
             console.log(`${actionText}成功`, data.message);

@@ -12,7 +12,11 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import boto3
-import mock
+try:
+    import mock  # type: ignore
+except ModuleNotFoundError:  # pragma: no cover
+    # py3: external "mock" might be absent; use stdlib fallback for patch() usage in this test suite
+    from unittest import mock  # type: ignore
 import pytest
 import requests_mock
 import ujson as json

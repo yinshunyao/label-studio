@@ -31,21 +31,13 @@ logger = logging.getLogger(__name__)
 
 
 def _calc_quality_score(project):
-    """任务中心口径：质量分数 = 首次通过 / 已质检 * 100"""
+    """任务中心口径：质量分数 = 质检首次通过(quality_result=9) / 已质检 * 100"""
     from tasks.models import Task
-    from tasks.choices import TaskStatusChoices
+    from tasks.quality_stats import quality_score_denominator_q, quality_score_first_pass_q
 
-    quality_checked_count = (
-        Task.objects.filter(project=project)
-        .exclude(quality_result=0)
-        .exclude(task_status__in=[
-            TaskStatusChoices.QUALITY_CHECKING,
-            TaskStatusChoices.RECHECK,
-            TaskStatusChoices.CORRECTION,
-        ])
-        .count()
-    )
-    first_pass_count = Task.objects.filter(project=project, quality_result__in=(8, 9)).count()
+    qc_done = Task.objects.filter(project=project).filter(quality_score_denominator_q())
+    quality_checked_count = qc_done.count()
+    first_pass_count = Task.objects.filter(project=project).filter(quality_score_first_pass_q()).count()
     if quality_checked_count <= 0:
         return None
     return round(float(first_pass_count) / quality_checked_count * 100, 2)
@@ -54,10 +46,10 @@ def _calc_quality_score(project):
 def _calc_accuracy_score(project):
     """质检报告口径：准确率 = 最终通过 / 抽检样本 * 100"""
     from tasks.models import Task
-    from tasks.choices import TaskStatusChoices
+    from tasks.quality_stats import quality_report_accepted_q, quality_report_rejected_q
 
-    accepted_count = Task.objects.filter(project=project, task_status=TaskStatusChoices.REVIEWING).count()
-    rejected_count = Task.objects.filter(project=project, task_status=TaskStatusChoices.CORRECTION).count()
+    accepted_count = Task.objects.filter(project=project).filter(quality_report_accepted_q()).count()
+    rejected_count = Task.objects.filter(project=project).filter(quality_report_rejected_q()).count()
     total_samples = accepted_count + rejected_count
     if total_samples <= 0:
         return None

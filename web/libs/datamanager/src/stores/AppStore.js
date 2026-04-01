@@ -361,7 +361,8 @@ export const AppStore = types
 
         if (options?.pushState !== false) {
           // 保留质检模式参数，进入「质检所有」时 URL 带 quality_check=1
-          const params = { labeling: 1 };
+          // 与数据列表入口互斥：从队列进入时清除 entry=data_list，避免后续仍按「指定样本」语义跳过 next_task
+          const params = { labeling: 1, entry: null };
           const currentParams = History.getParams();
           if (currentParams.quality_check === "1") params.quality_check = "1";
           History.navigate(params);

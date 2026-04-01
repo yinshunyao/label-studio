@@ -52,3 +52,8 @@ class TaskStatusChoices(models.TextChoices):
     
     # 终端状态
     COMPLETED = '已完成', _('已完成')
+
+
+# 质量分数分母中「已落定结论」部分：quality_result 为 2/3/8/9（不含 0/1）。
+# 完整分母另含 quality_result=1 且处于整改中/复检中/审核中/复核中（见 tasks.quality_stats.quality_score_denominator_q）。
+QUALITY_RESULT_SCORE_DENOMINATOR = (2, 3, 8, 9)

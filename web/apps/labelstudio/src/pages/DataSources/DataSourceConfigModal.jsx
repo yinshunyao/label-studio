@@ -90,7 +90,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     storage_type: "local", // 默认选中本地存储
     data_structure: "media",
     connection_config: {},
-    initial_quality_score: 60, // 步骤5：初始质量评分 0~100
     selected_data_items: [], // 步骤5：选中的文件 [{ relative_path, type: 'file' }, ...]
   });
   const [errors, setErrors] = useState({});
@@ -126,12 +125,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [tempDataSourceId, setTempDataSourceId] = useState(null); // 临时数据源ID（用于新建模式）
   const dataStructureManualRef = useRef(false);
   const fileFilterManualRef = useRef(false);
-
-  // 业务场景：从后端获取的完整列表、一级选中、二级选中（用于添加）
-  const [scenarioList, setScenarioList] = useState([]);
-  const [scenarioL1, setScenarioL1] = useState("");
-  const [scenarioL2, setScenarioL2] = useState("");
-  const [loadingScenarios, setLoadingScenarios] = useState(false);
 
   // 步骤5：数据源文件选择
   const [step5Files, setStep5Files] = useState([]); // 当前步骤文件列表（分页后的当前页）
@@ -185,7 +178,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     if (dataSource) {
       // 编辑模式：填充现有数据
       const config = dataSource.connection_config || {};
-      const quality = config.initial_quality_score;
       const items = config.selected_data_items;
       // SFTP：根据已有字段推断认证方式，确保 auth_method 正确呈现
       const normalizedConfig = { ...config };
@@ -206,7 +198,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         storage_type: dataSource.storage_type || "local",
         data_structure: dataSource.data_structure || "media",
         connection_config: normalizedConfig,
-        initial_quality_score: typeof quality === "number" ? Math.min(100, Math.max(0, quality)) : 60,
         selected_data_items: Array.isArray(items) ? items : [],
       });
       
@@ -225,53 +216,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       dataStructureManualRef.current = false;
     }
   }, [dataSource]);
-
-  // 加载业务场景列表（步骤1 打开时）
-  useEffect(() => {
-    if (open && currentStep === 1) {
-      let cancelled = false;
-      setLoadingScenarios(true);
-      api
-        .callApi("dataSourceScenarioList", { suppressError: true })
-        .then((res) => {
-          if (cancelled) return;
-          const data = res?.response ?? res ?? [];
-          setScenarioList(Array.isArray(data) ? data : []);
-        })
-        .catch(() => {
-          if (!cancelled) setScenarioList([]);
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingScenarios(false);
-        });
-      return () => { cancelled = true; };
-    }
-  }, [open, currentStep, api]);
-
-  // 业务场景加载完成后：两级联动都默认选中第一项（不展示“一级场景”“二级场景”占位）
-  const l1Options = scenarioList.filter((s) => s.level === 1).map((s) => ({ value: s.id, label: s.name }));
-  const l2Options =
-    scenarioL1 ?
-      scenarioList
-        .filter((s) => s.level === 2 && s.parent_scenario === scenarioL1)
-        .map((s) => ({ value: s.id, label: s.name }))
-    : [];
-  useEffect(() => {
-    if (loadingScenarios || scenarioList.length === 0) return;
-    const firstL1 = scenarioList.find((s) => s.level === 1);
-    if (firstL1 && !scenarioL1) {
-      setScenarioL1(firstL1.id);
-    }
-  }, [scenarioList, loadingScenarios]);
-  useEffect(() => {
-    if (loadingScenarios || !scenarioL1 || !scenarioList.length) return;
-    const firstL2 = scenarioList.find((s) => s.level === 2 && s.parent_scenario === scenarioL1);
-    if (firstL2) {
-      setScenarioL2(firstL2.id);
-    } else {
-      setScenarioL2("");
-    }
-  }, [scenarioL1, scenarioList, loadingScenarios]);
 
   // 自动生成数据源编号
   const generateCode = () => {
@@ -762,10 +706,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     } else if (step === 5) {
       if (!formData.data_structure) {
         newErrors.data_structure = "请选择数据结构";
-      }
-      const score = formData.initial_quality_score;
-      if (typeof score !== "number" || score < 0 || score > 100) {
-        newErrors.initial_quality_score = "初始质量评分应为 0~100 的整数";
       }
       const sftpBlockReason = getSftpStep5BlockReason();
       if (sftpBlockReason) {
@@ -1566,7 +1506,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         ...withEffectiveScanRoot,
         ...(isNetworkStorage(formData.storage_type) ? { preview_path: previewCurrentPath || "" } : {}),
         uploaded_files: formData.storage_type === "client" ? uploadedFiles : formData.connection_config?.uploaded_files,
-        initial_quality_score: formData.initial_quality_score,
+        // 初始质量评分本期不展示：为兼容后端字段/存量逻辑，保持默认值写入
+        initial_quality_score: 60,
         selected_data_items: formData.selected_data_items || [],
         publish_now: true,
       };
@@ -1790,83 +1731,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           </div>
         </div>
 
-        {/* 3. 业务场景分类：二级联动 + 多选标签 */}
-        <div className={rootClass.elem("step-section")}>
-          <Typography variant="h5" className={rootClass.elem("section-title")}>
-            3. 业务场景分类
-          </Typography>
-
-          <div className={rootClass.elem("form-group")}>
-            <label className={rootClass.elem("form-label")}>请选择业务场景（一级 → 二级，可多选）</label>
-            <div className={rootClass.elem("scenario-cascade")}>
-              <div className={rootClass.elem("select-wrapper").mod({ inline: true, scenario: true })}>
-                <Select
-                  value={scenarioL1}
-                  onChange={(value) => {
-                    setScenarioL1(value || "");
-                    setScenarioL2("");
-                  }}
-                  options={loadingScenarios ? [] : l1Options}
-                  placeholder={l1Options.length ? "" : "加载中…"}
-                  disabled={loadingScenarios}
-                />
-              </div>
-              <div className={rootClass.elem("select-wrapper").mod({ inline: true, scenario: true })}>
-                <Select
-                  value={scenarioL2}
-                  onChange={(value) => setScenarioL2(value || "")}
-                  options={l2Options}
-                  placeholder={l2Options.length ? "" : "暂无"}
-                  disabled={!scenarioL1 || loadingScenarios}
-                />
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="small"
-                disabled={!scenarioL2 || (formData.business_scenario_ids || []).includes(scenarioL2)}
-                onClick={() => {
-                  if (!scenarioL2 || (formData.business_scenario_ids || []).includes(scenarioL2)) return;
-                  const currentIds = formData.business_scenario_ids || [];
-                  const idToAdd = scenarioL2;
-                  setScenarioL2("");
-                  // 延迟更新，避免与 Select 关闭时的 ResizeObserver 同帧执行，消除 ResizeObserver loop 报错
-                  setTimeout(() => {
-                    handleFieldChange("business_scenario_ids", [...currentIds, idToAdd]);
-                  }, 0);
-                }}
-              >
-                添加
-              </Button>
-            </div>
-            {(formData.business_scenario_ids || []).length > 0 && (
-              <div className={rootClass.elem("scenario-tags")}>
-                {(formData.business_scenario_ids || []).map((id) => {
-                  const item = scenarioList.find((s) => s.id === id);
-                  const label = item ? item.name : id;
-                  return (
-                    <span key={id} className={rootClass.elem("scenario-tag")}>
-                      {label}
-                      <button
-                        type="button"
-                        className={rootClass.elem("scenario-tag-remove")}
-                        onClick={() => {
-                          const nextIds = (formData.business_scenario_ids || []).filter((x) => x !== id);
-                          setTimeout(() => {
-                            handleFieldChange("business_scenario_ids", nextIds);
-                          }, 0);
-                        }}
-                        aria-label="删除"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
       </div>
     );
   };
@@ -2757,33 +2621,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
-            2. 初始质量评分
-          </Typography>
-          <div className={rootClass.elem("form-group")}>
-            <label className={rootClass.elem("form-label")}>
-              初始质量评分 <span className={rootClass.elem("required")}>*</span>
-            </label>
-            <Input
-              type="number"
-              min={0}
-              max={100}
-              value={formData.initial_quality_score}
-              onChange={(e) => {
-                const v = parseInt(e.target.value, 10);
-                if (!Number.isNaN(v)) handleFieldChange("initial_quality_score", v);
-              }}
-              placeholder="0~100，默认 60"
-            />
-            <div className={rootClass.elem("form-hint")}>输入整数 0~100，默认值为 60</div>
-            {errors.initial_quality_score && (
-              <div className={rootClass.elem("error-message")}>{errors.initial_quality_score}</div>
-            )}
-          </div>
-        </div>
-
-        <div className={rootClass.elem("step-section")}>
-          <Typography variant="h5" className={rootClass.elem("section-title")}>
-            3. 文件选择
+            2. 文件选择
           </Typography>
           <div className={rootClass.elem("form-group")}>
             <div className={rootClass.elem("step5-toolbar")} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
@@ -2946,7 +2784,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                   {currentStep === 2 && "选择数据源所在的存储位置类型（*为必填项）"}
                   {currentStep === 3 && "配置所选存储类型的连接凭证与路径，确保平台能访问数据（*为必填项）"}
                   {currentStep === 4 && "预览可访问的数据文件列表，并最终确认创建（*为必填项）"}
-                  {currentStep === 5 && "设置数据结构（6项下拉）、初始质量评分，并选择要纳入数据源的文件（*为必填项）"}
+                  {currentStep === 5 && "设置数据结构（6项下拉），并选择要纳入数据源的文件（*为必填项）"}
                 </Typography>
               </div>
 

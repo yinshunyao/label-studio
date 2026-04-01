@@ -18,12 +18,10 @@ logger = logging.getLogger(__name__)
 def _qc_progress_for_project(project):
     """返回质检进度：已质检数、总子任务数、抽样检查比例（0-100）、质量分数。
 
-    已质检数 = quality_result 非 0 且子任务已离开质检流程（不在 质检中/复检中/整改中）的子任务数。
-    被驳回后重新进入 质检中/复检中/整改中 的子任务虽有 quality_result!=0，但尚未完成本轮质检，不计入已质检数，
-    避免抽样比例被提前满足导致质检员领取不到子任务。
-    质量分数 = 质检第一次通过数(quality_result 8,9) / 已质检数 * 100，保留两位；未启动质检为 None。
+    已质检数（质量分数分母）= quality_score_denominator_q：含 2/3/8/9 且非质检中，或 quality_result=1 且为整改中/复检中/审核中/复核中（初次质检已驳回）。
+    质量分数 = 质检首次通过数(quality_result=9) / 已质检数 * 100，保留两位；未启动质检为 None。
     """
-    from tasks.choices import TaskStatusChoices
+    from tasks.quality_stats import quality_score_denominator_q, quality_score_first_pass_q
 
     # 总子任务数：与任务中心一致，优先用 project.task_number（若有注解），否则用实际 count
     total_tasks = getattr(project, 'task_number', None)
@@ -31,24 +29,16 @@ def _qc_progress_for_project(project):
         total_tasks = Task.objects.filter(project=project).count()
     total_tasks = total_tasks or 0
 
-    # 已质检数：quality_result 非 0 且子任务已离开质检流程的子任务数
-    # 排除仍处于 质检中/复检中/整改中 的子任务（它们可能因驳回后整改重新进入质检流程，quality_result 未重置）
-    qc_in_progress_statuses = [
-        TaskStatusChoices.QUALITY_CHECKING,
-        TaskStatusChoices.RECHECK,
-        TaskStatusChoices.CORRECTION,
-    ]
     quality_checked = (
         Task.objects.filter(project=project)
-        .exclude(quality_result=0)
-        .exclude(task_status__in=qc_in_progress_statuses)
+        .filter(quality_score_denominator_q())
         .count()
     )
-    # 质检第一次通过数：quality_result 为 8、9 的子任务数
-    first_pass_count = Task.objects.filter(
-        project=project,
-        quality_result__in=(8, 9),
-    ).count()
+    first_pass_count = (
+        Task.objects.filter(project=project)
+        .filter(quality_score_first_pass_q())
+        .count()
+    )
     if quality_checked > 0:
         quality_score = round(float(first_pass_count) / quality_checked * 100, 2)
     else:

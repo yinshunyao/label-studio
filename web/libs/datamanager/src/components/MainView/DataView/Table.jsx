@@ -157,6 +157,14 @@ export const DataView = injector(
         } else if (e.metaKey || e.ctrlKey) {
           window.open(`./?task=${itemID}`, "_blank");
         } else {
+          // 数据列表入口：进入工作台时标记入口来源，供后端放开“指定样本”的质检限制
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.set("entry", "data_list");
+            window.history.replaceState(window.history.state, "", url.toString());
+          } catch (_err) {
+            // ignore
+          }
           store._sdk.lsf?.saveDraft();
           getRoot(view).startLabeling(item);
         }
@@ -376,7 +384,13 @@ export const DataView = injector(
       if (document.activeElement !== document.body) return;
 
       const task = dataStore.focusPrev();
-
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("entry", "data_list");
+        window.history.replaceState(window.history.state, "", url.toString());
+      } catch (_err) {
+        /* ignore */
+      }
       getRoot(view).startLabeling(task);
     });
 
@@ -384,7 +398,13 @@ export const DataView = injector(
       if (document.activeElement !== document.body) return;
 
       const task = dataStore.focusNext();
-
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("entry", "data_list");
+        window.history.replaceState(window.history.state, "", url.toString());
+      } catch (_err) {
+        /* ignore */
+      }
       getRoot(view).startLabeling(task);
     });
 
@@ -400,7 +420,16 @@ export const DataView = injector(
       const { highlighted } = dataStore;
       // don't close QuickView by Enter
 
-      if (highlighted && !highlighted.isSelected) store.startLabeling(highlighted);
+      if (highlighted && !highlighted.isSelected) {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set("entry", "data_list");
+          window.history.replaceState(window.history.state, "", url.toString());
+        } catch (_err) {
+          /* ignore */
+        }
+        store.startLabeling(highlighted);
+      }
     });
 
     useEffect(() => {

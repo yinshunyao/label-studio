@@ -573,7 +573,7 @@ class TaskConfigSerializer(serializers.Serializer):
         allow_null=True,
         min_value=0,
         max_value=100,
-        help_text='最低质量分数（0-100），低于此分数的任务将被标记为不合格，默认 95'
+        help_text='最低质量分数（0-100），用于判断质量分数是否达标；质量分数=首次通过(9)/分母，分母见 tasks.quality_stats（含结论 2/3/8/9 非质检中，或初次驳回 quality_result=1 且整改中/复检中等）。低于此分数的任务将被标记为不合格，默认 95'
     )
     manual_check_percentage = serializers.IntegerField(
         required=False,

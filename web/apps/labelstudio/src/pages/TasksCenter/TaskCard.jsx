@@ -4,6 +4,7 @@ import { IconSettings } from "@humansignal/icons";
 import { confirm } from "@humansignal/ui/lib/modal";
 import { cn } from "../../utils/bem";
 import { ApiContext } from "../../providers/ApiProvider";
+import { translateAnnotationTemplateDisplayToZh, translateTemplateTitleToZh } from "./templateLocalization";
 
 /**
  * 任务卡片组件
@@ -29,7 +30,11 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
   const taskType = task.task_type || "标注任务";
   const templateName =
     task.template_name || task.task_config?.template_name || task.task_config?.template_id || task.template_id || "-";
-  const annotationTemplateDisplay = task.annotation_template_display || `${taskType}/${templateName || "-"}`;
+  const rawDisplay = task.annotation_template_display || `${taskType}/${templateName || "-"}`;
+  const annotationTemplateDisplay =
+    task.annotation_template_display != null
+      ? translateAnnotationTemplateDisplayToZh(rawDisplay)
+      : `${taskType}/${translateTemplateTitleToZh(templateName || "-")}`;
 
   // 进度信息
   const annotationProgress = Number(task.annotation_progress ?? 0); // 已标注的子任务数
@@ -758,7 +763,7 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
             }}
             title={minQualityScore != null ? `最低要求 ${minQualityScore}%` : undefined}
           >
-            评分：{Number(qualityScore).toFixed(2)}%
+            质量分数：{Number(qualityScore).toFixed(2)}%
           </div>
         )}
         <div style={{ flex: 1 }} />

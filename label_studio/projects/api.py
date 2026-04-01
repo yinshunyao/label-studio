@@ -974,18 +974,6 @@ class ProjectQualityReportAPI(generics.RetrieveAPIView):
         from projects.choices import ProjectStatusChoices
 
         project = self.get_object()
-        
-        # 获取任务统计
-        # 抽检样本数 = 审核中（接受）+ 整改中（驳回）
-        accepted_count = Task.objects.filter(
-            project=project,
-            task_status=TaskStatusChoices.REVIEWING
-        ).count()
-        rejected_count = Task.objects.filter(
-            project=project,
-            task_status=TaskStatusChoices.CORRECTION
-        ).count()
-        total_samples = accepted_count + rejected_count
 
         # 从task_config中获取质检报告数据（非草稿用 task_config，否则合并 task_config_draft 以读取抽样检查比例）
         task_config = project.task_config or {}
@@ -997,19 +985,23 @@ class ProjectQualityReportAPI(generics.RetrieveAPIView):
         if total_tasks is None:
             total_tasks = Task.objects.filter(project=project).count()
         total_tasks = total_tasks or 0
-        # 已经质检的子任务数：quality_result 非 0 且已离开质检流程的子任务数
-        # 排除仍处于 质检中/复检中/整改中 的子任务（它们可能因驳回后整改重新进入质检流程）
-        from tasks.choices import TaskStatusChoices as _TaskStatusChoices
-        quality_checked_count = (
-            Task.objects.filter(project=project)
-            .exclude(quality_result=0)
-            .exclude(task_status__in=[
-                _TaskStatusChoices.QUALITY_CHECKING,
-                _TaskStatusChoices.RECHECK,
-                _TaskStatusChoices.CORRECTION,
-            ])
-            .count()
+        # 已经质检的子任务数 / 质量分数（口径与任务中心一致）
+        # quality_score = 质检首次通过率；分母见 tasks.quality_stats.quality_score_denominator_q
+        from tasks.quality_stats import (
+            quality_report_accepted_q,
+            quality_report_rejected_q,
+            quality_score_denominator_q,
+            quality_score_first_pass_q,
         )
+
+        quality_checked_qs = Task.objects.filter(project=project).filter(quality_score_denominator_q())
+        quality_checked_count = quality_checked_qs.count()
+        first_pass_count = Task.objects.filter(project=project).filter(quality_score_first_pass_q()).count()
+        quality_score_value = round(float(first_pass_count) / quality_checked_count * 100, 2) if quality_checked_count else None
+        # 抽检样本数/接受/驳回：与 quality_score_denominator 一致；任务结束后子任务为「已完成」时仍统计，不依赖「审核中/整改中」瞬时状态
+        accepted_count = Task.objects.filter(project=project).filter(quality_report_accepted_q()).count()
+        rejected_count = Task.objects.filter(project=project).filter(quality_report_rejected_q()).count()
+        total_samples = accepted_count + rejected_count
         # 抽检比例实际值 = 已经质检的子任务数 / 子任务总数 * 100；要求仅依据任务配置「抽样检查比例」（存于 manual_check_percentage）
         # manual_check_percentage 不可为 null，默认 100 表示 100%；0 为有效值（不用 or 判断）
         _raw_pct = task_config.get('manual_check_percentage')
@@ -1039,6 +1031,41 @@ class ProjectQualityReportAPI(generics.RetrieveAPIView):
             'checked': sampling_checked,
         }
 
+        # 质量分数合规性：要求来自任务质量配置 min_quality_score；实际来自质量分数统计口径
+        min_quality_score = task_config.get('min_quality_score')
+        if min_quality_score is None:
+            min_quality_score = task_config_draft.get('min_quality_score')
+        if min_quality_score is not None:
+            try:
+                min_quality_score = int(min_quality_score)
+            except (TypeError, ValueError):
+                min_quality_score = None
+
+        def _fmt_pct(value):
+            if value is None:
+                return '-'
+            try:
+                v = float(value)
+            except (TypeError, ValueError):
+                return '-'
+            if abs(v - int(v)) < 1e-9:
+                return f'{int(v)}%'
+            text = f'{v:.2f}'.rstrip('0').rstrip('.')
+            return f'{text}%'
+
+        quality_score_requirement_text = f'≥{min_quality_score}%' if min_quality_score is not None else '未配置'
+        quality_score_actual_text = _fmt_pct(quality_score_value)
+        quality_score_checked = (
+            (quality_score_value is not None and min_quality_score is not None and quality_score_value >= min_quality_score)
+            if min_quality_score is not None
+            else False
+        )
+        quality_score_computed = {
+            'actual': quality_score_actual_text,
+            'requirement': quality_score_requirement_text,
+            'checked': quality_score_checked,
+        }
+
         # 是否配置专家质检（用于合规性第4项与规范性权重）
         expert_quality_config = task_config.get('expert_quality_config') or task_config_draft.get('expert_quality_config') or []
         has_expert_quality = bool(expert_quality_config and isinstance(expert_quality_config, list) and len(expert_quality_config) > 0)
@@ -1064,16 +1091,18 @@ class ProjectQualityReportAPI(generics.RetrieveAPIView):
             }
         compliance = {
             'sampling_rate': sampling_rate_computed,
+            'quality_score': quality_score_computed,
             'scoring_basis': compliance_stored.get('scoring_basis', {'checked': False, 'actual': '符合', 'requirement': '符合GB/T 42755-2023'}),
             'participant_role': compliance_stored.get('participant_role', {'checked': False, 'actual': '符合', 'requirement': '普通质检员'}),
             'expert_result': expert_result_computed,
         }
 
-        # 规范性分数：由合规性核查结果计算。需求变更：专家质检暂时隐藏，规范评分固定为 抽检40+评分依据40+参与角色20
+        # 规范性分数：按 4 项拆分计算，每项 25 分（专家质检暂时隐藏，不参与规范性计算）
         normative_score = (
-            (40 if sampling_rate_computed['checked'] else 0)
-            + (40 if compliance_stored.get('scoring_basis', {}).get('checked') else 0)
-            + (20 if compliance_stored.get('participant_role', {}).get('checked') else 0)
+            (25 if sampling_rate_computed.get('checked') else 0)
+            + (25 if quality_score_computed.get('checked') else 0)
+            + (25 if compliance_stored.get('scoring_basis', {}).get('checked') else 0)
+            + (25 if compliance_stored.get('participant_role', {}).get('checked') else 0)
         )
 
         # 质检报告详情（规范性由合规性计算；准确性由最终通过/抽检样本数计算）
@@ -1100,15 +1129,46 @@ class ProjectQualityReportAPI(generics.RetrieveAPIView):
             'planned_end_time': project.planned_end_time.isoformat() if project.planned_end_time else None,
         }
 
-        # 从task_config获取数据集信息
-        dataset_info = task_config.get('dataset', {})
+        # 审核报告页头信息：统一展示“数据源/数据源类型”。
+        # 注意：历史/兼容场景里，task_config.dataset_id 可能存的是 Dataset.id 或 DataSource.id
+        # （并且 data_source_id 与 dataset_id 可能会互相同步）。
+        data_source_name = ''
+        data_source_type = ''
+        data_source_type_label = ''
+        try:
+            config_for_header = task_config if isinstance(task_config, dict) and task_config else task_config_draft
+            related_id = (config_for_header or {}).get('data_source_id') or (config_for_header or {}).get('dataset_id')
+
+            if related_id:
+                from datasets.models import Dataset
+                from data_sources.models import DataSource
+
+                dataset = Dataset.objects.select_related('data_source').filter(id=related_id).first()
+                if dataset and dataset.data_source:
+                    ds = dataset.data_source
+                else:
+                    # fallback: treat related_id as DataSource.id
+                    ds = DataSource.objects.filter(id=related_id).first()
+
+                if ds:
+                    data_source_name = getattr(ds, 'name', '') or ''
+                    data_source_type = getattr(ds, 'storage_type', '') or ''
+                    try:
+                        data_source_type_label = ds.get_storage_type_display() or data_source_type
+                    except Exception:
+                        data_source_type_label = data_source_type
+        except Exception:
+            # 头部信息不应阻塞报告接口返回
+            pass
+
         # 获取任务总数：如果project有task_number注解则使用，否则直接计算
         total_tasks = getattr(project, 'task_number', None)
         if total_tasks is None:
             total_tasks = Task.objects.filter(project=project).count()
         project_data.update({
-            'dataset_name': dataset_info.get('name', ''),
-            'dataset_type': dataset_info.get('type', ''),
+            'data_source_name': data_source_name,
+            'data_source_type': data_source_type,
+            'data_source_type_label': data_source_type_label,
             'total_samples': total_tasks or 0,
         })
 
@@ -1158,8 +1218,9 @@ class ProjectQualityReportComplianceAPI(generics.UpdateAPIView):
             task_config['quality_report'] = {}
 
         compliance = task_config['quality_report'].get('compliance', {})
-        # 抽检比例合规性由后端计算，不允许前端修改；仅更新 scoring_basis、participant_role、expert_result（仅当配置了专家质检时）
-        data = {k: v for k, v in (request.data or {}).items() if k != 'sampling_rate'}
+        # 抽检比例合规性/质量分数要求由后端计算，不允许前端修改；
+        # 仅更新 scoring_basis、participant_role、expert_result（仅当配置了专家质检时）
+        data = {k: v for k, v in (request.data or {}).items() if k not in ('sampling_rate', 'quality_score')}
         expert_config = task_config.get('expert_quality_config') or []
         has_expert_quality = bool(expert_config and isinstance(expert_config, list) and len(expert_config) > 0)
         if not has_expert_quality and 'expert_result' in data:

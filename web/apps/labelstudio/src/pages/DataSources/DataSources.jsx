@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { createPortal } from "react-dom";
+import React, { useState, useEffect, useRef } from "react";
 import { Button, DataTable, Typography, Select, useToast, ToastType } from "@humansignal/ui";
 import { ApiContext } from "../../providers/ApiProvider";
 import { useUpdatePageTitle } from "@humansignal/core";
@@ -24,17 +23,8 @@ export const DataSourcesPage = () => {
 
   // 搜索和筛选状态
   const [statusFilter, setStatusFilter] = useState("all");
-  const [scenarioFilter, setScenarioFilter] = useState(""); // "" = 全部场景，或 L1-xx / L2-xx-xx
   const [searchValue, setSearchValue] = useState("");
   const [hasSearchConditions, setHasSearchConditions] = useState(false);
-
-  // 业务场景列表（用于筛选下拉）
-  const [scenarioList, setScenarioList] = useState([]);
-  const [scenarioDropdownOpen, setScenarioDropdownOpen] = useState(false);
-  const [scenarioHoverL1, setScenarioHoverL1] = useState(null);
-  const [scenarioDropdownRect, setScenarioDropdownRect] = useState(null); // { left, top } 用于 Portal 定位
-  const scenarioFilterWrapperRef = useRef(null);
-  const scenarioTriggerRef = useRef(null);
   const dataFetchErrorShownRef = useRef(false); // 后端失败时只提示 1 次
   const dataFetchInProgressRef = useRef(false); // 防止并发/循环请求
   const listAbortControllerRef = useRef(null); // 本页自管 AbortController，避免 useAbortController 的 renew 导致 effect 反复触发
@@ -43,69 +33,17 @@ export const DataSourcesPage = () => {
 
   useUpdatePageTitle("数据资产");
 
-  // 加载业务场景列表
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .callApi("dataSourceScenarioList", { suppressError: true })
-      .then((res) => {
-        if (cancelled) return;
-        const data = res?.response ?? res ?? [];
-        setScenarioList(Array.isArray(data) ? data : []);
-      })
-      .catch(() => {
-        if (!cancelled) setScenarioList([]);
-      });
-    return () => { cancelled = true; };
-  }, [api]);
-
-  // 打开时测量触发器位置，用于 Portal 定位（与启用状态 Select 一样浮在表格之上）
-  useLayoutEffect(() => {
-    if (!scenarioDropdownOpen || !scenarioTriggerRef.current) {
-      setScenarioDropdownRect(null);
-      return;
-    }
-    const updateRect = () => {
-      if (scenarioTriggerRef.current) {
-        const rect = scenarioTriggerRef.current.getBoundingClientRect();
-        setScenarioDropdownRect({ left: rect.left, top: rect.bottom + 4 });
-      }
-    };
-    updateRect();
-    window.addEventListener("scroll", updateRect, true);
-    window.addEventListener("resize", updateRect);
-    return () => {
-      window.removeEventListener("scroll", updateRect, true);
-      window.removeEventListener("resize", updateRect);
-    };
-  }, [scenarioDropdownOpen]);
-
-  // 点击外部关闭业务场景下拉
-  useEffect(() => {
-    if (!scenarioDropdownOpen) return;
-    const onMouseDown = (e) => {
-      if (scenarioFilterWrapperRef.current && !scenarioFilterWrapperRef.current.contains(e.target)) {
-        const portalRoot = document.getElementById("data-sources-scenario-dropdown-portal");
-        if (portalRoot && portalRoot.contains(e.target)) return;
-        setScenarioDropdownOpen(false);
-        setScenarioHoverL1(null);
-      }
-    };
-    document.addEventListener("mousedown", onMouseDown);
-    return () => document.removeEventListener("mousedown", onMouseDown);
-  }, [scenarioDropdownOpen]);
-
   // 检查是否有搜索条件
   useEffect(() => {
     const hasConditions =
-      statusFilter !== "all" || scenarioFilter !== "" || searchValue.trim() !== "";
+      statusFilter !== "all" || searchValue.trim() !== "";
     setHasSearchConditions(hasConditions);
-  }, [statusFilter, scenarioFilter, searchValue]);
+  }, [statusFilter, searchValue]);
 
   // 获取数据源列表（本页自管 AbortController + 仅依赖筛选条件，避免 abortController/toast 引用变化导致 effect 循环请求）
   const fetchDataSourcesRef = useRef(null);
   fetchDataSourcesRef.current = async function fetchDataSources(opts = {}) {
-    const { search = searchValue, status = statusFilter, scenario = scenarioFilter } = opts;
+    const { search = searchValue, status = statusFilter } = opts;
     if (dataFetchInProgressRef.current) return;
     dataFetchInProgressRef.current = true;
     if (listAbortControllerRef.current) listAbortControllerRef.current.abort();
@@ -117,7 +55,6 @@ export const DataSourcesPage = () => {
       const params = {};
       if ((search ?? searchValue).trim()) params.search = (search ?? searchValue).trim();
       if ((status ?? statusFilter) !== "all") params.is_enabled = (status ?? statusFilter) === "enabled";
-      if (scenario ?? scenarioFilter) params.business_scenario = scenario ?? scenarioFilter;
 
       const data = await api.callApi("dataSourcesList", {
         params,
@@ -154,7 +91,7 @@ export const DataSourcesPage = () => {
     return () => {
       if (listAbortControllerRef.current) listAbortControllerRef.current.abort();
     };
-  }, [statusFilter, scenarioFilter, searchValue]);
+  }, [statusFilter, searchValue]);
 
   // 处理搜索
   const handleSearch = () => {
@@ -166,20 +103,10 @@ export const DataSourcesPage = () => {
     setStatusFilter(value);
   };
 
-  // 处理业务场景筛选变化（仅改状态，由 effect 根据 scenarioFilter 变化自动拉取）
-  const handleScenarioFilterChange = (scenarioId) => {
-    setScenarioFilter(scenarioId);
-    setScenarioDropdownOpen(false);
-    setScenarioHoverL1(null);
-  };
-
   // 清除搜索条件（仅改状态，由 effect 根据筛选条件变化自动拉取）
   const handleClearConditions = () => {
     setStatusFilter("all");
-    setScenarioFilter("");
     setSearchValue("");
-    setScenarioDropdownOpen(false);
-    setScenarioHoverL1(null);
   };
 
   // 处理新建数据源
@@ -703,13 +630,6 @@ export const DataSourcesPage = () => {
     { value: "disabled", label: "未启用" },
   ];
 
-  // 业务场景展示名称
-  const getScenarioFilterLabel = () => {
-    if (!scenarioFilter) return "全部场景";
-    const item = scenarioList.find((s) => s.id === scenarioFilter);
-    return item ? item.name : scenarioFilter;
-  };
-
   // 获取搜索条件文本
   const getSearchConditionsText = () => {
     const conditions = [];
@@ -717,21 +637,11 @@ export const DataSourcesPage = () => {
       const statusLabel = statusFilterOptions.find((opt) => opt.value === statusFilter)?.label;
       conditions.push(`状态: ${statusLabel}`);
     }
-    if (scenarioFilter) {
-      conditions.push(`业务场景: ${getScenarioFilterLabel()}`);
-    }
     if (searchValue.trim()) {
       conditions.push(`名称: ${searchValue.trim()}`);
     }
     return conditions.join(" | ");
   };
-
-  const l1Scenarios = scenarioList.filter((s) => Number(s.level) === 1);
-  const l2ScenariosForHover = scenarioHoverL1
-    ? scenarioList.filter(
-        (s) => Number(s.level) === 2 && String(s.parent_scenario || "") === String(scenarioHoverL1),
-      )
-    : [];
 
   // 如果打开了配置向导，显示配置向导而不是数据源列表
   if (showConfigModal) {
@@ -768,85 +678,6 @@ export const DataSourcesPage = () => {
         <div className={rootClass.elem("search-left")}>
           <div className={rootClass.elem("filter-select")}>
             <Select value={statusFilter} onChange={handleStatusFilterChange} options={statusFilterOptions} />
-          </div>
-
-          {/* 业务场景筛选：用 Portal 渲染到 body，与启用状态 Select 一致，浮在表格之上；一级悬停展示二级 */}
-          <div className={rootClass.elem("scenario-filter-wrapper")} ref={scenarioFilterWrapperRef}>
-            <button
-              ref={scenarioTriggerRef}
-              type="button"
-              className={rootClass.elem("scenario-filter-trigger")}
-              onClick={() => setScenarioDropdownOpen((v) => !v)}
-            >
-              {getScenarioFilterLabel()}
-            </button>
-            {scenarioDropdownOpen &&
-              scenarioDropdownRect &&
-              createPortal(
-                <div
-                  id="data-sources-scenario-dropdown-portal"
-                  className={rootClass.elem("scenario-dropdown-portal")}
-                  style={{
-                    position: "fixed",
-                    left: scenarioDropdownRect.left,
-                    top: scenarioDropdownRect.top,
-                    zIndex: 1050,
-                  }}
-                >
-                  <div
-                    className={rootClass.elem("scenario-dropdown")}
-                    onMouseLeave={() => setScenarioHoverL1(null)}
-                    role="listbox"
-                  >
-                    <div className={rootClass.elem("scenario-dropdown-inner")}>
-                      <div className={rootClass.elem("scenario-l1-list")}>
-                        <button
-                          type="button"
-                          className={rootClass.elem("scenario-option").mod({ active: !scenarioFilter })}
-                          onClick={() => handleScenarioFilterChange("")}
-                        >
-                          全部场景
-                        </button>
-                        {l1Scenarios.map((s) => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            className={rootClass.elem("scenario-option").mod({
-                              active: scenarioFilter === s.id,
-                              hover: scenarioHoverL1 === s.id,
-                            })}
-                            onMouseEnter={() => setScenarioHoverL1(s.id)}
-                            onMouseOver={() => setScenarioHoverL1(s.id)}
-                            onClick={() => handleScenarioFilterChange(s.id)}
-                          >
-                            {s.name}
-                          </button>
-                        ))}
-                      </div>
-                      {/* 二级列始终渲染：有悬停且存在二级时显示列表，否则显示占位 */}
-                      {scenarioHoverL1 && l2ScenariosForHover.length > 0 ? (
-                        <div className={rootClass.elem("scenario-l2-list")}>
-                          {l2ScenariosForHover.map((s) => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              className={rootClass.elem("scenario-option").mod({ active: scenarioFilter === s.id })}
-                              onClick={() => handleScenarioFilterChange(s.id)}
-                            >
-                              {s.name}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className={rootClass.elem("scenario-l2-placeholder")}>
-                          {scenarioList.length > 0 ? "悬停左侧一级场景显示二级" : "加载中..."}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>,
-                document.body,
-              )}
           </div>
 
           <div className={rootClass.elem("search-input-wrapper")}>

@@ -3,7 +3,7 @@
 任务中心API - 支持不同角色查看任务列表
 """
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from django.http import HttpResponse
 from django_filters.rest_framework import CharFilter, DjangoFilterBackend, FilterSet
 from drf_spectacular.utils import extend_schema, OpenApiResponse
@@ -882,8 +882,9 @@ LABEL_CODE_GENERATION_PROMPT_TEMPLATE = """你将基于以下信息生成 Label 
 2) 输出必须以 <View> 开始并可被 XML 解析。
 3) 保持标签语义与当前标签列表一致，不新增无关标签。
 4) 生成代码必须符合 Label Studio 标注配置规范。
-5) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
-6) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增 <Paragraphs>，应沿用或选择更匹配的对象标签。"""
+5）一定关注"接口数据结构"中的变量名称，需要适配，不然会获取不到数据
+6) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
+7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增 <Paragraphs>，应沿用或选择更匹配的对象标签。"""
 
 
 def _render_prompt_template(template: str, prompt_values: dict) -> str:
@@ -1508,14 +1509,43 @@ def get_status_filters_for_role(role):
     return status_filters
 
 
-def filter_projects_by_status(queryset, status, role):
+def filter_projects_by_status(queryset, status, role, user=None):
     """
     根据状态和角色筛选项目（优先基于 Project.project_status 轻量过滤）
+
+    :param user: 当前用户；标注员默认「全部」时需用于识别「质检中/复检中 + 本人待整改子任务」项目
     """
+    from tasks.choices import TaskStatusChoices
+    from tasks.models import Annotation, Task
+
     # 普通角色默认状态过滤：当未指定状态或选择"全部"时，自动过滤为对应角色允许的状态
     if role == 'annotator' and (not status or status == 'all'):
-        # 标注员：仅显示标注中和整改中
-        return queryset.filter(project_status__in=['标注中', 'IN_PROGRESS', 'ANNOTATING', 'ANNOTATION_IN_PROGRESS', '整改中', 'CORRECTION'])
+        # 标注员：标注中/整改中整任务 ∪ 质检中/复检中且存在「整改中」子任务且该子任务含当前用户有效标注
+        annotating_states = [
+            '标注中',
+            'IN_PROGRESS',
+            'ANNOTATING',
+            'ANNOTATION_IN_PROGRESS',
+            '整改中',
+            'CORRECTION',
+        ]
+        qc_states = ['质检中', 'QUALITY_CHECKING', '复检中', 'RECHECK']
+        base_q = Q(project_status__in=annotating_states)
+        if user is not None and getattr(user, 'id', None):
+            my_correction_tasks = Task.objects.filter(
+                project_id=OuterRef('pk'),
+                task_status=TaskStatusChoices.CORRECTION,
+            ).filter(
+                Exists(
+                    Annotation.objects.filter(
+                        task_id=OuterRef('pk'),
+                        completed_by_id=user.id,
+                        was_cancelled=False,
+                    )
+                )
+            )
+            return queryset.filter(base_q | (Q(project_status__in=qc_states) & Q(Exists(my_correction_tasks))))
+        return queryset.filter(base_q)
     elif role == 'quality_inspector' and (not status or status == 'all'):
         # 质检员：质检中/复检中 + 审核中/复核中（补充更新已提交审核的子任务）
         return queryset.filter(
@@ -1815,7 +1845,7 @@ class TasksCenterListAPI(generics.ListAPIView):
         
         # 根据状态筛选
         status = self.request.query_params.get('status', 'all')
-        queryset = filter_projects_by_status(queryset, status, role)
+        queryset = filter_projects_by_status(queryset, status, role, user=self.request.user)
         
         # 应用其他筛选（搜索等）
         filterset = self.filterset_class(self.request.GET, queryset=queryset)
@@ -2153,7 +2183,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                 
                 # 应用状态筛选
                 status = request.query_params.get('status', 'all')
-                queryset = filter_projects_by_status(queryset, status, role)
+                queryset = filter_projects_by_status(queryset, status, role, user=user)
                 
                 # 应用搜索筛选
                 filterset = self.filterset_class(request.GET, queryset=queryset)
@@ -2217,8 +2247,9 @@ class TasksCenterListAPI(generics.ListAPIView):
             'point_matrix_3d': '3D点阵',
         }
         
-        from tasks.models import Task
+        from tasks.models import Annotation, Task
         from tasks.choices import TaskStatusChoices
+        from tasks.quality_stats import quality_score_denominator_q, quality_score_first_pass_q
 
         project_ids = [instance.id for instance in instances_list]
         total_tasks_by_project = {}
@@ -2226,11 +2257,13 @@ class TasksCenterListAPI(generics.ListAPIView):
         quality_checked_count_by_project = {}
         first_pass_count_by_project = {}
         correction_count_by_project = {}
+        my_correction_count_by_project = {}
         if project_ids:
             task_queryset = Task.objects.filter(project_id__in=project_ids)
             total_tasks_by_project = dict(
                 task_queryset.values_list('project_id').annotate(total=Count('id'))
             )
+            # 已标注子任务数：已进入质检及之后环节（含终端「已完成」）。若不含「已完成」，全部完成后此处为 0，与质检进度不一致。
             annotated_count_by_project = dict(
                 task_queryset
                 .filter(
@@ -2239,25 +2272,20 @@ class TasksCenterListAPI(generics.ListAPIView):
                         TaskStatusChoices.RECHECK,
                         TaskStatusChoices.REVIEWING,
                         TaskStatusChoices.RECHECKING,
+                        TaskStatusChoices.COMPLETED,
                     ]
                 )
                 .values_list('project_id')
                 .annotate(total=Count('id'))
             )
+            qc_done_base = task_queryset.filter(quality_score_denominator_q())
             quality_checked_count_by_project = dict(
-                task_queryset.exclude(quality_result=0)
-                .exclude(
-                    task_status__in=[
-                        TaskStatusChoices.QUALITY_CHECKING,
-                        TaskStatusChoices.RECHECK,
-                        TaskStatusChoices.CORRECTION,
-                    ]
-                )
-                .values_list('project_id')
-                .annotate(total=Count('id'))
+                qc_done_base.values_list('project_id').annotate(total=Count('id'))
             )
             first_pass_count_by_project = dict(
-                task_queryset.filter(quality_result__in=(8, 9)).values_list('project_id').annotate(total=Count('id'))
+                task_queryset.filter(quality_score_first_pass_q())
+                .values_list('project_id')
+                .annotate(total=Count('id'))
             )
             correction_count_by_project = dict(
                 task_queryset
@@ -2265,6 +2293,25 @@ class TasksCenterListAPI(generics.ListAPIView):
                 .values_list('project_id')
                 .annotate(total=Count('id'))
             )
+            if role == 'annotator':
+                my_correction_count_by_project = dict(
+                    Task.objects.filter(
+                        project_id__in=project_ids,
+                        task_status=TaskStatusChoices.CORRECTION,
+                    )
+                    .filter(
+                        Exists(
+                            Annotation.objects.filter(
+                                task_id=OuterRef('pk'),
+                                completed_by_id=user.id,
+                                was_cancelled=False,
+                            )
+                        )
+                    )
+                    .values('project_id')
+                    .annotate(total=Count('id'))
+                    .values_list('project_id', 'total')
+                )
 
         if page is not None:
             serializer = self.get_serializer(page, many=True)
@@ -2339,7 +2386,7 @@ class TasksCenterListAPI(generics.ListAPIView):
                 annotated_count = annotated_count_by_project.get(project_id, 0)
                 quality_checked_count = quality_checked_count_by_project.get(project_id, 0)
                 first_pass_count = first_pass_count_by_project.get(project_id, 0)
-                # 质量分数 = 质检第一次通过数 / 已质检子任务数 * 100，保留两位四舍五入；未启动质检不展示
+                # 质量分数 = 质检首次通过(quality_result=9) / 已质检子任务数 * 100，保留两位四舍五入；未启动质检不展示
                 if quality_checked_count > 0:
                     quality_score = round(float(first_pass_count) / quality_checked_count * 100, 2)
                 else:
@@ -2351,10 +2398,13 @@ class TasksCenterListAPI(generics.ListAPIView):
                     except (TypeError, ValueError):
                         min_quality_score = None
                 
-                # 整改中子任务数：用于质检中/复检中状态下标注员判断是否展示"标注"按钮
+                # 整改中子任务数：用于质检中/复检中状态下标注员判断是否展示"标注"按钮（标注员为本人待整改数）
                 has_correction_tasks = 0
                 if project_status in ('质检中', '复检中', 'QUALITY_CHECKING', 'RECHECK'):
-                    has_correction_tasks = correction_count_by_project.get(project_id, 0)
+                    if role == 'annotator':
+                        has_correction_tasks = my_correction_count_by_project.get(project_id, 0)
+                    else:
+                        has_correction_tasks = correction_count_by_project.get(project_id, 0)
                 
                 # 添加额外字段；manual_check_percentage 不可为 null，默认 100 表示 100%
                 item['task_config'] = {
@@ -2457,7 +2507,7 @@ class TasksCenterListAPI(generics.ListAPIView):
             annotated_count = annotated_count_by_project.get(project_id, 0)
             quality_checked_count = quality_checked_count_by_project.get(project_id, 0)
             first_pass_count = first_pass_count_by_project.get(project_id, 0)
-            # 质量分数 = 质检第一次通过数 / 已质检子任务数 * 100，保留两位四舍五入；未启动质检不展示
+            # 质量分数 = 质检首次通过(quality_result=9) / 已质检子任务数 * 100，保留两位四舍五入；未启动质检不展示
             if quality_checked_count > 0:
                 quality_score = round(float(first_pass_count) / quality_checked_count * 100, 2)
             else:
@@ -2469,10 +2519,13 @@ class TasksCenterListAPI(generics.ListAPIView):
                 except (TypeError, ValueError):
                     min_quality_score = None
             
-            # 整改中子任务数
+            # 整改中子任务数（标注员为本人待整改数）
             has_correction_tasks = 0
             if project_status in ('质检中', '复检中', 'QUALITY_CHECKING', 'RECHECK'):
-                has_correction_tasks = correction_count_by_project.get(project_id, 0)
+                if role == 'annotator':
+                    has_correction_tasks = my_correction_count_by_project.get(project_id, 0)
+                else:
+                    has_correction_tasks = correction_count_by_project.get(project_id, 0)
             
             # 添加额外字段
             item['task_config'] = config
@@ -4463,6 +4516,7 @@ class TaskSubmitAPI(generics.GenericAPIView):
                 TaskStatusChoices.RECHECK,
                 TaskStatusChoices.REVIEWING,
                 TaskStatusChoices.RECHECKING,
+                TaskStatusChoices.COMPLETED,
             ],
         ).count()
 
@@ -4932,13 +4986,15 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
         else:
             # 质检员：与单条质检 API 一致（含审核阶段补充质检）
             from projects.quality_check_policy import quality_inspector_can_operate_task
+            entry = str(request.query_params.get('entry') or '').strip().lower()
+            allow_any_status = entry == 'data_list'
 
             with transaction.atomic():
                 tasks = Task.objects.filter(project=project, id__in=task_ids)
                 valid_tasks = []
                 invalid_task_ids = []
                 for task in tasks:
-                    if quality_inspector_can_operate_task(project, task):
+                    if allow_any_status or quality_inspector_can_operate_task(project, task):
                         valid_tasks.append(task)
                     else:
                         invalid_task_ids.append((task.id, task.task_status))
@@ -5107,8 +5163,10 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
         task_status = task.task_status
         if role == 'quality_inspector':
             from projects.quality_check_policy import quality_inspector_can_operate_task
+            entry = str(request.query_params.get('entry') or '').strip().lower()
+            allow_any_status = entry == 'data_list'
 
-            if not quality_inspector_can_operate_task(project, task):
+            if not allow_any_status and not quality_inspector_can_operate_task(project, task):
                 return Response(
                     {
                         'error': (

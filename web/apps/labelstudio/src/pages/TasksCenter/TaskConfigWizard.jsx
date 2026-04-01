@@ -68,8 +68,9 @@ const LOCAL_SMART_PROMPT_TEMPLATE_FALLBACK = `你将基于以下信息生成 Lab
 2) 输出必须以 <View> 开始并可被 XML 解析。
 3) 保持标签语义与当前标签列表一致，不新增无关标签。
 4) 生成代码必须符合 Label Studio 标注配置规范。
-5) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
-6) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增 <Paragraphs>，应沿用或选择更匹配的对象标签。`;
+5）一定关注"接口数据结构"中的变量名称，需要适配，不然会获取不到数据
+6) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
+7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增 <Paragraphs>，应沿用或选择更匹配的对象标签。`;
 
 const renderSmartPromptTemplate = (template, values) => {
   const content = String(template || "");
@@ -801,7 +802,7 @@ const Step1BasicInfo = ({ formData, updateFormData, setFormData, annotators, rea
         </div>
         {/* 任务描述独占一行 */}
         <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-          <label>任务描述</label>
+          <label>标注任务需求描述</label>
           <TextArea
             value={formData.task_description}
             onChange={(e) => updateFormData("task_description", e.target.value)}
@@ -978,25 +979,6 @@ const Step2DataSource = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const pageSize = 10;
-  const [scenarioList, setScenarioList] = useState([]);
-
-  // 加载业务场景列表（用于展示数据源关联的场景标签）
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .callApi("dataSourceScenarioList", { suppressError: true })
-      .then((res) => {
-        if (cancelled) return;
-        const data = res?.response ?? res ?? [];
-        setScenarioList(Array.isArray(data) ? data : []);
-      })
-      .catch(() => {
-        if (!cancelled) setScenarioList([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
 
   // 获取数据源连接地址（从连接配置中提取）
   const getDataSourceUrl = (ds) => {
@@ -1280,21 +1262,15 @@ const Step2DataSource = ({
     setSelectedUserIds((prev) => prev.filter((id) => id !== userId));
   };
 
-  // 智能推荐成员：确认后先清空当前选择（负责人保留），再根据数据源场景调用后端推荐并更新已选用户与角色
+  // 智能推荐成员：确认后先清空当前选择（负责人保留），再基于数据源信息调用后端推荐并更新已选用户与角色
   const handleSmartRecommend = async () => {
     if (!selectedDataSource) return;
     setSelectedUserIds([]);
     setRecommendedRoles({});
 
     const dataSourceName = selectedDataSource.name || "";
-    const scenarioIds = selectedDataSource.business_scenario_ids || [];
-    const scenarioNames = scenarioIds
-      .map((id) => {
-        const s = scenarioList.find((sc) => String(sc.id) === String(id));
-        return s ? s.name : "";
-      })
-      .filter(Boolean);
-    const business_scenario_labels = [dataSourceName, ...scenarioNames];
+    // 业务场景相关信息在任务中心不展示，因此推荐入参仅保留数据源名称
+    const business_scenario_labels = [dataSourceName];
     const users = allUsers.map((u) => ({
       user_id: u.id,
       role: u.role_name || u.role?.name || "",
@@ -1496,7 +1472,7 @@ const Step2DataSource = ({
           </Button>
         </div>
 
-        {/* 选中的数据源信息展示：数据源名称、数据量、分类、存储类型、存储地址、场景；灰底灰黑、label 右对齐/内容左对齐、2 列 */}
+        {/* 选中的数据源信息展示：数据源名称、数据量、数据结构、存储类型、存储地址；灰底灰黑、label 右对齐/内容左对齐、2 列 */}
         {selectedDataSource && (
           <div className={cn("task-config-wizard").elem("dataset-info").toClassName()} style={{ marginTop: "16px" }}>
             <div className={cn("task-config-wizard").elem("dataset-info-content").toClassName()}>
@@ -1538,26 +1514,6 @@ const Step2DataSource = ({
                   <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
                     {getDataSourceUrl(selectedDataSource) || "-"}
                   </span>
-                </div>
-                <div className={cn("task-config-wizard").elem("dataset-info-item").toClassName()}>
-                  <span className={cn("task-config-wizard").elem("dataset-info-label").toClassName()}>业务场景：</span>
-                  <div className={cn("task-config-wizard").elem("dataset-info-tags-wrap").toClassName()}>
-                    {(selectedDataSource.business_scenario_ids || []).length > 0 ? (
-                      (selectedDataSource.business_scenario_ids || []).map((id) => {
-                        const item = scenarioList.find((s) => String(s.id) === String(id));
-                        return (
-                          <span
-                            key={id}
-                            className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}
-                          >
-                            {item ? item.name : id}
-                          </span>
-                        );
-                      })
-                    ) : (
-                      <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>-</span>
-                    )}
-                  </div>
                 </div>
               </div>
             </div>
@@ -2897,7 +2853,7 @@ const Step4QualityCheck = ({ formData, updateFormData, datasets, api, readOnly =
               <span className={cn("task-config-wizard").elem("input-suffix").toClassName()}>%</span>
             </div>
             <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
-              低于此分数的任务将被标记为不合格
+              低于此分数的任务将被标记为不合格（质量分数口径：质检第一次通过率/首次通过率）
             </div>
           </div>
           <div className={cn("task-config-wizard").elem("form-col").toClassName()}>
@@ -3826,7 +3782,7 @@ const DatasetSelectModal = ({
 };
 
 // 添加成员弹窗
-const AddMemberModal = ({
+export const AddMemberModal = ({
   open,
   onClose,
   allUsers,
@@ -3883,7 +3839,7 @@ const AddMemberModal = ({
         </div>
 
         <div className={cn("task-config-wizard").elem("modal-content").toClassName()}>
-          {/* 搜索栏：用户名/姓名搜索、角色过滤、搜索按钮、智能推荐 */}
+          {/* 搜索栏：用户名/姓名搜索、角色过滤、搜索按钮 */}
           <div className={cn("task-config-wizard").elem("member-search-row").toClassName()}>
             <Input
               placeholder="搜索用户名、姓名"
@@ -3907,15 +3863,6 @@ const AddMemberModal = ({
             />
             <Button onClick={onSearch} variant="primary" look="outlined" size="small" style={{ marginLeft: 8 }}>
               搜索
-            </Button>
-            <Button
-              onClick={handleSmartRecommendClick}
-              disabled={!canSmartRecommend || recommendLoading}
-              look="outlined"
-              size="small"
-              style={{ marginLeft: 8 }}
-            >
-              {recommendLoading ? "推荐中…" : "智能推荐"}
             </Button>
           </div>
 

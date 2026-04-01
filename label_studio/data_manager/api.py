@@ -569,6 +569,7 @@ class ProjectStateAPI(APIView):
         total_tasks = getattr(project, 'task_number', None)
         if total_tasks is not None and total_tasks > 0:
             from tasks.choices import TaskStatusChoices
+            from tasks.quality_stats import quality_score_denominator_q, quality_score_first_pass_q
             total_tasks = int(total_tasks)
             annotated_count = Task.objects.filter(
                 project=project,
@@ -577,22 +578,19 @@ class ProjectStateAPI(APIView):
                     TaskStatusChoices.RECHECK,
                     TaskStatusChoices.REVIEWING,
                     TaskStatusChoices.RECHECKING,
+                    TaskStatusChoices.COMPLETED,
                 ],
             ).count()
             quality_checked_count = (
                 Task.objects.filter(project=project)
-                .exclude(quality_result=0)
-                .exclude(task_status__in=[
-                    TaskStatusChoices.QUALITY_CHECKING,
-                    TaskStatusChoices.RECHECK,
-                    TaskStatusChoices.CORRECTION,
-                ])
+                .filter(quality_score_denominator_q())
                 .count()
             )
-            first_pass_count = Task.objects.filter(
-                project=project,
-                quality_result__in=(8, 9),
-            ).count()
+            first_pass_count = (
+                Task.objects.filter(project=project)
+                .filter(quality_score_first_pass_q())
+                .count()
+            )
             if quality_checked_count > 0:
                 quality_score = round(float(first_pass_count) / quality_checked_count * 100, 2)
             else:

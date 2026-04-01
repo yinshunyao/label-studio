@@ -36,6 +36,7 @@ export const QualityReportPage = () => {
   // 合规性检查状态（抽检比例由后端计算且不可编辑；专家质检暂时隐藏不展示）
   const [compliance, setCompliance] = useState({
     sampling_rate: { checked: false, actual: null, requirement: "≥10%" },
+    quality_score: { checked: false, actual: null, requirement: "≥90%" },
     scoring_basis: { checked: false, actual: "符合", requirement: "符合GB/T 42755-2023" },
     participant_role: { checked: false, actual: "符合", requirement: "普通质检员" },
     expert_result: { checked: false, actual: "不涉及", requirement: "专家质检通过率 ≥ 95%" },
@@ -259,7 +260,7 @@ export const QualityReportPage = () => {
 
   // 计算合规性结论（需求变更：专家质检暂时隐藏，仅计 3 项）
   const complianceConclusion = () => {
-    const items = [compliance.sampling_rate, compliance.scoring_basis, compliance.participant_role];
+    const items = [compliance.sampling_rate, compliance.quality_score, compliance.scoring_basis, compliance.participant_role];
     const checkedCount = items.filter((c) => c && c.checked).length;
     const totalCount = items.length;
 
@@ -272,12 +273,13 @@ export const QualityReportPage = () => {
     }
   };
 
-  // 规范性分数：由合规性核查结果实时计算（需求变更：专家质检暂时不参与，固定为抽检比例40、评分依据40、参与角色20）
+  // 规范性分数：由合规性核查结果实时计算（按 4 项拆分，每项 25 分；专家质检隐藏不参与）
   const normativeScoreComputed = (() => {
     const sr = compliance.sampling_rate?.checked ? 1 : 0;
+    const qs = compliance.quality_score?.checked ? 1 : 0;
     const sb = compliance.scoring_basis?.checked ? 1 : 0;
     const pr = compliance.participant_role?.checked ? 1 : 0;
-    return sr * 40 + sb * 40 + pr * 20;
+    return (sr + qs + sb + pr) * 25;
   })();
 
   if (loading) {
@@ -348,11 +350,13 @@ export const QualityReportPage = () => {
           <span className="info-separator" style={{ color: "#999", margin: "0 8px" }}>
             ｜
           </span>
-          <span style={{ fontWeight: 500 }}>关联数据集：{projectInfo.dataset_name || "-"}</span>
+          <span style={{ fontWeight: 500 }}>数据源：{projectInfo.data_source_name || "-"}</span>
           <span className="info-separator" style={{ color: "#999", margin: "0 8px" }}>
             ｜
           </span>
-          <span style={{ fontWeight: 500 }}>数据集类型：{projectInfo.dataset_type || "-"}</span>
+          <span style={{ fontWeight: 500 }}>
+            数据源类型：{projectInfo.data_source_type_label || projectInfo.data_source_type || "-"}
+          </span>
           <span className="info-separator" style={{ color: "#999", margin: "0 8px" }}>
             ｜
           </span>
@@ -427,7 +431,26 @@ export const QualityReportPage = () => {
 
             <div className="compliance-item" style={{ marginBottom: "24px" }}>
               <div className="compliance-label">
-                <span>2. 评分依据合规性</span>
+                <span>2. 质量分数</span>
+                <span className="requirement">要求：{compliance.quality_score?.requirement ?? "-"}</span>
+              </div>
+              <div className="compliance-value">
+                <span style={{ display: "block" }}>实际：{compliance.quality_score?.actual ?? "-"}</span>
+                <label className={`checkbox-label ${compliance.quality_score?.checked ? "checked" : ""}`} title="质量分数通过与否由系统根据实际值≥要求自动生成，不可手动选择">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(compliance.quality_score?.checked)}
+                    readOnly
+                    disabled
+                  />
+                  <span className="checkmark">通过</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="compliance-item" style={{ marginBottom: "24px" }}>
+              <div className="compliance-label">
+                <span>3. 评分依据合规性</span>
                 <span className="requirement">要求：{compliance.scoring_basis.requirement}</span>
               </div>
               <div className="compliance-value">
@@ -446,7 +469,7 @@ export const QualityReportPage = () => {
 
             <div className="compliance-item" style={{ marginBottom: "24px" }}>
               <div className="compliance-label">
-                <span>3. 参与角色合规性</span>
+                <span>4. 参与角色合规性</span>
                 <span className="requirement">要求：{compliance.participant_role.requirement}</span>
               </div>
               <div className="compliance-value">
@@ -503,6 +526,9 @@ export const QualityReportPage = () => {
           >
             质检报告详情
           </h3>
+          <div style={{ fontSize: "12px", color: "#8c8c8c", lineHeight: 1.6, margin: "-8px 0 16px 0" }}>
+            质量分数（要求）：质检第一次通过率；准确性：质检最终通过率；规范性：合规性核查 4 项得分，每项 25 分。
+          </div>
           <div className="report-details">
             <div
               className="statistics-row"

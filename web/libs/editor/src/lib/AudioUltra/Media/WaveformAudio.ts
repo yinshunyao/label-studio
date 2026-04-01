@@ -4,6 +4,16 @@ import { Events } from "../Common/Events";
 import { audioDecoderPool } from "./AudioDecoderPool";
 import { type BaseAudioDecoder, DEFAULT_FREQUENCY_HZ } from "./BaseAudioDecoder";
 
+/** Same-origin / cache-bust query handling as MediaLoader.performRequest */
+function resolveMediaElementSrc(url: string): string {
+  const newUrl = new URL(url, /^https?/.exec(url) ? undefined : window.location.href);
+  const signedUrlParams = ["X-Goog-Signature", "X-Amz-Signature", "sig"];
+  if (!signedUrlParams.some((p) => newUrl.searchParams.has(p))) {
+    newUrl.searchParams.set("lsref", "1");
+  }
+  return newUrl.toString();
+}
+
 const isSyncedBuffering = ff.isActive(ff.FF_SYNCED_BUFFERING);
 
 export interface WaveformAudioOptions {
@@ -11,6 +21,8 @@ export interface WaveformAudioOptions {
   splitChannels?: boolean;
   decoderType?: "ffmpeg" | "webaudio" | "none";
   playerType?: "html5" | "webaudio";
+  /** Use a hidden HTMLVideoElement instead of audio (e.g. video file has no audio track). */
+  mediaElementKind?: "audio" | "video";
 }
 
 interface WaveformAudioEvents {
@@ -33,6 +45,7 @@ export class WaveformAudio extends Events<WaveformAudioEvents> {
   private splitChannels = false;
   private decoderType: "ffmpeg" | "webaudio" | "none" = "ffmpeg";
   private playerType: "html5" | "webaudio" = "html5";
+  private mediaElementKind: "audio" | "video" = "audio";
   private src?: string;
   private mediaResolve?: () => void;
   private hasLoadedSource = false;
@@ -43,6 +56,7 @@ export class WaveformAudio extends Events<WaveformAudioEvents> {
     this.splitChannels = options.splitChannels ?? false;
     this.decoderType = options.decoderType ?? this.decoderType;
     this.playerType = options.playerType ?? this.playerType;
+    this.mediaElementKind = options.mediaElementKind ?? "audio";
     this.src = options.src;
     this.createAudioDecoder();
     this.createMediaElement();
@@ -64,10 +78,26 @@ export class WaveformAudio extends Events<WaveformAudioEvents> {
   }
 
   get dataLength() {
+    if (
+      this.decoderType === "none" &&
+      this._durationOverride !== undefined &&
+      this._durationOverride > 0 &&
+      !this.decoder
+    ) {
+      return Math.max(1, Math.floor(this._durationOverride * DEFAULT_FREQUENCY_HZ));
+    }
     return this.decoder?.dataLength || 0;
   }
 
   get dataSize() {
+    if (
+      this.decoderType === "none" &&
+      this._durationOverride !== undefined &&
+      this._durationOverride > 0 &&
+      !this.decoder
+    ) {
+      return this.dataLength * 4;
+    }
     return this.decoder?.dataSize || 0;
   }
 
@@ -171,12 +201,20 @@ export class WaveformAudio extends Events<WaveformAudioEvents> {
   private createMediaElement() {
     if (!this.src || this.el || this.playerType !== "html5") return;
 
-    this.el = patchPlayPauseMethods(document.createElement("audio"));
+    const el =
+      this.mediaElementKind === "video"
+        ? patchPlayPauseMethods(document.createElement("video"))
+        : patchPlayPauseMethods(document.createElement("audio"));
+    this.el = el;
     this.el.preload = "auto";
     this.el.setAttribute("data-testid", "waveform-audio");
     this.el.style.display = "none";
 
     this.el.crossOrigin = "anonymous";
+    if (this.mediaElementKind === "video") {
+      (this.el as HTMLVideoElement).muted = true;
+      (this.el as HTMLVideoElement).playsInline = true;
+    }
 
     document.body.appendChild(this.el);
 
@@ -229,7 +267,7 @@ export class WaveformAudio extends Events<WaveformAudioEvents> {
   private loadMedia() {
     if (!this.src || !this.el) return;
 
-    this.el.src = this.src;
+    this.el.src = resolveMediaElementSrc(this.src);
   }
 
   private createAudioDecoder() {

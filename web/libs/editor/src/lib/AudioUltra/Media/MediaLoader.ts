@@ -8,6 +8,59 @@ export type Options = {
 
 type MediaResponse = ArrayBuffer | null;
 
+function resolveMediaUrlForElement(url: string): string {
+  const newUrl = new URL(url, /^https?/.exec(url) ? undefined : window.location.href);
+  const signedUrlParams = ["X-Goog-Signature", "X-Amz-Signature", "sig"];
+  if (!signedUrlParams.some((p) => newUrl.searchParams.has(p))) {
+    newUrl.searchParams.set("lsref", "1");
+  }
+  return newUrl.toString();
+}
+
+/** FFmpeg / demuxer reported no audio track (e.g. silent or video-only MP4). */
+function isNoAudioStreamError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (!msg) return false;
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes("failed to locate audio stream") ||
+    lower.includes("av_find_best_stream") ||
+    lower.includes("no audio stream") ||
+    lower.includes("could not find audio stream")
+  );
+}
+
+function loadDurationFromVideoUrl(url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.crossOrigin = "anonymous";
+    video.muted = true;
+    video.playsInline = true;
+    const resolvedUrl = resolveMediaUrlForElement(url);
+    const done = (fn: () => void) => {
+      video.removeEventListener("loadedmetadata", onMeta);
+      video.removeEventListener("error", onErr);
+      video.removeAttribute("src");
+      video.load();
+      fn();
+    };
+    const onMeta = () => {
+      const d = video.duration;
+      done(() => {
+        if (Number.isFinite(d) && d > 0) resolve(d);
+        else reject(new Error("Invalid video duration"));
+      });
+    };
+    const onErr = () => {
+      done(() => reject(new Error("Failed to read video metadata")));
+    };
+    video.addEventListener("loadedmetadata", onMeta, { once: true });
+    video.addEventListener("error", onErr, { once: true });
+    video.src = resolvedUrl;
+  });
+}
+
 export class MediaLoader extends Destructable {
   private wf: Waveform;
   private audio?: WaveformAudio | null;
@@ -125,15 +178,72 @@ export class MediaLoader extends Destructable {
         await this.decodeAudioData();
 
         return this.audio ?? null;
-      } catch (err) {
+      } catch (err: any) {
+        if (isNoAudioStreamError(err)) {
+          if (this.audio) {
+            this.audio.destroy();
+            this.audio = null;
+          }
+          this.cancel();
+          this.wf.visualizer.setError("");
+          this.decoderResolve?.();
+          console.warn(
+            "[MediaLoader] No audio track in media; using silent timeline from video metadata",
+            this.options.src,
+          );
+          return await this.loadVideoOnlySilentTimeline(options);
+        }
+
+        this.decoderResolve?.();
+
         this.wf.setError(
-          `An error occurred while decoding the audio file. Please select another file or try again. ${err.message}`,
+          `An error occurred while decoding the audio file. Please select another file or try again. ${err?.message ?? err}`,
         );
         console.error("An audio decoding error occurred", err);
       }
+    } else {
+      this.decoderResolve?.();
     }
 
     return null;
+  }
+
+  /**
+   * Video container with no audio track: timeline + sync via hidden <video>, no waveform samples.
+   */
+  private async loadVideoOnlySilentTimeline(options: WaveformAudioOptions): Promise<WaveformAudio | null> {
+    try {
+      const duration = await loadDurationFromVideoUrl(this.options.src);
+
+      this.wf.params.decoderType = "none";
+      this.wf.params.playerType = "html5";
+
+      this.createAnalyzer({
+        ...options,
+        src: this.options.src,
+        splitChannels: this.wf.params.splitChannels,
+        decoderType: "none",
+        playerType: "html5",
+        mediaElementKind: "video",
+      });
+
+      if (!this.audio) {
+        throw new Error("MediaLoader: Failed to create video-backed timeline instance");
+      }
+
+      this.duration = duration;
+      this.audio.setDurationWithoutDecoding(duration);
+      this.loaded = true;
+      this.wf.setLoadingProgress(undefined, undefined, true);
+
+      return this.audio;
+    } catch (err: any) {
+      this.wf.setError(
+        `无法加载时间线（无音轨视频）。请确认文件可播放或换用带音频的视频。 ${err?.message ?? err}`,
+      );
+      console.error("Video-only silent timeline load failed", err);
+      return null;
+    }
   }
 
   /**
