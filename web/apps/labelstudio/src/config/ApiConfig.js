@@ -48,6 +48,7 @@ export const API_CONFIG = {
     "tasks-center-config-create": "POST:/tasks-center/config",
     "tasks-center-config-update": "PATCH:/tasks-center/config/:pk",
     "tasks-center-config-retrieve": "/tasks-center/config/:pk/retrieve",
+    "tasks-center-annotation-import-upload": "POST:/tasks-center/config/:pk/annotation-import/upload",
     "tasks-center-label-config-smart-generate-preview": "GET:/tasks-center/config/label-config-smart-generate/preview",
     "tasks-center-label-config-smart-generate": "POST:/tasks-center/config/label-config-smart-generate",
     "tasks-center-preannotation-prompt-generate": "POST:/tasks-center/config/:pk/preannotation-prompt/generate",
@@ -220,6 +221,8 @@ export const API_CONFIG = {
     datasetsImportFromDataPlatform: "POST:/datasets/import_from_data_platform",
     datasetsConfigureFromDataPlatform: "POST:/datasets/configure_from_data_platform",
     datasetsExportDataset: "GET:/datasets/export-dataset",
+    datasetExportFormats: "GET:/datasets/:id/export-formats",
+    datasetExportTraining: "GET:/datasets/:id/export-training",
     // Tasks
     tasksList: "/tasks",
   },

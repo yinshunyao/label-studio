@@ -559,7 +559,39 @@ class TaskConfigSerializer(serializers.Serializer):
         allow_null=True,
         help_text='标注配置 XML；若未传则从 template_id + labels 生成'
     )
-    
+
+    # Step3: 已有标注导入（启动时导入外部标注结果）
+    import_enabled = serializers.BooleanField(required=False, default=False, help_text='是否开启已有标注导入')
+    import_source = serializers.ChoiceField(
+        choices=['auto_scan', 'zip_upload'],
+        required=False,
+        allow_null=True,
+        help_text='标注文件来源：auto_scan=同目录自动扫描，zip_upload=上传压缩包',
+    )
+    import_format = serializers.ChoiceField(
+        choices=['native_json', 'coco', 'yolo', 'voc'],
+        required=False,
+        allow_null=True,
+        help_text='导入格式：native_json/COCO/YOLO/VOC',
+    )
+    import_file_upload_id = NullableIntegerField(
+        required=False,
+        allow_null=True,
+        help_text='导入标注文件 FileUpload.id（通过上传接口获取）',
+    )
+    import_zip_path = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text='导入标注 zip 在服务器 data 目录的路径（zip_upload 模式）',
+    )
+    import_file_name = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text='已上传的标注压缩包原始文件名（仅用于界面回显）',
+    )
+
     # 步骤4: 质量配置 - 质检规则
     quality_check_items = serializers.ListField(
         child=serializers.DictField(),

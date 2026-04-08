@@ -3,8 +3,17 @@
 异步任务：从数据集迁移文件到项目的标注文件列表
 """
 import logging
+import os
+import re
+import json
+import zipfile
+import tempfile
+import uuid
 from pathlib import Path
 from typing import List, Dict, Any
+import xml.etree.ElementTree as ET
+
+from PIL import Image
 from django.db import transaction
 from django.conf import settings
 from projects.models import Project
@@ -17,7 +26,7 @@ from core.current_request import CurrentContext
 from pre_annotate.config_utils import normalize_bool
 from users.models import User
 from data_sources.utils import parse_structured_task_data, get_category_file_extensions
-from data_sources.local_storage_access import read_file
+from data_sources.local_storage_access import read_file, resolve_local_storage_path
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +56,853 @@ TEXT_INFO_CODE_LANGUAGE_BY_EXT = {
     'sql': 'sql',
     'sh': 'bash',
 }
+
+
+def _extract_rectangle_labels_binding(label_config: str) -> tuple[str | None, str | None, set[str]]:
+    """Extract RectangleLabels binding (from_name, to_name) and allowed label values from Project.label_config."""
+    if not isinstance(label_config, str) or not label_config.strip():
+        return None, None, set()
+    try:
+        root = ET.fromstring(label_config)
+    except Exception:
+        return None, None, set()
+
+    rect = None
+    for elem in root.iter():
+        if str(elem.tag).lower().endswith('rectanglelabels'):
+            rect = elem
+            break
+    if rect is None:
+        return None, None, set()
+
+    from_name = rect.attrib.get('name')
+    to_name = rect.attrib.get('toName') or rect.attrib.get('toname')
+    allowed = set()
+    for child in list(rect):
+        if str(child.tag).lower().endswith('label'):
+            val = (child.attrib.get('value') or '').strip()
+            if val:
+                allowed.add(val)
+    return from_name, to_name, allowed
+
+
+def _build_rect_region(from_name: str, to_name: str, x: float, y: float, w: float, h: float, image_w: int, image_h: int, label: str):
+    if image_w <= 0 or image_h <= 0:
+        return None
+    x_pct = max(0.0, min(100.0, float(x) / float(image_w) * 100.0))
+    y_pct = max(0.0, min(100.0, float(y) / float(image_h) * 100.0))
+    w_pct = max(0.0, min(100.0, float(w) / float(image_w) * 100.0))
+    h_pct = max(0.0, min(100.0, float(h) / float(image_h) * 100.0))
+    return {
+        'id': uuid.uuid4().hex[:8],
+        'from_name': from_name,
+        'to_name': to_name,
+        'type': 'rectanglelabels',
+        'original_width': int(image_w),
+        'original_height': int(image_h),
+        'value': {
+            'x': x_pct,
+            'y': y_pct,
+            'width': w_pct,
+            'height': h_pct,
+            'rotation': 0,
+            'rectanglelabels': [str(label)],
+            'class_name': str(label),
+        },
+    }
+
+
+def _project_task_index_by_basename(project: Project) -> dict[str, Task]:
+    """Index project tasks by basename(data_file/image/video/audio)."""
+    index: dict[str, Task] = {}
+    for task in Task.objects.filter(project=project).only('id', 'data').iterator():
+        data = task.data or {}
+        candidate = data.get('data_file') or data.get('image') or data.get('video') or data.get('audio')
+        if not isinstance(candidate, str) or not candidate:
+            continue
+        base = os.path.basename(candidate.split('?', 1)[0])
+        if base:
+            index.setdefault(base, task)
+    return index
+
+
+def _task_by_media_stem_index(task_by_base: dict[str, Task]) -> dict[str, tuple[Task, str]]:
+    """Lowercase filename stem -> (task, basename key in task_by_base)."""
+    out: dict[str, tuple[Task, str]] = {}
+    for base, task in task_by_base.items():
+        stem = os.path.splitext(base)[0].lower()
+        out.setdefault(stem, (task, base))
+    return out
+
+
+def _match_yolo_label_stem_to_task(
+    label_stem: str,
+    task_by_base: dict[str, Task],
+    stem_to_task: dict[str, tuple[Task, str]],
+    project: Project | None = None,
+) -> tuple[Task | None, str | None]:
+    """将 YOLO 标签 txt 的文件名 stem 与任务媒体 basename 对齐。
+
+    导出 zip 常用「原始图片名」；任务侧可能为 ``{uuid}-{原名}``、带路径前缀等，仅相等 stem 会全部匹配失败。
+    部分导出使用 ``{task_id}.txt``，亦尝试按子任务 id 对齐。
+    数据集导出/再导入常见 ``{uuid}__{原图 stem}.txt``（双下划线），与任务媒体 ``{原图 stem}.png`` 对齐时取 ``__`` 后段再匹配。
+    """
+    if not label_stem:
+        return None, None
+    ls = label_stem.lower().strip()
+    if ls in stem_to_task:
+        t, b = stem_to_task[ls]
+        return t, b
+
+    # uuid__road134 -> road134（与 road134.png 任务 stem 一致）
+    if '__' in ls:
+        suffix = ls.split('__', 1)[1].strip()
+        if suffix and suffix != ls:
+            t, b = _match_yolo_label_stem_to_task(suffix, task_by_base, stem_to_task, project)
+            if t:
+                return t, b
+
+    if ls.isdigit() and project is not None:
+        try:
+            tid = int(ls, 10)
+            t = Task.objects.filter(project=project, id=tid).only('id').first()
+            if t:
+                for base, tk in task_by_base.items():
+                    if tk.id == t.id:
+                        return t, base
+        except Exception:
+            pass
+
+    candidates: list[tuple[int, Task, str]] = []
+    for base, task in task_by_base.items():
+        tstem = os.path.splitext(base)[0].lower()
+        if tstem == ls:
+            return task, base
+        # 8 位 hex 前缀：8f3b6d65-exportname -> exportname 与标签 stem 一致
+        m = re.match(r'^[a-f0-9]{8}-(.+)$', tstem)
+        if m and m.group(1) == ls:
+            candidates.append((0, task, base))
+            continue
+        if tstem.endswith('-' + ls) or tstem.endswith('_' + ls):
+            candidates.append((1, task, base))
+            continue
+        # 后缀对齐（避免过短误匹配）
+        if len(ls) >= 4 and len(tstem) > len(ls) and tstem.endswith(ls):
+            candidates.append((2, task, base))
+
+    if not candidates:
+        return None, None
+    candidates.sort(key=lambda x: x[0])
+    _, t, b = candidates[0]
+    return t, b
+
+
+def _match_coco_basename_to_task(
+    coco_basename: str,
+    task_by_base: dict[str, Task],
+) -> tuple[Task | None, str | None]:
+    """将 COCO images[].file_name 的 basename 与任务媒体文件名对齐。
+
+    导出常见 ``images/914fb163__road0.png``，任务侧仅 ``road0.png``：取 ``__`` 后段再匹配。
+    亦支持 ``8位hex-原名.ext`` 与任务 ``原名.ext`` 对齐。
+    """
+    if not coco_basename:
+        return None, None
+    b = coco_basename.strip()
+    if b in task_by_base:
+        return task_by_base[b], b
+    if '__' in b:
+        suf = b.split('__', 1)[1].strip()
+        if suf and suf in task_by_base:
+            return task_by_base[suf], suf
+    stem, ext = os.path.splitext(b)
+    m = re.match(r'^[a-f0-9]{8}-(.+)$', stem.lower())
+    if m:
+        alt = m.group(1) + ext
+        if alt in task_by_base:
+            return task_by_base[alt], alt
+    return None, None
+
+
+def _read_task_image_size_for_yolo_import(task: Task) -> tuple[int, int] | None:
+    """Image width/height for YOLO coordinate conversion; same scope as auto_scan YOLO (local-storage media)."""
+    data = task.data or {}
+    u = data.get('data_file') or data.get('image')
+    if not isinstance(u, str) or 'local-storage://' not in u:
+        return None
+    try:
+        p = resolve_local_storage_path(u)
+        with Image.open(str(p)) as im:
+            w, h = im.size
+            return int(w), int(h)
+    except Exception:
+        return None
+
+
+def _write_import_op_log(task: Task, project: Project, user: User, fmt: str, file_upload_id: int | None, status: str, error: str = '', imported_regions_count: int | None = None):
+    from tasks.models import TaskOperationLog
+
+    extra = {
+        'format': fmt,
+        'file_upload_id': file_upload_id,
+        'status': status,
+        'error': error or '',
+    }
+    if imported_regions_count is not None:
+        extra['imported_regions_count'] = int(imported_regions_count)
+    TaskOperationLog.objects.create(
+        task=task,
+        project=project,
+        user=user,
+        action='annotation_imported',
+        extra_data=extra,
+    )
+
+
+def _import_existing_annotations_if_enabled(project: Project, user: User) -> None:
+    """Import external annotations after tasks are created.
+
+    Best-effort: failures are recorded per task and should not block state transitions.
+    """
+    from tasks.models import Annotation, Prediction
+
+    try:
+        project.refresh_from_db(fields=['task_config', 'task_config_draft'])
+    except Exception:
+        pass
+    # 与 sync_dataset_files_to_project_background 一致：正式配置为空时回退草稿
+    config = project.task_config or project.task_config_draft or {}
+    if not normalize_bool(config.get('import_enabled'), default=False):
+        logger.debug(f"annotation_import skipped: project={project.id} import_enabled=false")
+        return
+    fmt = str(config.get('import_format') or '').strip()
+    source = str(config.get('import_source') or 'auto_scan').strip()
+    file_upload_id = config.get('import_file_upload_id')  # legacy
+    zip_path = str(config.get('import_zip_path') or '').strip()
+    if not fmt:
+        logger.warning(f"Project {project.id} import enabled but missing format")
+        return
+
+    logger.info(
+        f"annotation_import begin: project={project.id} format={fmt} source={source} "
+        f"zip_path={zip_path[:200] if zip_path else ''}"
+    )
+
+    from_name, to_name, allowed_labels = _extract_rectangle_labels_binding(project.label_config or '')
+    if fmt in ('coco', 'yolo', 'voc') and (not from_name or not to_name):
+        logger.warning(f"Project {project.id} import requires RectangleLabels but not found in label_config")
+        return
+
+    task_by_base = _project_task_index_by_basename(project)
+
+    # replace strategy: delete prior imported predictions (do not touch other predictions)
+    _del_n, _del_detail = Prediction.objects.filter(project=project, model_version='import').delete()
+    if _del_n:
+        logger.info(f"annotation_import: removed prior import predictions n={_del_n} project={project.id}")
+
+    def _read_text_by_data_file_basename(name: str) -> str | None:
+        """Read a text file by basename from project tasks directories (best-effort).
+
+        This is used by auto_scan mode to locate result.jsonl / annotations.json etc.
+        """
+        # Build set of unique directories from task data_file urls (best-effort with local-storage)
+        seen_dirs = set()
+        for t in Task.objects.filter(project=project).only('data').iterator():
+            data = t.data or {}
+            u = data.get('data_file') or data.get('image') or data.get('video') or data.get('audio')
+            if not isinstance(u, str) or 'local-storage://' not in u:
+                continue
+            # local-storage://path/to/file -> dir path/to
+            raw = u.split('local-storage://', 1)[-1]
+            raw = raw.split('?', 1)[0]
+            d = os.path.dirname(raw)
+            if d:
+                seen_dirs.add(d)
+        for d in sorted(seen_dirs):
+            try:
+                rel = os.path.join(d, name)
+                url = f"local-storage://{rel}"
+                content = read_file(url, mode='r')
+                if isinstance(content, str) and content.strip():
+                    return content
+            except Exception:
+                continue
+        return None
+
+    if source == 'auto_scan':
+        # auto scan uses co-located files (best-effort). For non-local storages, zip_upload is recommended.
+        if fmt == 'native_json':
+            raw_text = _read_text_by_data_file_basename('result.jsonl') or _read_text_by_data_file_basename('result.json')
+            if not raw_text:
+                logger.warning(f"Project {project.id} auto_scan native_json: result.jsonl/result.json not found")
+                return
+            try:
+                raw_text = raw_text.strip()
+                items = []
+                if raw_text.startswith('['):
+                    items = json.loads(raw_text)
+                else:
+                    for line in raw_text.splitlines():
+                        line = line.strip()
+                        if not line:
+                            continue
+                        items.append(json.loads(line))
+                if not isinstance(items, list):
+                    raise ValueError('原生导入格式必须为 JSON 数组或 JSONL 行列表')
+            except Exception:
+                logger.exception("auto_scan native_json parse failed")
+                return
+
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                data = item.get('data') or {}
+                candidate = None
+                if isinstance(data, dict):
+                    candidate = data.get('data_file') or data.get('image') or data.get('video') or data.get('audio')
+                if not isinstance(candidate, str) or not candidate:
+                    continue
+                base = os.path.basename(candidate.split('?', 1)[0])
+                task = task_by_base.get(base)
+                if not task:
+                    continue
+                annotations = item.get('annotations') or []
+                if not isinstance(annotations, list) or not annotations:
+                    _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='原生格式缺少 annotations')
+                    continue
+                ann0 = annotations[0] if isinstance(annotations[0], dict) else None
+                result = (ann0 or {}).get('result') if ann0 else None
+                if not isinstance(result, list):
+                    _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='原生格式 annotations[0].result 不是数组')
+                    continue
+                Prediction.objects.create(
+                    task=task,
+                    project=project,
+                    result=result,
+                    model_version='import',
+                )
+                _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(result))
+            return
+
+        if fmt == 'coco':
+            raw_text = (
+                _read_text_by_data_file_basename('annotations.json')
+                or _read_text_by_data_file_basename('coco.json')
+                or _read_text_by_data_file_basename('instances.json')
+                or _read_text_by_data_file_basename('result.json')
+            )
+            if not raw_text:
+                logger.warning(f"Project {project.id} auto_scan coco: annotations.json not found")
+                return
+            try:
+                coco = json.loads(raw_text)
+            except Exception:
+                logger.exception("auto_scan coco parse failed")
+                return
+            images = coco.get('images') or []
+            annotations = coco.get('annotations') or []
+            categories = coco.get('categories') or []
+            cat_map = {c.get('id'): str(c.get('name') or f"class_{c.get('id')}") for c in categories if isinstance(c, dict)}
+            img_map = {}
+            for img in images:
+                if not isinstance(img, dict):
+                    continue
+                img_id = img.get('id')
+                fn = str(img.get('file_name') or '')
+                if img_id is None or not fn:
+                    continue
+                img_map[img_id] = {
+                    'file_name': os.path.basename(fn),
+                    'width': int(img.get('width') or 0),
+                    'height': int(img.get('height') or 0),
+                }
+            ann_by_base: dict[str, list[dict]] = {}
+            for ann in annotations:
+                if not isinstance(ann, dict):
+                    continue
+                img_id = ann.get('image_id')
+                bbox = ann.get('bbox')
+                if img_id is None or not isinstance(bbox, list) or len(bbox) < 4:
+                    continue
+                img_info = img_map.get(img_id)
+                if not img_info:
+                    continue
+                base = img_info['file_name']
+                ann_by_base.setdefault(base, []).append(ann)
+            for base, anns in ann_by_base.items():
+                task, _ = _match_coco_basename_to_task(base, task_by_base)
+                if not task:
+                    continue
+                img_info = next((img_map.get(a.get('image_id')) for a in anns if img_map.get(a.get('image_id'))), None)
+                image_w = int((img_info or {}).get('width') or 0)
+                image_h = int((img_info or {}).get('height') or 0)
+                if image_w <= 0 or image_h <= 0:
+                    _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='COCO 缺少图像宽高，无法换算坐标')
+                    continue
+                regions = []
+                for ann in anns:
+                    bbox = ann.get('bbox') or []
+                    cid = ann.get('category_id')
+                    label = cat_map.get(cid, f'class_{cid}')
+                    if allowed_labels and label not in allowed_labels:
+                        _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error=f'模板不支持标签: {label}')
+                        regions = None
+                        break
+                    region = _build_rect_region(from_name, to_name, bbox[0], bbox[1], bbox[2], bbox[3], image_w, image_h, label)
+                    if region:
+                        regions.append(region)
+                if regions is None:
+                    continue
+                Prediction.objects.create(
+                    task=task,
+                    project=project,
+                    result=regions,
+                    model_version='import',
+                )
+                _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(regions))
+            return
+
+        if fmt == 'voc':
+            # per-image xml: use local-storage url by swapping extension
+            for base, task in task_by_base.items():
+                stem = os.path.splitext(base)[0]
+                xml_name = f"{stem}.xml"
+                content = _read_text_by_data_file_basename(xml_name)
+                if not content:
+                    continue
+                try:
+                    root = ET.fromstring(content)
+                except Exception:
+                    _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='VOC XML 解析失败')
+                    continue
+                w = int((root.findtext('size/width') or 0) or 0)
+                h = int((root.findtext('size/height') or 0) or 0)
+                if w <= 0 or h <= 0:
+                    _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='VOC 缺少图像宽高，无法换算坐标')
+                    continue
+                regions = []
+                failed = False
+                for obj in root.findall('object'):
+                    name = (obj.findtext('name') or '').strip()
+                    bb = obj.find('bndbox')
+                    if not name or bb is None:
+                        continue
+                    if allowed_labels and name not in allowed_labels:
+                        _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error=f'模板不支持标签: {name}')
+                        failed = True
+                        break
+                    xmin = float(bb.findtext('xmin') or 0)
+                    ymin = float(bb.findtext('ymin') or 0)
+                    xmax = float(bb.findtext('xmax') or 0)
+                    ymax = float(bb.findtext('ymax') or 0)
+                    region = _build_rect_region(from_name, to_name, xmin, ymin, max(0.0, xmax - xmin), max(0.0, ymax - ymin), w, h, name)
+                    if region:
+                        regions.append(region)
+                if failed:
+                    continue
+                Prediction.objects.create(
+                    task=task,
+                    project=project,
+                    result=regions,
+                    model_version='import',
+                )
+                _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(regions))
+            return
+
+        if fmt == 'yolo':
+            classes_txt = _read_text_by_data_file_basename('classes.txt') or ''
+            classes = [ln.strip() for ln in classes_txt.splitlines() if ln.strip()]
+            for base, task in task_by_base.items():
+                stem = os.path.splitext(base)[0]
+                txt_name = f"{stem}.txt"
+                raw = _read_text_by_data_file_basename(txt_name)
+                if not raw:
+                    continue
+                # YOLO needs image w/h; try to read from task data_file local path
+                data = task.data or {}
+                u = data.get('data_file') or data.get('image')
+                if not isinstance(u, str) or 'local-storage://' not in u:
+                    _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='YOLO 自动扫描仅支持 local-storage 数据源')
+                    continue
+                img_rel = u.split('local-storage://', 1)[-1].split('?', 1)[0]
+                img_path = os.path.join(settings.BASE_DATA_DIR, 'media', img_rel) if not os.path.isabs(img_rel) else img_rel
+                try:
+                    with Image.open(img_path) as im:
+                        w, h = im.size
+                except Exception:
+                    _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='YOLO 无法读取图片尺寸')
+                    continue
+                regions = []
+                failed = False
+                for line in raw.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    parts = line.split()
+                    if len(parts) < 5:
+                        continue
+                    try:
+                        cls_id = int(float(parts[0]))
+                        xc = float(parts[1]) * w
+                        yc = float(parts[2]) * h
+                        bw = float(parts[3]) * w
+                        bh = float(parts[4]) * h
+                    except Exception:
+                        continue
+                    label = classes[cls_id] if cls_id < len(classes) else f'class_{cls_id}'
+                    if allowed_labels and label not in allowed_labels:
+                        _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error=f'模板不支持标签: {label}')
+                        failed = True
+                        break
+                    x = xc - bw / 2.0
+                    y = yc - bh / 2.0
+                    region = _build_rect_region(from_name, to_name, x, y, bw, bh, int(w), int(h), label)
+                    if region:
+                        regions.append(region)
+                if failed:
+                    continue
+                Prediction.objects.create(
+                    task=task,
+                    project=project,
+                    result=regions,
+                    model_version='import',
+                )
+                _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(regions))
+            return
+
+        logger.warning(f"Project {project.id} auto_scan not supported for format {fmt}")
+        return
+
+    # zip_upload mode
+    if source == 'zip_upload':
+        if not zip_path:
+            logger.warning(f"Project {project.id} zip_upload missing import_zip_path")
+            return
+        full_zip_path = zip_path
+        if not os.path.isabs(full_zip_path):
+            full_zip_path = os.path.join(settings.BASE_DATA_DIR, zip_path)
+        if not os.path.exists(full_zip_path):
+            logger.warning(f"Project {project.id} zip file not found: {full_zip_path}")
+            return
+
+    if fmt == 'native_json':
+        try:
+            raw_text = Path(full_zip_path).read_text(encoding='utf-8', errors='ignore') if source == 'zip_upload' else ''
+            raw_text = raw_text.strip()
+            items = []
+            if raw_text.startswith('['):
+                items = json.loads(raw_text)
+            else:
+                # jsonl
+                for line in raw_text.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    items.append(json.loads(line))
+            if not isinstance(items, list):
+                raise ValueError('原生导入格式必须为 JSON 数组或 JSONL 行列表')
+        except Exception as exc:
+            logger.exception("Native json import parse failed")
+            return
+
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            data = item.get('data') or {}
+            candidate = None
+            if isinstance(data, dict):
+                candidate = data.get('data_file') or data.get('image') or data.get('video') or data.get('audio')
+            if not isinstance(candidate, str) or not candidate:
+                continue
+            base = os.path.basename(candidate.split('?', 1)[0])
+            task = task_by_base.get(base)
+            if not task:
+                continue
+            annotations = item.get('annotations') or []
+            if not isinstance(annotations, list) or not annotations:
+                _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='原生格式缺少 annotations')
+                continue
+            ann0 = annotations[0] if isinstance(annotations[0], dict) else None
+            result = (ann0 or {}).get('result') if ann0 else None
+            if not isinstance(result, list):
+                _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='原生格式 annotations[0].result 不是数组')
+                continue
+            Annotation.objects.create(
+                task=task,
+                project=project,
+                completed_by=user,
+                result=result,
+                was_cancelled=False,
+                import_id=int(file_upload_id or 1),
+            )
+            _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(result))
+        return
+
+    # zip-based formats
+    tmp_dir = tempfile.mkdtemp(prefix=f'annotation_import_{project.id}_')
+    try:
+        with zipfile.ZipFile(full_zip_path) as zf:
+            zf.extractall(tmp_dir)
+        logger.info(
+            f"annotation_import: zip extracted project={project.id} tmp_dir={tmp_dir} archive={full_zip_path!r}"
+        )
+
+        if fmt == 'coco':
+            coco_json = None
+            preferred = ['result.json', 'annotations.json', 'coco.json', 'instances.json']
+            for name in preferred:
+                cand = Path(tmp_dir) / name
+                if cand.exists():
+                    coco_json = str(cand)
+                    break
+            if coco_json is None:
+                # fallback: first json
+                for p in Path(tmp_dir).rglob('*.json'):
+                    coco_json = str(p)
+                    break
+            if coco_json is None:
+                return
+            coco = json.loads(Path(coco_json).read_text(encoding='utf-8'))
+            images = coco.get('images') or []
+            annotations = coco.get('annotations') or []
+            categories = coco.get('categories') or []
+            cat_map = {c.get('id'): str(c.get('name') or f"class_{c.get('id')}") for c in categories if isinstance(c, dict)}
+            img_map = {}
+            for img in images:
+                if not isinstance(img, dict):
+                    continue
+                img_id = img.get('id')
+                fn = str(img.get('file_name') or '')
+                if img_id is None or not fn:
+                    continue
+                img_map[img_id] = {
+                    'file_name': os.path.basename(fn),
+                    'width': int(img.get('width') or 0),
+                    'height': int(img.get('height') or 0),
+                }
+            ann_by_base: dict[str, list[dict]] = {}
+            for ann in annotations:
+                if not isinstance(ann, dict):
+                    continue
+                img_id = ann.get('image_id')
+                bbox = ann.get('bbox')
+                if img_id is None or not isinstance(bbox, list) or len(bbox) < 4:
+                    continue
+                img_info = img_map.get(img_id)
+                if not img_info:
+                    continue
+                base = img_info['file_name']
+                ann_by_base.setdefault(base, []).append(ann)
+
+            for base, anns in ann_by_base.items():
+                task, _ = _match_coco_basename_to_task(base, task_by_base)
+                if not task:
+                    continue
+                img_info = next((img_map.get(a.get('image_id')) for a in anns if img_map.get(a.get('image_id'))), None)
+                image_w = int((img_info or {}).get('width') or 0)
+                image_h = int((img_info or {}).get('height') or 0)
+                if image_w <= 0 or image_h <= 0:
+                    _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='COCO 缺少图像宽高，无法换算坐标')
+                    continue
+                regions = []
+                for ann in anns:
+                    bbox = ann.get('bbox') or []
+                    cid = ann.get('category_id')
+                    label = cat_map.get(cid, f'class_{cid}')
+                    if allowed_labels and label not in allowed_labels:
+                        _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error=f'模板不支持标签: {label}')
+                        regions = None
+                        break
+                    region = _build_rect_region(from_name, to_name, bbox[0], bbox[1], bbox[2], bbox[3], image_w, image_h, label)
+                    if region:
+                        regions.append(region)
+                if regions is None:
+                    continue
+                Prediction.objects.create(
+                    task=task,
+                    project=project,
+                    result=regions,
+                    model_version='import',
+                )
+                _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(regions))
+            return
+
+        if fmt == 'voc':
+            for xml_path in Path(tmp_dir).rglob('*.xml'):
+                try:
+                    root = ET.parse(str(xml_path)).getroot()
+                except Exception:
+                    continue
+                fn = (root.findtext('filename') or '').strip()
+                base = os.path.basename(fn) if fn else xml_path.stem
+                task = task_by_base.get(base)
+                if not task:
+                    # try stem match with common image extensions
+                    for ext in ('.jpg', '.jpeg', '.png', '.bmp', '.webp'):
+                        task = task_by_base.get(f"{base}{ext}")
+                        if task:
+                            break
+                if not task:
+                    continue
+                w = int((root.findtext('size/width') or 0) or 0)
+                h = int((root.findtext('size/height') or 0) or 0)
+                if w <= 0 or h <= 0:
+                    _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='VOC 缺少图像宽高，无法换算坐标')
+                    continue
+                regions = []
+                failed = False
+                for obj in root.findall('object'):
+                    name = (obj.findtext('name') or '').strip()
+                    bb = obj.find('bndbox')
+                    if not name or bb is None:
+                        continue
+                    if allowed_labels and name not in allowed_labels:
+                        _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error=f'模板不支持标签: {name}')
+                        failed = True
+                        break
+                    xmin = float(bb.findtext('xmin') or 0)
+                    ymin = float(bb.findtext('ymin') or 0)
+                    xmax = float(bb.findtext('xmax') or 0)
+                    ymax = float(bb.findtext('ymax') or 0)
+                    region = _build_rect_region(from_name, to_name, xmin, ymin, max(0.0, xmax - xmin), max(0.0, ymax - ymin), w, h, name)
+                    if region:
+                        regions.append(region)
+                if failed:
+                    continue
+                Prediction.objects.create(
+                    task=task,
+                    project=project,
+                    result=regions,
+                    model_version='import',
+                )
+                _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(regions))
+            return
+
+        if fmt == 'yolo':
+            # read classes.txt if present
+            classes = []
+            classes_txt = next((p for p in Path(tmp_dir).rglob('classes.txt')), None)
+            if classes_txt:
+                classes = [ln.strip() for ln in classes_txt.read_text(encoding='utf-8', errors='ignore').splitlines() if ln.strip()]
+
+            # index extracted images by lowercase stem -> (path,w,h,basename) for zip-side media
+            img_by_stem: dict[str, tuple[str, int, int, str]] = {}
+            for img_path in Path(tmp_dir).rglob('*'):
+                if not img_path.is_file():
+                    continue
+                ext = img_path.suffix.lower().lstrip('.')
+                if ext not in IMAGE_EXTENSIONS:
+                    continue
+                try:
+                    with Image.open(str(img_path)) as im:
+                        w, h = im.size
+                except Exception:
+                    continue
+                img_by_stem[img_path.stem.lower()] = (str(img_path), int(w), int(h), os.path.basename(str(img_path)))
+
+            stem_to_task = _task_by_media_stem_index(task_by_base)
+            yolo_zip_tasks = 0
+            unmatched_label_stems: list[str] = []
+
+            for txt_path in Path(tmp_dir).rglob('*.txt'):
+                nl = txt_path.name.lower()
+                if nl == 'classes.txt':
+                    continue
+                # Ultralytics 常用 train/val/test.txt 为图片路径列表，不是 bbox 标签
+                if nl in ('train.txt', 'val.txt', 'test.txt'):
+                    continue
+                stem_l = txt_path.stem.lower()
+                task = None
+                w = h = 0
+                img_info = img_by_stem.get(stem_l)
+                if not img_info and '__' in stem_l:
+                    suf = stem_l.split('__', 1)[1].strip()
+                    if suf:
+                        img_info = img_by_stem.get(suf)
+                if img_info:
+                    _, w, h, zip_base = img_info
+                    task = task_by_base.get(zip_base)
+                    if not task:
+                        task, _ = _match_yolo_label_stem_to_task(stem_l, task_by_base, stem_to_task, project)
+                if not task:
+                    task, _ = _match_yolo_label_stem_to_task(stem_l, task_by_base, stem_to_task, project)
+                if not task:
+                    unmatched_label_stems.append(stem_l)
+                    continue
+                if w <= 0 or h <= 0:
+                    wh = _read_task_image_size_for_yolo_import(task)
+                    if not wh:
+                        _write_import_op_log(
+                            task,
+                            project,
+                            user,
+                            fmt,
+                            file_upload_id,
+                            status='failed',
+                            error='YOLO 无法从任务媒体读取图片尺寸',
+                        )
+                        continue
+                    w, h = wh
+                if w <= 0 or h <= 0:
+                    continue
+                regions = []
+                failed = False
+                for raw in txt_path.read_text(encoding='utf-8', errors='ignore').splitlines():
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    parts = line.split()
+                    if len(parts) < 5:
+                        continue
+                    try:
+                        cls_id = int(float(parts[0]))
+                        xc = float(parts[1]) * w
+                        yc = float(parts[2]) * h
+                        bw = float(parts[3]) * w
+                        bh = float(parts[4]) * h
+                    except Exception:
+                        continue
+                    label = classes[cls_id] if cls_id < len(classes) else f'class_{cls_id}'
+                    if allowed_labels and label not in allowed_labels:
+                        _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error=f'模板不支持标签: {label}')
+                        failed = True
+                        break
+                    x = xc - bw / 2.0
+                    y = yc - bh / 2.0
+                    region = _build_rect_region(from_name, to_name, x, y, bw, bh, w, h, label)
+                    if region:
+                        regions.append(region)
+                if failed:
+                    continue
+                # 与 COCO/VOC zip 一致写入 Prediction，便于数据列表与标注页展示「导入/预标注」结果
+                Prediction.objects.create(
+                    task=task,
+                    project=project,
+                    result=regions,
+                    model_version='import',
+                )
+                yolo_zip_tasks += 1
+                _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(regions))
+            if yolo_zip_tasks == 0 and unmatched_label_stems:
+                logger.warning(
+                    f"annotation_import yolo: project={project.id} matched 0 tasks; "
+                    f"unmatched_label_stems_sample={unmatched_label_stems[:12]} "
+                    f"task_media_basenames_sample={list(task_by_base.keys())[:12]}"
+                )
+            logger.info(
+                f"annotation_import: yolo zip done project={project.id} tasks_with_import_predictions={yolo_zip_tasks}"
+            )
+            return
+    except Exception:
+        logger.exception(f"Import annotations failed for project {project.id}")
+    finally:
+        try:
+            if tmp_dir and Path(tmp_dir).exists():
+                import shutil
+
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+        except Exception:
+            pass
 
 
 def get_file_url_from_data_source(data_source, relative_path: str) -> str:
@@ -577,6 +1433,12 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
             f"Successfully synced files from dataset/data_source {config_id} to project {project_id}, "
             f"source_files={len(files)}, created_tasks={created_task_total}"
         )
+
+        # 已有标注导入：在子任务创建完成后、进入预标注/标注中之前执行（不阻塞状态流转）
+        try:
+            _import_existing_annotations_if_enabled(project, user)
+        except Exception:
+            logger.exception(f"Import existing annotations failed for project {project_id}")
         
         # 检查是否开启预标注
         if _should_pre_annotate(project):

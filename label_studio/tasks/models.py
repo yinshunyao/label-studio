@@ -390,10 +390,21 @@ class Task(TaskMixin, FsmHistoryStateModel):
         on the projects configuration.
 
         """
+        from django.db.models import QuerySet
+
         from data_manager.functions import evaluate_predictions
 
         project = self.project
         predictions = self.predictions
+        # 平台侧写入的预测（导入已有标注 / 预标注），不参与 ML model_version 过滤，须始终可被 next_task 返回给标注界面
+        platform_predictions = predictions.filter(model_version__in=('import', 'pre_annotate'))
+
+        def _merge_platform(qs):
+            if qs is None:
+                return platform_predictions
+            if isinstance(qs, QuerySet):
+                return (qs | platform_predictions).distinct()
+            return qs
 
         # TODO if we use live_model on project then we will need to check for it here
         if project.show_collab_predictions and project.model_version is not None:
@@ -406,13 +417,14 @@ class Task(TaskMixin, FsmHistoryStateModel):
                 # and we can grab predictions explicitly
                 if isinstance(new_predictions, str):
                     model_version = new_predictions
-                    return predictions.filter(model_version=model_version)
+                    return _merge_platform(predictions.filter(model_version=model_version))
                 else:
-                    return new_predictions
+                    return _merge_platform(new_predictions) if isinstance(new_predictions, QuerySet) else new_predictions
             else:
-                return predictions.filter(model_version=project.model_version)
+                return _merge_platform(predictions.filter(model_version=project.model_version))
         else:
-            return []
+            # 无 ML 协作预测配置时，仍须返回平台导入/预标注预测，供标注流展示
+            return platform_predictions
 
     def get_lock_exclude_query(self, user):
         """
@@ -1848,6 +1860,7 @@ class TaskOperationLog(models.Model):
     """操作记录：统一记录子任务的标注和质检操作"""
 
     ACTION_CHOICES = [
+        ('annotation_imported', '导入标注'),
         ('annotation_pre_annotated', '预标注完成'),
         ('annotation_submitted', '标注提交'),
         ('annotation_updated', '标注更新'),

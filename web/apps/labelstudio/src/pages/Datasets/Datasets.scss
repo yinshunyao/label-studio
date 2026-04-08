@@ -261,7 +261,7 @@
     }
 
     &_export {
-      width: min(640px, 92vw);
+      width: min(720px, 94vw);
     }
   }
 
@@ -281,9 +281,15 @@
       gap: 16px;
     }
 
-    &_import,
+    &_import {
+      gap: 16px;
+    }
+
     &_export {
       gap: 16px;
+      max-height: min(62vh, 560px);
+      overflow-y: auto;
+      padding-right: 4px;
     }
   }
 
@@ -338,8 +344,34 @@
   &__modal-footer {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
     gap: 8px;
     margin-top: 16px;
+    flex-wrap: wrap;
+  }
+
+  &__export-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    background: var(--color-neutral-surface, #f8f9fc);
+    border-radius: 6px;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  &__export-meta-label {
+    color: var(--color-neutral-content-subtler, #666);
+    margin-right: 8px;
+    font-weight: 500;
+  }
+
+  &__export-wait-hint {
+    flex: 1;
+    min-width: 140px;
+    font-size: 13px;
+    color: var(--color-neutral-content-subtler);
   }
 
   &__import-panel {

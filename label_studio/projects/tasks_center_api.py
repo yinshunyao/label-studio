@@ -23,6 +23,7 @@ import pathlib
 import re
 import shutil
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
 import yaml
@@ -32,13 +33,15 @@ from xml.dom import minidom
 from core.permissions import all_permissions, ViewClassPermission
 from core.utils.common import get_attr_or_item, temporary_disconnect_all_signals
 from core.utils.io import find_dir, read_yaml
-from projects.api import ProjectListPagination, read_templates_and_groups
+from projects.api import ProjectListPagination, read_templates_and_groups, read_templates_and_groups_for_management
 from projects.models import Project, ProjectMember
 from projects.serializers import ProjectSerializer, TaskConfigSerializer
 from pre_annotate.config_utils import normalize_bool
 from users.models import User
 
 logger = logging.getLogger(__name__)
+# 见 core/settings/label_studio.py：生产环境 LOG_LEVEL 默认 WARNING，本 logger 单独落盘便于智能生成排障
+_label_config_smart_generate_log = logging.getLogger('labelstudio.label_config_smart_generate')
 
 SUPPORTED_CODE_GEN_CATEGORIES = {'image', 'audio', 'video', 'table', 'structure', 'media'}
 SUPPORTED_TIME_SERIES_DATA_STRUCTURES = {'time_series', 'time_series_multi'}
@@ -932,6 +935,9 @@ def _call_llm_generate_label_config(*, prompt_text: str) -> str:
     try:
         from litellm import completion
     except ImportError as exc:
+        _label_config_smart_generate_log.exception(
+            '[label-config-smart-generate] litellm import failed; pip install litellm'
+        )
         raise RuntimeError('智能生成依赖未安装：请安装 litellm') from exc
 
     model = os.environ.get('LABEL_CONFIG_SMART_GENERATE_TEXT_MODEL', 'dashscope/qwen-max')
@@ -951,11 +957,38 @@ def _call_llm_generate_label_config(*, prompt_text: str) -> str:
     }
 
     if model.startswith('dashscope/') and not os.environ.get('DASHSCOPE_API_KEY'):
+        _label_config_smart_generate_log.error(
+            '[label-config-smart-generate] DASHSCOPE_API_KEY not set (model=%s)',
+            model,
+        )
         raise RuntimeError('未配置 DASHSCOPE_API_KEY，无法调用代码智能生成模型')
 
     kwargs['messages'].append({'role': 'user', 'content': prompt_text})
 
-    response = completion(**kwargs)
+    prompt_len = len(prompt_text or '')
+    t0 = time.monotonic()
+    _label_config_smart_generate_log.info(
+        '[label-config-smart-generate] LLM completion start model=%s prompt_chars=%d dashscope_key_set=%s',
+        model,
+        prompt_len,
+        bool(os.environ.get('DASHSCOPE_API_KEY')),
+    )
+    try:
+        response = completion(**kwargs)
+    except Exception:
+        elapsed = time.monotonic() - t0
+        _label_config_smart_generate_log.exception(
+            '[label-config-smart-generate] LLM completion failed after %.2fs model=%s',
+            elapsed,
+            model,
+        )
+        raise
+    elapsed = time.monotonic() - t0
+    _label_config_smart_generate_log.info(
+        '[label-config-smart-generate] LLM completion done in %.2fs model=%s',
+        elapsed,
+        model,
+    )
     message = response.choices[0].message.content
     if isinstance(message, list):
         chunks = []
@@ -1688,7 +1721,7 @@ class SystemTemplateListAPI(generics.GenericAPIView):
     def get(self, request):
         if not _is_admin_or_super_admin(request.user):
             return Response({'error': '仅管理员和超级管理员可访问标注模板管理'}, status=status.HTTP_403_FORBIDDEN)
-        return Response(read_templates_and_groups(), status=status.HTTP_200_OK)
+        return Response(read_templates_and_groups_for_management(), status=status.HTTP_200_OK)
 
 
 @extend_schema(
@@ -2624,6 +2657,14 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'confidence_threshold': data.get('confidence_threshold'),
             'label_system_id': data.get('label_system_id'),
             'labels': labels,
+            # Step3: 已有标注导入
+            'import_enabled': data.get('import_enabled', False),
+            'import_source': data.get('import_source') or 'auto_scan',
+            'import_format': data.get('import_format'),
+            'import_file_upload_id': data.get('import_file_upload_id'),
+            'import_zip_path': data.get('import_zip_path'),
+            'import_file_name': data.get('import_file_name'),
+            'import_strategy': 'replace',
             'quality_check_items': data.get('quality_check_items', []),
             # 抽样检查比例：仅存 manual_check_percentage，不可为 null，默认 100 表示 100%
             'manual_check_percentage': (
@@ -2935,6 +2976,24 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'confidence_threshold': data.get('confidence_threshold') if data_has_field('confidence_threshold') else existing_config.get('confidence_threshold'),
             'label_system_id': data.get('label_system_id') if data_has_field('label_system_id') else existing_config.get('label_system_id'),
             'labels': labels,
+            # Step3: 已有标注导入
+            'import_enabled': (
+                data.get('import_enabled', False) if data_has_field('import_enabled') else existing_config.get('import_enabled', False)
+            ),
+            'import_source': (
+                data.get('import_source') if data_has_field('import_source') else existing_config.get('import_source') or 'auto_scan'
+            ),
+            'import_format': data.get('import_format') if data_has_field('import_format') else existing_config.get('import_format'),
+            'import_file_upload_id': (
+                data.get('import_file_upload_id') if data_has_field('import_file_upload_id') else existing_config.get('import_file_upload_id')
+            ),
+            'import_zip_path': (
+                data.get('import_zip_path') if data_has_field('import_zip_path') else existing_config.get('import_zip_path')
+            ),
+            'import_file_name': (
+                data.get('import_file_name') if data_has_field('import_file_name') else existing_config.get('import_file_name')
+            ),
+            'import_strategy': existing_config.get('import_strategy') or 'replace',
             'quality_check_items': data.get('quality_check_items', []) if data_has_field('quality_check_items') else existing_config.get('quality_check_items', []),
             # 抽样检查比例：仅存 manual_check_percentage，不可为 null，默认 100 表示 100%
             'manual_check_percentage': (
@@ -3139,6 +3198,53 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
 
 @extend_schema(
     tags=['Tasks Center'],
+    summary='上传标注导入文件',
+    description='为“已有标注导入”上传标注文件（保存为 FileUpload），返回 file_upload_id 供任务配置保存',
+    responses={
+        200: OpenApiResponse(description='上传成功'),
+        400: OpenApiResponse(description='参数错误'),
+    },
+)
+class TaskAnnotationImportUploadAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.projects_change)
+    queryset = Project.objects.all()
+
+    def get_queryset(self):
+        return Project.objects.filter(organization=self.request.user.active_organization)
+
+    def post(self, request, pk):
+        import os
+        import uuid
+        from django.conf import settings
+
+        project = self.get_object()
+        uploaded = request.FILES.get('file')
+        if uploaded is None:
+            return Response({'error': '请上传标注文件，字段名为 file'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # 存储到 BASE_DATA_DIR/data/annotation_import/{project_id}/ 下
+        root = os.path.join(settings.BASE_DATA_DIR, 'data', 'annotation_import', str(project.id))
+        os.makedirs(root, exist_ok=True)
+        safe_name = os.path.basename(getattr(uploaded, 'name', '') or 'annotation.zip')
+        filename = f"{uuid.uuid4().hex[:8]}-{safe_name}"
+        full_path = os.path.join(root, filename)
+        with open(full_path, 'wb') as f:
+            for chunk in uploaded.chunks():
+                f.write(chunk)
+        rel_path = os.path.relpath(full_path, settings.BASE_DATA_DIR)
+
+        return Response(
+            {
+                'import_zip_path': rel_path,
+                'file_name': safe_name,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+@extend_schema(
+    tags=['Tasks Center'],
     summary='获取代码智能生成样例预览',
     description='根据数据源实时返回代码智能生成所需的样例预览（多媒体首条、结构化/时间序列前两条）',
     responses={
@@ -3203,6 +3309,13 @@ class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
     def post(self, request):
         from data_sources.models import DataSource
 
+        t_request = time.monotonic()
+        _label_config_smart_generate_log.info(
+            '[label-config-smart-generate] POST received user_id=%s data_source_id=%s',
+            getattr(request.user, 'pk', None),
+            request.data.get('data_source_id'),
+        )
+
         data_source_id = request.data.get('data_source_id')
         template_category = request.data.get('template_category') or ''
         template_name = request.data.get('template_name') or ''
@@ -3211,21 +3324,42 @@ class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
         prompt_text = request.data.get('prompt_text')
 
         if not data_source_id:
+            _label_config_smart_generate_log.warning(
+                '[label-config-smart-generate] reject: data_source_id empty user_id=%s',
+                getattr(request.user, 'pk', None),
+            )
             return Response({'error': 'data_source_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
         if not isinstance(label_config, str) or not label_config.strip():
+            _label_config_smart_generate_log.warning(
+                '[label-config-smart-generate] reject: label_config empty user_id=%s',
+                getattr(request.user, 'pk', None),
+            )
             return Response({'error': 'label_config 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             data_source_id = int(data_source_id)
         except (TypeError, ValueError):
+            _label_config_smart_generate_log.warning(
+                '[label-config-smart-generate] reject: data_source_id not int raw=%r',
+                request.data.get('data_source_id'),
+            )
             return Response({'error': 'data_source_id 必须是整数'}, status=status.HTTP_400_BAD_REQUEST)
 
         data_source = DataSource.objects.filter(id=data_source_id).first()
         if not data_source:
+            _label_config_smart_generate_log.warning(
+                '[label-config-smart-generate] reject: data_source not found id=%s',
+                data_source_id,
+            )
             return Response({'error': '数据源不存在'}, status=status.HTTP_404_NOT_FOUND)
 
         supported, unsupported_reason = _is_supported_for_label_code_generation(data_source)
         if not supported:
+            _label_config_smart_generate_log.warning(
+                '[label-config-smart-generate] reject: type not supported id=%s reason=%s',
+                data_source_id,
+                unsupported_reason,
+            )
             return Response({'error': unsupported_reason}, status=status.HTTP_400_BAD_REQUEST)
 
         labels = extract_labels_from_config(label_config)
@@ -3244,6 +3378,10 @@ class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
             interface_schema = model_sample_payload.get('interface_schema') or {}
             media_type = model_sample_payload.get('media_type') or ''
         if not sample_items and not model_sample_payload:
+            _label_config_smart_generate_log.warning(
+                '[label-config-smart-generate] reject: no sample data data_source_id=%s',
+                data_source_id,
+            )
             return Response({'error': '未获取到可用样例数据，暂无法智能生成'}, status=status.HTTP_400_BAD_REQUEST)
 
         payload = {
@@ -3262,6 +3400,11 @@ class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
             prompt_text = _build_label_code_generation_prompt(payload)
 
         try:
+            _label_config_smart_generate_log.info(
+                '[label-config-smart-generate] invoking LLM data_source_id=%s prompt_chars=%d',
+                data_source_id,
+                len(prompt_text or ''),
+            )
             raw_output = _call_llm_generate_label_config(
                 prompt_text=prompt_text,
             )
@@ -3272,9 +3415,20 @@ class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
             if str(root.tag).lower() != 'view':
                 raise ValueError('生成结果不是有效的 Label Studio View 配置')
         except Exception as exc:
-            logger.exception('Label config smart generate failed')
+            elapsed = time.monotonic() - t_request
+            _label_config_smart_generate_log.exception(
+                'Label config smart generate failed (elapsed=%.2fs data_source_id=%s)',
+                elapsed,
+                data_source_id,
+            )
             return Response({'error': f'代码智能生成失败: {str(exc)}'}, status=status.HTTP_400_BAD_REQUEST)
 
+        elapsed_total = time.monotonic() - t_request
+        _label_config_smart_generate_log.info(
+            '[label-config-smart-generate] success data_source_id=%s total_elapsed=%.2fs',
+            data_source_id,
+            elapsed_total,
+        )
         return Response(
             {
                 'generated_code': generated_code,

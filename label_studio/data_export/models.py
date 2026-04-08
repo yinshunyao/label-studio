@@ -8,6 +8,7 @@ import shutil
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
+from urllib.parse import unquote, urlparse
 
 import ujson as json
 from core import version
@@ -291,6 +292,57 @@ class DataExport(object):
         return tasks
 
     @staticmethod
+    def _media_value_to_export_basename(value):
+        """将单条媒体路径转为与数据列表一致的 basename，供 YOLO/VOC 等按文件名生成标注文件。"""
+        if not isinstance(value, str) or not value.strip():
+            return value
+        if not DataExport._looks_like_media_value(value):
+            return value
+        resolved = DataExport._resolve_local_file_path_for_size(value)
+        if resolved and os.path.isfile(resolved):
+            return os.path.basename(resolved)
+        if value.startswith('local-storage://'):
+            rel = value.replace('local-storage://', '', 1).split('?', 1)[0].strip()
+            return os.path.basename(rel) if rel else value
+        if value.startswith(('http://', 'https://')):
+            try:
+                path = urlparse(value).path or ''
+                base = os.path.basename(unquote(path))
+                return base if base else value
+            except Exception:
+                return value
+        if os.path.isabs(value):
+            return os.path.basename(value)
+        norm = value.replace('\\', '/')
+        if '/' in norm:
+            return os.path.basename(norm)
+        return value
+
+    @staticmethod
+    def _strip_export_media_paths_to_basename_for_converter(tasks):
+        """将 data/input 中的媒体字段改为 basename，与任务数据列表展示的文件名一致。
+
+        label_studio_sdk Converter 对 YOLO 等格式通常用媒体路径最后一段作为图片/标签 stem；
+        若保留完整绝对路径或深层相对路径，导出文件名会与列表不一致。
+        含图导出请仍使用未 strip 的 tasks 调用 _materialize_with_images_resources。
+        """
+        for task in tasks:
+            if not isinstance(task, dict):
+                continue
+            for field in ('data', 'input'):
+                dm = task.get(field)
+                if not isinstance(dm, dict):
+                    continue
+                for key, val in list(dm.items()):
+                    if isinstance(val, list):
+                        dm[key] = [
+                            DataExport._media_value_to_export_basename(v) if isinstance(v, str) else v for v in val
+                        ]
+                    elif isinstance(val, str):
+                        dm[key] = DataExport._media_value_to_export_basename(val)
+        return tasks
+
+    @staticmethod
     def _materialize_with_images_resources(tasks, output_dir):
         images_dir = os.path.join(output_dir, 'images')
         os.makedirs(images_dir, exist_ok=True)
@@ -498,9 +550,13 @@ class DataExport(object):
         if output_format_upper.endswith('_WITH_IMAGES'):
             download_resources = True
 
+        # Converter 入参：媒体路径使用 basename，与数据列表/任务详情文件名一致（YOLO 标签 stem 等）
+        tasks_for_converter = deepcopy(tasks)
+        tasks_for_converter = DataExport._strip_export_media_paths_to_basename_for_converter(tasks_for_converter)
+
         # prepare for saving
         now = datetime.now()
-        data = json.dumps(tasks, ensure_ascii=False)
+        data = json.dumps(tasks_for_converter, ensure_ascii=False)
         md5 = hashlib.md5(json.dumps(data).encode('utf-8')).hexdigest()   # nosec
         name = 'project-' + str(project.id) + '-at-' + now.strftime('%Y-%m-%d-%H-%M') + f'-{md5[0:8]}'
 
@@ -526,6 +582,7 @@ class DataExport(object):
                     ) from e
                 raise
             if output_format_upper.endswith('_WITH_IMAGES'):
+                # 复制原图仍用完整路径解析，不能用 basename 版 tasks
                 DataExport._materialize_with_images_resources(tasks, tmp_dir)
             files = get_all_files_from_dir(tmp_dir)
             # if only one file is exported - no need to create archive

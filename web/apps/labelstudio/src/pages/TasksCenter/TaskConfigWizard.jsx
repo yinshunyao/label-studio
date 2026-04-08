@@ -149,6 +149,14 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     label_system_id: null,
     labels: [], // 标签列表 [{value, background, ...}]
 
+    // Step3: 已有标注导入
+    import_enabled: false,
+    import_source: "auto_scan", // auto_scan | zip_upload
+    import_format: null, // native_json | coco | yolo | voc
+    import_file_upload_id: null,
+    import_zip_path: "",
+    import_file_name: "",
+
     // 步骤4 第2部分: 标注重叠与一致性配置（从步骤2迁移到步骤4）
     annotator_count_per_task: 1,
     calculate_consistency: false,
@@ -190,6 +198,38 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     show_consistency_diff: false,
     show_standard_ref: true,
   });
+
+  const IMPORT_FORMAT_OPTIONS = useMemo(
+    () => [
+      { value: "native_json", label: "JSON/JSONL（原生格式）" },
+      { value: "coco", label: "COCO" },
+      { value: "yolo", label: "YOLO txt" },
+      { value: "voc", label: "Pascal VOC" },
+    ],
+    [],
+  );
+
+  const uploadAnnotationImportFile = async (file) => {
+    if (!file) return;
+    if (!taskId) {
+      toast?.show({ message: "请先保存草稿后再上传标注文件", type: ToastType.warning });
+      return;
+    }
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await api.callApi("tasks-center-annotation-import-upload", {
+      params: { pk: taskId },
+      body: fd,
+    });
+    const payload = res?.response ?? res ?? {};
+    setFormData((prev) => ({
+      ...prev,
+      import_zip_path: payload.import_zip_path ?? prev.import_zip_path,
+      import_file_upload_id: payload.file_upload_id ?? prev.import_file_upload_id,
+      import_file_name: payload.file_name ?? file.name ?? prev.import_file_name,
+    }));
+    toast?.show({ message: "标注文件上传成功", type: ToastType.success });
+  };
 
   // 加载数据
   useEffect(() => {
@@ -338,6 +378,17 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         confidence_threshold: data.confidence_threshold ?? 50,
         label_system_id: data.label_system_id || null,
         labels: data.labels || [],
+        // Step3: 已有标注导入
+        import_enabled: data.import_enabled ?? false,
+        import_source: data.import_source ?? "auto_scan",
+        import_format: data.import_format ?? null,
+        import_file_upload_id: data.import_file_upload_id ?? null,
+        import_zip_path: data.import_zip_path ?? "",
+        import_file_name:
+          (data.import_file_name && String(data.import_file_name).trim()) ||
+          (data.import_zip_path
+            ? String(data.import_zip_path).split(/[/\\]/).filter(Boolean).pop() || ""
+            : ""),
         // 步骤4: 质检配置（抽样检查比例存于 manual_check_percentage）
         min_quality_score: data.min_quality_score ?? 95,
         manual_check_percentage: data.manual_check_percentage ?? data.sampling_check_percentage ?? 100,
@@ -1760,6 +1811,43 @@ const Step3Annotation = ({
   const [preAnnotatePrompt, setPreAnnotatePrompt] = useState("");
   const [runningModelServices, setRunningModelServices] = useState([]);
   const [testingSmallModelApi, setTestingSmallModelApi] = useState(false);
+  const annotationImportZipInputRef = useRef(null);
+
+  const importFormatOptions = useMemo(
+    () => [
+      { value: "native_json", label: "JSON/JSONL（原生格式）" },
+      { value: "coco", label: "COCO" },
+      { value: "yolo", label: "YOLO txt" },
+      { value: "voc", label: "Pascal VOC" },
+    ],
+    [],
+  );
+
+  const handleAnnotationImportFileSelected = async (e) => {
+    const file = e?.target?.files?.[0];
+    if (!file) return;
+    if (!taskId) {
+      toast?.show({ message: "请先保存草稿后再上传标注文件", type: ToastType.warning });
+      return;
+    }
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await api.callApi("tasks-center-annotation-import-upload", {
+        params: { pk: taskId },
+        body: fd,
+      });
+      const payload = res?.response ?? res ?? {};
+      updateFormData("import_zip_path", payload.import_zip_path ?? "");
+      updateFormData("import_file_name", payload.file_name ?? file.name ?? "");
+      toast?.show({ message: "标注文件上传成功", type: ToastType.success });
+    } catch (err) {
+      console.error("Failed to upload annotation import file:", err);
+    } finally {
+      // allow re-upload same file
+      if (e?.target) e.target.value = "";
+    }
+  };
 
   // 数据源分类到模板类型的映射（根据需求更新）
   const categoryToTemplateGroups = {
@@ -2594,6 +2682,127 @@ const Step3Annotation = ({
                 </span>
               </div>
             </div>
+          </>
+        )}
+      </div>
+
+      {/* 3. 已有标注导入 */}
+      <div className={cn("task-config-wizard").elem("section").toClassName()}>
+        <div className={cn("task-config-wizard").elem("section-title").toClassName()}>3. 已有标注导入</div>
+        <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+          <label>
+            <input
+              type="checkbox"
+              checked={!!formData.import_enabled}
+              onChange={(e) => updateFormData("import_enabled", e.target.checked)}
+              disabled={readOnly}
+            />{" "}
+            导入
+          </label>
+          <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+            标注文件格式需要与当前标注任务的标注模板一致；不一致会在启动时失败并记录失败原因。
+          </div>
+        </div>
+
+        {formData.import_enabled && (
+          <>
+            <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+              <label>标注文件来源</label>
+              <Select
+                value={formData.import_source || "auto_scan"}
+                onChange={(value) => updateFormData("import_source", value)}
+                options={[
+                  { value: "auto_scan", label: "同目录自动扫描（默认）" },
+                  { value: "zip_upload", label: "上传压缩包（启动时解压解析）" },
+                ]}
+                className={cn("task-config-wizard").elem("select-standard").toClassName()}
+                triggerClassName={cn("task-config-wizard").elem("template-select-trigger").toClassName()}
+                disabled={readOnly}
+              />
+              {(formData.import_source || "auto_scan") === "auto_scan" ? (
+                <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+                  默认从与媒体文件同目录扫描标注文件（如 YOLO 同名 txt、VOC 同名 xml、COCO 的 annotations.json 等）。
+                </div>
+              ) : null}
+            </div>
+
+            <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+              <label>导入格式</label>
+              <Select
+                value={formData.import_format}
+                onChange={(value) => updateFormData("import_format", value)}
+                options={importFormatOptions}
+                placeholder="请选择导入格式"
+                className={cn("task-config-wizard").elem("select-standard").toClassName()}
+                triggerClassName={cn("task-config-wizard").elem("template-select-trigger").toClassName()}
+                disabled={readOnly}
+              />
+            </div>
+
+            {(formData.import_source || "auto_scan") === "zip_upload" ? (
+              <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+                <label>
+                  标注压缩包（zip） <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+                </label>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                    width: "100%",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                    <input
+                      ref={annotationImportZipInputRef}
+                      type="file"
+                      accept=".zip,application/zip"
+                      onChange={handleAnnotationImportFileSelected}
+                      disabled={readOnly || !taskId}
+                      style={{
+                        position: "absolute",
+                        width: 1,
+                        height: 1,
+                        padding: 0,
+                        margin: -1,
+                        overflow: "hidden",
+                        clip: "rect(0,0,0,0)",
+                        whiteSpace: "nowrap",
+                        border: 0,
+                      }}
+                      aria-label="选择标注压缩包 zip 文件"
+                    />
+                    <Button
+                      type="button"
+                      size="small"
+                      look="outlined"
+                      onClick={() => annotationImportZipInputRef.current?.click()}
+                      disabled={readOnly || !taskId}
+                    >
+                      {formData.import_file_name ? "重新选择压缩包" : "选择压缩包"}
+                    </Button>
+                    <span
+                      style={{
+                        color: formData.import_file_name ? "#333" : "#888",
+                        whiteSpace: "normal",
+                        wordBreak: "break-all",
+                        lineHeight: 1.4,
+                        flex: "1 1 200px",
+                      }}
+                    >
+                      {formData.import_file_name
+                        ? `已选择：${formData.import_file_name}`
+                        : "尚未选择文件（上传成功后请点击「保存」写入任务配置）"}
+                    </span>
+                  </div>
+                </div>
+                {!taskId && (
+                  <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+                    提示：首次创建任务请先“保存草稿”，再上传标注文件。
+                  </div>
+                )}
+              </div>
+            ) : null}
           </>
         )}
       </div>
@@ -4647,6 +4856,7 @@ const TemplateConfigModal = ({
             hasChanges={readOnly ? false : hasChanges}
             api={api}
             hideDataSeriesButton={true}
+            hideBrowseTemplatesButton={true}
             stableCodeEditor={true}
             readOnly={readOnly}
             sampleImage={template?.image || "/static/samples/sample.jpg"}

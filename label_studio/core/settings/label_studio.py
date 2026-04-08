@@ -20,6 +20,13 @@ ADD_DEFAULT_ML_BACKENDS = False
 
 LOGGING['root']['level'] = get_env('LOG_LEVEL', 'WARNING')
 
+# 代码智能生成（POST …/label-config-smart-generate/）：root 默认 WARNING 时普通 logger.info 不落盘，单独 logger 便于排障
+LOGGING['loggers']['labelstudio.label_config_smart_generate'] = {
+    'handlers': ['console'],
+    'level': get_env('LABEL_CONFIG_SMART_GENERATE_LOG_LEVEL', 'INFO'),
+    'propagate': False,
+}
+
 DEBUG = get_bool_env('DEBUG', False)
 
 DEBUG_PROPAGATE_EXCEPTIONS = get_bool_env('DEBUG_PROPAGATE_EXCEPTIONS', False)

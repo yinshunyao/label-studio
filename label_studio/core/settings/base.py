@@ -473,12 +473,23 @@ STATICFILES_FINDERS = (
     'django.contrib.staticfiles.finders.FileSystemFinder',
     'django.contrib.staticfiles.finders.AppDirectoriesFinder',
 )
+# True（默认）：Manifest 存储，{% static %} 生成带 hash 的 URL，Nginx 宜指向 static_build（collectstatic）。
+# False：普通存储，URL 为逻辑路径（如 /static/css/fonts.hellix.css），Nginx 可 alias 到 core/static/。
+# 环境变量：LABEL_STUDIO_STATICFILES_MANIFEST=false
+LABEL_STUDIO_STATICFILES_MANIFEST = get_bool_env('LABEL_STUDIO_STATICFILES_MANIFEST', True)
+_staticfiles_backend = (
+    'core.storage.SkipMissedManifestStaticFilesStorage'
+    if LABEL_STUDIO_STATICFILES_MANIFEST
+    else 'django.contrib.staticfiles.storage.StaticFilesStorage'
+)
+logger.info('=> Staticfiles backend: %s', _staticfiles_backend)
+
 STORAGES = {
     'default': {
         'BACKEND': 'django.core.files.storage.FileSystemStorage',
     },
     'staticfiles': {
-        'BACKEND': 'core.storage.SkipMissedManifestStaticFilesStorage',
+        'BACKEND': _staticfiles_backend,
     },
 }
 
@@ -909,24 +920,16 @@ if ENABLE_CSP := get_bool_env('ENABLE_CSP', True):
         "'unsafe-inline'",
         'blob:',
         'browser.sentry-cdn.com',
-        'https://*.googletagmanager.com',
     )
     CSP_IMG_SRC = (
         "'self'",
         "'report-sample'",
         'data:',
-        'https://*.google-analytics.com',
-        'https://*.googletagmanager.com',
         'https://*.google.com',
     )
     CSP_CONNECT_SRC = (
         "'self'",
         "'report-sample'",
-        'https://*.google-analytics.com',
-        'https://*.analytics.google.com',
-        'https://analytics.google.com',
-        'https://*.googletagmanager.com',
-        'https://*.g.double' + 'click.net',  # hacky way of suppressing codespell complaint
         'https://*.ingest.sentry.io',
     )
     # Note that this will be overridden to real CSP for views that use the override_report_only_csp decorator

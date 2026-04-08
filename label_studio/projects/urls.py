@@ -71,6 +71,11 @@ _api_urlpatterns_tasks_center = [
     path('config/<int:pk>/', tasks_center_api.TaskConfigUpdateAPI.as_view(), name='task-config-update'),
     path('config/<int:pk>/retrieve/', tasks_center_api.TaskConfigRetrieveAPI.as_view(), name='task-config-retrieve'),
     path(
+        'config/<int:pk>/annotation-import/upload/',
+        tasks_center_api.TaskAnnotationImportUploadAPI.as_view(),
+        name='task-annotation-import-upload',
+    ),
+    path(
         'config/label-config-smart-generate/preview/',
         tasks_center_api.TaskLabelConfigSmartGeneratePreviewAPI.as_view(),
         name='task-label-config-smart-generate-preview',

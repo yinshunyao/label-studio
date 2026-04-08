@@ -7,6 +7,7 @@ import { cn } from "../../utils/bem";
 import { confirm } from "../../components/Modal/Modal";
 import { Input } from "../../components/Form";
 import "./Datasets.scss";
+import { DatasetExportModal } from "./DatasetExportModal";
 
 const rootClass = cn("datasets");
 
@@ -27,6 +28,7 @@ export const DatasetsPage = () => {
 
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [detailDataset, setDetailDataset] = useState(null);
+  const [exportModalDataset, setExportModalDataset] = useState(null);
   const [configPanelState, setConfigPanelState] = useState({
     visible: false,
     mode: "create",
@@ -294,7 +296,7 @@ export const DatasetsPage = () => {
     {
       accessorKey: "actions",
       header: "操作",
-      size: 190,
+      size: 220,
       cell: ({ row }) => {
         const dataset = row.original;
         if (!dataset) return "-";
@@ -333,6 +335,19 @@ export const DatasetsPage = () => {
               }}
             >
               预览
+            </span>
+            <span
+              className={rootClass.elem("action-link")}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!sourceProjectId) {
+                  toast?.show({ message: "该数据集未关联标注任务，无法导出", type: ToastType.warning });
+                  return;
+                }
+                setExportModalDataset(dataset);
+              }}
+            >
+              导出
             </span>
             <span
               className={rootClass.elem("action-link")}
@@ -533,6 +548,16 @@ export const DatasetsPage = () => {
             setShowDetailModal(false);
             setDetailDataset(null);
           }}
+        />
+      )}
+
+      {exportModalDataset && (
+        <DatasetExportModal
+          dataset={exportModalDataset}
+          api={api}
+          toast={toast}
+          rootClass={rootClass}
+          onClose={() => setExportModalDataset(null)}
         />
       )}
 

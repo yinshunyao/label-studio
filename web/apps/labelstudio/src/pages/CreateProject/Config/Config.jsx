@@ -11,7 +11,7 @@ import { FF_UNSAVED_CHANGES, isFF } from "../../../utils/feature-flags";
 import { colorNames } from "./colors";
 import "./Config.scss";
 import { Preview } from "./Preview";
-import { DEFAULT_COLUMN, EMPTY_CONFIG, isEmptyConfig, Template } from "./Template";
+import { DEFAULT_COLUMN, isEmptyConfig, Template } from "./Template";
 import { TemplatesList } from "./TemplatesList";
 
 import tags from "@humansignal/core/lib/utils/schema/tags.json";
@@ -613,6 +613,7 @@ const Configurator = ({
   api: externalApi,
   onLabelsUpdate,
   hideDataSeriesButton = false,
+  hideBrowseTemplatesButton = false,
   readOnly = false,
   stableCodeEditor = false,
   sampleImage = "",
@@ -800,7 +801,7 @@ const Configurator = ({
       <div className={configClass.elem("container")}>
         <h1>标注界面{readOnly ? "（只读）" : hasChanges ? " *" : ""}</h1>
         <header>
-          {!readOnly && (
+          {!readOnly && !hideBrowseTemplatesButton && (
             <Button
               type="button"
               data-leave={true}
@@ -939,6 +940,7 @@ export const ConfigPage = ({
   stableCodeEditor = false,
   sampleImage = "",
   previewTaskData = null,
+  hideBrowseTemplatesButton = false,
 }) => {
   const [config, _setConfig] = React.useState("");
   const [mode, setMode] = React.useState("list"); // view | list
@@ -1021,12 +1023,6 @@ export const ConfigPage = ({
     }
   });
 
-  const onCustomTemplate = React.useCallback(() => {
-    setTemplate(EMPTY_CONFIG);
-    setMode("view");
-    __lsa("labeling_setup.view.custom");
-  });
-
   const onBrowse = React.useCallback(() => {
     setMode("list");
     __lsa("labeling_setup.list.browse");
@@ -1050,7 +1046,6 @@ export const ConfigPage = ({
           selectedRecipe={selectedRecipe}
           onSelectGroup={setSelectedGroup}
           onSelectRecipe={onSelectRecipe}
-          onCustomTemplate={onCustomTemplate}
         />
       )}
       {mode === "view" && (
@@ -1075,6 +1070,7 @@ export const ConfigPage = ({
           stableCodeEditor={stableCodeEditor}
           sampleImage={sampleImage}
           previewTaskData={previewTaskData}
+          hideBrowseTemplatesButton={hideBrowseTemplatesButton}
         />
       )}
     </div>

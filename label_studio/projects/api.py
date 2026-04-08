@@ -789,7 +789,12 @@ GROUP_LABELS_ZH = {
     'Generative AI': '生成式人工智能',
     'Point Cloud': '3D点阵',
     'Community Contributions': '社区贡献',
+    'Custom Template': '自定义模板',
 }
+
+# 仅在「标注模板管理」页隐藏的分组（英文 group 键，大小写不敏感匹配）
+# 不影响 /api/templates（任务创建等场景仍可见完整列表，除非另有 VERSION_EDITION 等逻辑）
+TEMPLATE_MANAGEMENT_HIDDEN_GROUPS = frozenset({'community contributions', 'custom template'})
 
 
 def read_templates_and_groups():
@@ -821,6 +826,22 @@ def read_templates_and_groups():
 
     logger.debug(f'{len(configs)} templates found.')
     return {'templates': configs, 'groups': groups, 'groups_labels': groups_labels}
+
+
+def read_templates_and_groups_for_management():
+    """
+    系统标注模板管理页（GET /api/tasks-center/system-templates/）专用列表。
+    在 read_templates_and_groups 结果上移除「社区贡献」「自定义」两类分组及下属模板。
+    """
+    data = read_templates_and_groups()
+    groups = [g for g in data['groups'] if g.strip().lower() not in TEMPLATE_MANAGEMENT_HIDDEN_GROUPS]
+    groups_labels = [GROUP_LABELS_ZH.get(g, g) for g in groups]
+    templates = [
+        t
+        for t in data['templates']
+        if (t.get('group') or '').strip().lower() not in TEMPLATE_MANAGEMENT_HIDDEN_GROUPS
+    ]
+    return {**data, 'groups': groups, 'groups_labels': groups_labels, 'templates': templates}
 
 
 @extend_schema(exclude=True)

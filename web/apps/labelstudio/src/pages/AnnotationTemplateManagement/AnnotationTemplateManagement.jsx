@@ -373,6 +373,7 @@ export const AnnotationTemplateManagementPage = () => {
                 hasChanges={false}
                 api={api}
                 hideDataSeriesButton={true}
+                hideBrowseTemplatesButton={true}
                 stableCodeEditor={true}
                 sampleImage={selectedTemplate?.image || "/static/samples/sample.jpg"}
               />

@@ -9,13 +9,15 @@ from copy import deepcopy
 import shutil
 import ujson as json
 import re
+from datetime import datetime
 from urllib.parse import quote, urljoin
 from xml.sax.saxutils import escape as xml_escape
 from django.conf import settings
-from django.http import Http404
-from django.db.models import Q
+from django.db.models import Prefetch, Q
+from django.http import FileResponse, Http404
 from django.urls import reverse
 from core.redis import start_job_async_or_sync
+from core.utils.common import batch
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
@@ -1146,6 +1148,40 @@ def async_import_data_platform_dataset(dataset_id, user_id):
         raise
 
 
+def _sanitize_dataset_export_basename(name):
+    """文件名安全化：与 export-dataset 语义一致的数据集名用于下载文件名前缀。"""
+    s = (name or 'dataset').strip() or 'dataset'
+    s = re.sub(r'[^\w\u4e00-\u9fff\-_.]+', '_', s)
+    s = re.sub(r'_+', '_', s).strip('_')
+    return (s[:120] or 'dataset')
+
+
+def _dataset_export_task_queryset_prefetch(request, queryset):
+    """与 data_export ExportAPI.get_task_queryset 一致，供 ExportDataSerializer 使用。"""
+    from core.feature_flags import flag_set
+    from tasks.models import Annotation
+
+    annotations_qs = Annotation.objects.all()
+    user = getattr(request, 'user', None)
+    if (
+        flag_set('fflag_feat_fit_568_finite_state_management', user=user)
+        and flag_set('fflag_feat_fit_710_fsm_state_fields', user=user)
+        and hasattr(annotations_qs, 'with_state')
+    ):
+        annotations_qs = annotations_qs.with_state()
+
+    qs = queryset.select_related('project').prefetch_related(
+        Prefetch('annotations', queryset=annotations_qs), 'predictions'
+    )
+    if (
+        flag_set('fflag_feat_fit_568_finite_state_management', user=user)
+        and flag_set('fflag_feat_fit_710_fsm_state_fields', user=user)
+        and hasattr(qs, 'with_state')
+    ):
+        qs = qs.with_state()
+    return qs
+
+
 class DatasetViewSet(viewsets.ModelViewSet):
     """ViewSet for Dataset CRUD operations"""
 
@@ -1236,6 +1272,98 @@ class DatasetViewSet(viewsets.ModelViewSet):
         except Exception:
             # 其他异常（如权限错误）也返回空响应
             return Response({}, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['get'], url_path='export-formats')
+    def export_formats(self, request, pk=None):
+        """返回关联标注任务支持的训练导出格式列表（与项目导出格式一致）。"""
+        from data_export.models import DataExport
+
+        dataset = self.get_object()
+        if not dataset.source_project_id:
+            return Response(
+                {'detail': '数据集未关联标注任务，无法获取导出格式'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        project = dataset.source_project
+        formats = DataExport.get_export_formats(project)
+        return Response(formats)
+
+    @action(detail=True, methods=['get'], url_path='export-training')
+    def export_training(self, request, pk=None):
+        """
+        按训练常用格式导出：仅包含与 export-dataset 一致的「质检通过」子任务；
+        多文件输出由 DataExport 自动打成 zip（与项目导出行为一致）。
+        """
+        from tasks.models import Task
+        from data_export.models import DataExport
+        from data_export.serializers import ExportDataSerializer, ExportParamSerializer
+
+        dataset = self.get_object()
+        if not dataset.source_project_id:
+            return Response(
+                {'detail': '数据集未关联标注任务，无法导出'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        project = dataset.source_project
+
+        query_serializer = ExportParamSerializer(data=request.GET)
+        query_serializer.is_valid(raise_exception=True)
+        export_type = query_serializer.validated_data.get('exportType') or query_serializer.validated_data.get(
+            'export_type'
+        )
+        if not export_type:
+            return Response({'detail': '缺少参数 exportType'}, status=status.HTTP_400_BAD_REQUEST)
+
+        export_type_upper = str(export_type).upper()
+        download_resources = query_serializer.validated_data['download_resources']
+        interpolate_key_frames = query_serializer.validated_data['interpolate_key_frames']
+
+        if export_type_upper.endswith('_WITH_IMAGES'):
+            download_resources = True
+
+        qc_query = Task.objects.filter(project=project).filter(
+            Q(quality_result__in=[8, 9]) | Q(quality_status__status='passed')
+        )
+        task_ids = list(qc_query.values_list('id', flat=True))
+        if not task_ids:
+            return Response(
+                {'detail': '没有可导出的质检通过样本，请确认任务中存在质检通过数据'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        tasks = []
+        for _task_ids in batch(task_ids, 1000):
+            chunk_q = Task.objects.filter(project=project, id__in=_task_ids)
+            tasks += ExportDataSerializer(
+                _dataset_export_task_queryset_prefetch(request, chunk_q),
+                many=True,
+                expand=['drafts'],
+                context={'interpolate_key_frames': interpolate_key_frames},
+            ).data
+
+        try:
+            export_file, content_type, filename = DataExport.generate_export_file(
+                project,
+                tasks,
+                export_type,
+                download_resources,
+                request.GET,
+                hostname=request.build_absolute_uri('/'),
+            )
+        except ValueError as e:
+            raise ValidationError(str(e))
+
+        fmt_slug = DataExport._normalize_export_format_for_filename(export_type)
+        ts = datetime.now().strftime('%Y-%m-%d-%H-%M')
+        base = _sanitize_dataset_export_basename(dataset.name)
+        _root, ext = os.path.splitext(filename or '')
+        if not ext:
+            ext = '.zip' if 'zip' in (content_type or '') else '.json'
+        new_filename = f'{base}_{fmt_slug}_{ts}{ext}'
+
+        r = FileResponse(export_file, as_attachment=True, content_type=content_type, filename=new_filename)
+        r['filename'] = new_filename
+        return r
 
     @action(
         detail=False,
