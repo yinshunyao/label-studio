@@ -6,9 +6,12 @@ import { pageSetToRoutes } from "../utils/routeHelpers";
 import { useAppStore } from "./AppStoreProvider";
 import { useConfig } from "./ConfigProvider";
 
-// 菜单配置 - 与 Menubar 和 Titlebar 保持一致；高质量数据集仅对管理员和超级管理员可见
+// 菜单配置 - 与 Menubar.jsx getFullMenuConfig 一致；侧栏「数据源管理」「标注成果数据集管理」为一级直达项
+const DIRECT_MENU_GROUP_KEYS = new Set(["dataAssets", "hqDataset"]);
+
 const getMenuConfig = () => [
   {
+    key: "tasksCenter",
     title: "任务管理",
     children: [
       { title: "标注模板管理", path: "/annotation-templates", page: "AnnotationTemplateManagementPage" },
@@ -17,16 +20,18 @@ const getMenuConfig = () => [
     ],
   },
   {
-    title: "数据资产",
+    key: "dataAssets",
+    title: "数据源管理",
+    path: "/data-sources",
     children: [
-      { title: "业务场景管理", path: "/business-scenarios", page: "BusinessScenariosPage" },
       { title: "数据源管理", path: "/data-sources", page: "DataSourcesPage" },
-      // 数据集管理菜单隐藏
-      // { title: "数据集管理", path: "/datasets", page: "DatasetsPage" },
+      { title: "业务场景管理", path: "/business-scenarios", page: "BusinessScenariosPage" },
     ],
   },
   {
-    title: "高质量数据集",
+    key: "hqDataset",
+    title: "标注成果数据集管理",
+    path: "/hq-dataset",
     children: [
       { title: "数据集库", path: "/hq-dataset", page: "HQDatasetPage" },
       // 临时隐藏“数据使用申请管理”菜单
@@ -34,6 +39,7 @@ const getMenuConfig = () => [
     ],
   },
   {
+    key: "systemSettings",
     title: "系统设置",
     children: [
       { title: "角色管理", path: "/roles", page: "RoleManagementPage" },
@@ -42,8 +48,7 @@ const getMenuConfig = () => [
   },
 ];
 
-// 根据路径查找对应的"一级菜单 > 二级菜单"格式标题
-// 支持功能项标题，使用"|"分隔符：一级菜单 > 二级菜单 | 功能项标题
+// 根据路径查找与侧栏选中项一致的页面标题（单段；子功能页可追加「 | 功能项」）
 const getBreadcrumbTitle = (path, originalTitle, store) => {
   // 如果原始标题已经包含"|"，说明已经格式化过了，直接返回
   if (originalTitle && typeof originalTitle === "string" && originalTitle.includes(" | ")) {
@@ -101,7 +106,7 @@ const getBreadcrumbTitle = (path, originalTitle, store) => {
 
   const MENU_CONFIG = getMenuConfig();
 
-  // 遍历菜单配置，找到匹配当前路径的菜单项
+  // 遍历菜单配置，找到匹配当前路径的菜单项；提示栏为单段文案，与侧栏当前选中项名称一致
   for (const group of MENU_CONFIG) {
     for (const child of group.children) {
       // 精确匹配或前缀匹配（确保匹配完整路径段）
@@ -109,18 +114,19 @@ const getBreadcrumbTitle = (path, originalTitle, store) => {
         path === child.path ||
         (path.startsWith(child.path) && (path[child.path.length] === undefined || path[child.path.length] === "/"))
       ) {
-        // 检查originalTitle是否与二级菜单标题不同
-        // 如果不同，且不是空字符串，则可能是功能项标题（如"任务配置"）
+        const isDirect = group.key && DIRECT_MENU_GROUP_KEYS.has(group.key);
+        const menuTitle = isDirect ? group.title : child.title;
+
+        // 检查 originalTitle 是否与当前路由页标题不同（可能为子功能页，如「任务配置」）
         if (originalTitle && originalTitle !== child.title && originalTitle.trim() !== "") {
-          // 检查是否是常见的功能项标题
           const commonActionTitles = ["任务配置", "配置任务", "创建任务", "标注", "质检", "审核"];
           const isActionTitle = commonActionTitles.some((action) => originalTitle.includes(action));
 
           if (isActionTitle || originalTitle !== group.title) {
-            return `${group.title} > ${child.title} | ${originalTitle}`;
+            return `${menuTitle} | ${originalTitle}`;
           }
         }
-        return `${group.title} > ${child.title}`;
+        return menuTitle;
       }
     }
   }
@@ -257,7 +263,7 @@ export const RoutesProvider = ({ children }) => {
             }
           }
 
-          // 只对最后一项（当前页面）应用"一级菜单 > 二级菜单"格式
+          // 只对最后一项（当前页面）应用与侧栏一致的页面标题（必要时追加「 | 功能项」）
           // 使用 location.pathname 而不是 route.path 来匹配，确保匹配当前实际路径
           const title = isLastItem ? getBreadcrumbTitle(location.pathname, originalTitle, store) : originalTitle;
           const key = route.component?.displayName ?? route.key ?? path;

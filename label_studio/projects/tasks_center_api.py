@@ -887,7 +887,8 @@ LABEL_CODE_GENERATION_PROMPT_TEMPLATE = """你将基于以下信息生成 Label 
 4) 生成代码必须符合 Label Studio 标注配置规范。
 5）一定关注"接口数据结构"中的变量名称，需要适配，不然会获取不到数据
 6) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
-7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增 <Paragraphs>，应沿用或选择更匹配的对象标签。"""
+7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增 <Paragraphs>，应沿用或选择更匹配的对象标签。
+8）html的Table支持行数据自动从Header关键字获取"""
 
 
 def _render_prompt_template(template: str, prompt_values: dict) -> str:

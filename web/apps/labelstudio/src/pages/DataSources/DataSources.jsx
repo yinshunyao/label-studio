@@ -31,7 +31,7 @@ export const DataSourcesPage = () => {
   const toastRef = useRef(toast);
   toastRef.current = toast;
 
-  useUpdatePageTitle("数据资产");
+  useUpdatePageTitle("数据源管理");
 
   // 检查是否有搜索条件
   useEffect(() => {
@@ -784,4 +784,4 @@ export const DataSourcesPage = () => {
 
 DataSourcesPage.path = "/data-sources";
 DataSourcesPage.exact = true;
-DataSourcesPage.title = "数据资产";
+DataSourcesPage.title = "数据源管理";

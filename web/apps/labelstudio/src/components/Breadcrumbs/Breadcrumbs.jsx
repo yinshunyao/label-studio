@@ -8,25 +8,27 @@ import { Dropdown } from "@humansignal/ui";
 import { Menu } from "../Menu/Menu";
 import "./Breadcrumbs.scss";
 
-// 菜单配置 - 与 Menubar 一致；高质量数据集仅对管理员和超级管理员可见
+// 菜单配置 - 与 Menubar 一致；侧栏一级直达项「数据源管理」「标注成果数据集管理」需带 path 供标题解析
 const getMenuConfig = () => [
   {
     title: "任务管理",
     children: [
       { title: "标注模板管理", path: "/annotation-templates" },
+      { title: "模型服务管理", path: "/model-services" },
       { title: "任务中心", path: "/tasks-center" },
     ],
   },
   {
-    title: "数据资产",
+    title: "数据源管理",
+    path: "/data-sources",
     children: [
       { title: "数据源管理", path: "/data-sources" },
-      // 数据集管理菜单隐藏
-      // { title: "数据集管理", path: "/datasets" },
+      { title: "业务场景管理", path: "/business-scenarios" },
     ],
   },
   {
-    title: "高质量数据集",
+    title: "标注成果数据集管理",
+    path: "/hq-dataset",
     children: [
       { title: "数据集库", path: "/hq-dataset" },
       // 临时隐藏“数据使用申请管理”菜单
@@ -47,8 +49,7 @@ const findMenuPath = (menuTitle) => {
   const MENU_CONFIG = getMenuConfig();
   for (const group of MENU_CONFIG) {
     if (group.title === menuTitle) {
-      // 一级菜单没有路径，返回null
-      return null;
+      return group.path ?? null;
     }
     for (const child of group.children) {
       if (child.title === menuTitle) {
