@@ -8,12 +8,13 @@ import "./DataSourceConfigModal.scss";
 
 const rootClass = cn("data-source-config-modal");
 
-const STEPS = [
-  { id: 1, title: "基本信息", icon: "📝" },
-  { id: 2, title: "存储类型选择", icon: "💾" },
-  { id: 3, title: "连接配置", icon: "🔗" },
-  { id: 4, title: "数据源预览与确认", icon: "👁️" },
-  { id: 5, title: "数据源文件选择", icon: "📋" },
+/** Standard 5-step wizard template (internal wizardStep 1–5). */
+const STANDARD_WIZARD_STEPS = [
+  { wizardStep: 1, title: "基本信息", icon: "📝" },
+  { wizardStep: 2, title: "存储类型选择", icon: "💾" },
+  { wizardStep: 3, title: "连接配置", icon: "🔗" },
+  { wizardStep: 4, title: "数据源预览与确认", icon: "👁️" },
+  { wizardStep: 5, title: "数据源文件选择", icon: "📋" },
 ];
 
 // 存储类型配置
@@ -38,6 +39,13 @@ const STORAGE_TYPES = [
     category: "平台接入",
     description: "通过HTTP接口按时间范围增量拉取",
     icon: "🏛️",
+  },
+  {
+    id: "api_interface",
+    name: "数据接口接入",
+    category: "平台接入",
+    description: "被动接收外部系统 HTTP POST 推送的数据与预标注",
+    icon: "🔌",
   },
   {
     id: "minio",
@@ -76,6 +84,75 @@ const BOOLEAN_OPTIONS = [
   { value: false, label: "否" },
 ];
 
+const PREANNOTATION_FORMAT_OPTIONS = [
+  { value: "native_json", label: "JSON/JSONL（原生格式）" },
+  { value: "coco", label: "COCO" },
+  { value: "yolo", label: "YOLO txt" },
+  { value: "voc", label: "Pascal VOC" },
+];
+
+const ANNOTATION_TEMPLATE_OPTIONS = [
+  { value: "object_detection", label: "目标检测（边界框）" },
+  { value: "image_classification", label: "图像分类" },
+  { value: "semantic_segmentation", label: "语义分割（多边形）" },
+  { value: "instance_segmentation", label: "实例分割（画笔）" },
+  { value: "keypoint_detection", label: "关键点检测" },
+];
+
+const coerceHasPreannotation = (config) => {
+  if (!config) return false;
+  if (Object.prototype.hasOwnProperty.call(config, "has_preannotation")) {
+    return !!config.has_preannotation;
+  }
+  return !!String(config.preannotation_format || "").trim();
+};
+
+const buildApiInterfaceExampleRequest = (config = {}) => ({
+  has_preannotation: coerceHasPreannotation(config),
+  preannotation_format: config.preannotation_format || "native_json",
+  annotation_template: config.annotation_template || "object_detection",
+});
+
+const isApiInterfaceStorage = (storageType) => storageType === "api_interface";
+const isPassiveIngestStorage = (storageType) =>
+  storageType === "governance_platform" || storageType === "api_interface";
+
+/** Visible steps for passive-ingest types (skip preview + file-selection sidebar steps). */
+const PASSIVE_INGEST_FINAL_STEP = {
+  api_interface: { title: "确认与推送范例", icon: "✅" },
+  governance_platform: { title: "预览与确认", icon: "👁️" },
+};
+
+const getVisibleWizardSteps = (storageType) => {
+  if (isPassiveIngestStorage(storageType)) {
+    const finalMeta =
+      PASSIVE_INGEST_FINAL_STEP[storageType] || PASSIVE_INGEST_FINAL_STEP.api_interface;
+    return [
+      STANDARD_WIZARD_STEPS[0],
+      STANDARD_WIZARD_STEPS[1],
+      STANDARD_WIZARD_STEPS[2],
+      { wizardStep: 4, title: finalMeta.title, icon: finalMeta.icon },
+    ];
+  }
+  return STANDARD_WIZARD_STEPS;
+};
+
+const getWizardStepMeta = (storageType, wizardStep) =>
+  getVisibleWizardSteps(storageType).find((s) => s.wizardStep === wizardStep);
+
+const getVisibleStepPosition = (storageType, wizardStep) => {
+  const steps = getVisibleWizardSteps(storageType);
+  const index = steps.findIndex((s) => s.wizardStep === wizardStep);
+  return index >= 0 ? index + 1 : wizardStep;
+};
+
+const generateIngestToken = () => {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID().replace(/-/g, "");
+  }
+  return `ingest_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+};
+
 export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true }) => {
   const api = React.useContext(ApiContext);
   const toast = useToast();
@@ -100,6 +177,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewNeedsDraft, setPreviewNeedsDraft] = useState(false); // SFTP/FTP/MinIO 新建时需先保存草稿才能预览
   const [governancePreviewError, setGovernancePreviewError] = useState("");
+  const [apiExampleBody, setApiExampleBody] = useState(null);
+  const [loadingApiExample, setLoadingApiExample] = useState(false);
+  const [pushInfo, setPushInfo] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -246,10 +326,18 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 处理字段变化
   const handleFieldChange = (field, value) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
+    setFormData((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field === "storage_type" && value === "api_interface") {
+        const cfg = { ...(prev.connection_config || {}) };
+        if (!cfg.ingest_token) cfg.ingest_token = generateIngestToken();
+        if (!Object.prototype.hasOwnProperty.call(cfg, "has_preannotation")) {
+          cfg.has_preannotation = false;
+        }
+        next.connection_config = cfg;
+      }
+      return next;
+    });
     // 清除该字段的错误
     if (errors[field]) {
       setErrors((prev) => {
@@ -264,6 +352,25 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const handleConnectionConfigChange = (field, value) => {
     if (field === "file_filter") {
       fileFilterManualRef.current = true;
+    }
+    if (
+      formData.storage_type === "api_interface" &&
+      ["preannotation_format", "has_preannotation", "annotation_template"].includes(field)
+    ) {
+      const nextConfig = {
+        ...formData.connection_config,
+        [field]: value,
+      };
+      if (field === "has_preannotation" && value) {
+        if (!nextConfig.preannotation_format) nextConfig.preannotation_format = "native_json";
+        if (!nextConfig.annotation_template) nextConfig.annotation_template = "object_detection";
+      }
+      loadApiInterfaceExample(nextConfig);
+      setFormData((prev) => ({
+        ...prev,
+        connection_config: nextConfig,
+      }));
+      return;
     }
     setFormData((prev) => ({
       ...prev,
@@ -408,7 +515,17 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     }
   }, [currentStep, formData.storage_type]);
 
+  // 切换存储类型时，若当前步骤超出该类型的可见步骤范围则回退
   useEffect(() => {
+    const maxStep =
+      getVisibleWizardSteps(formData.storage_type).slice(-1)[0]?.wizardStep ?? 5;
+    setCurrentStep((prev) => (prev > maxStep ? maxStep : prev));
+  }, [formData.storage_type]);
+
+  useEffect(() => {
+    if (currentStep === 3 && formData.storage_type === "api_interface") {
+      loadApiInterfaceExample(formData.connection_config);
+    }
     if (formData.storage_type !== "governance_platform") return;
     const defaults = getGovernanceDefaultRange();
     const config = formData.connection_config || {};
@@ -624,6 +741,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       if (isEditMode && dataSource && !formData.name) {
         return;
       }
+      if (isApiInterfaceStorage(formData.storage_type)) {
+        const sourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+        if (sourceId) loadApiInterfacePushInfo(sourceId);
+        return;
+      }
       const cfg = formData.connection_config || {};
       // 本地存储恢复 server_path；网络存储恢复草稿中的 preview_path；否则从根目录开始
       const initialPath = formData.storage_type === "local"
@@ -687,6 +809,14 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         if (!formData.connection_config?.server_path) {
           newErrors.server_path = "上传地址未生成，请先上传文件";
         }
+      } else if (formData.storage_type === "api_interface") {
+        if (coerceHasPreannotation(config)) {
+          const fmt = (config.preannotation_format || "").trim();
+          if (!fmt) newErrors.preannotation_format = "请选择预标注格式";
+          if (fmt === "native_json" && !(config.annotation_template || "").trim()) {
+            newErrors.annotation_template = "请选择标注模板类型";
+          }
+        }
       } else if (formData.storage_type === "governance_platform") {
         const apiUrl = (config.api_url || "").trim();
         const startTime = (config.start_time || "").trim();
@@ -703,6 +833,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       if (!confirmed) {
         newErrors.confirmed = "请确认信息无误";
       }
+      if (isApiInterfaceStorage(formData.storage_type) && !formData.connection_config?.ingest_token) {
+        newErrors.ingest_token = "缺少接入令牌，请返回上一步重新选择存储类型";
+      }
     } else if (step === 5) {
       if (!formData.data_structure) {
         newErrors.data_structure = "请选择数据结构";
@@ -718,12 +851,19 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     return Object.keys(newErrors).length === 0;
   };
 
+  const visibleWizardSteps = getVisibleWizardSteps(formData.storage_type);
+  const maxWizardStep =
+    visibleWizardSteps[visibleWizardSteps.length - 1]?.wizardStep ?? 5;
+  const totalVisibleSteps = visibleWizardSteps.length;
+  const currentVisiblePosition = getVisibleStepPosition(formData.storage_type, currentStep);
+  const currentStepMeta = getWizardStepMeta(formData.storage_type, currentStep);
+
   // 下一步
   const handleNext = () => {
     if (!validateStep(currentStep)) {
       return;
     }
-    if (currentStep < 5) {
+    if (currentStep < maxWizardStep) {
       setCurrentStep(currentStep + 1);
     }
   };
@@ -732,6 +872,66 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const handlePrev = () => {
     if (currentStep > 1) {
       setCurrentStep(currentStep - 1);
+    }
+  };
+
+  const loadApiInterfaceExample = async (configOrFormat) => {
+    const config =
+      typeof configOrFormat === "object" && configOrFormat !== null
+        ? configOrFormat
+        : formData.connection_config || {};
+    const requestBody = buildApiInterfaceExampleRequest(config);
+    setLoadingApiExample(true);
+    try {
+      const result = await api.callApi("dataSourceApiInterfaceExample", {
+        body: requestBody,
+        suppressError: true,
+      });
+      const body = result?.example_body ?? result?.response?.example_body ?? null;
+      setApiExampleBody(body);
+    } catch (error) {
+      const base = window.APP_SETTINGS?.hostname || window.location.origin;
+      const response = await fetch(`${base}/api/data-sources/sources/api-interface-example/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(requestBody),
+      });
+      const data = await response.json().catch(() => ({}));
+      setApiExampleBody(data?.example_body || null);
+    } finally {
+      setLoadingApiExample(false);
+    }
+  };
+
+  const buildApiInterfacePushUrl = () => {
+    const token = formData.connection_config?.ingest_token || "";
+    const base = window.APP_SETTINGS?.hostname || window.location.origin;
+    return `${base}/api/data-sources/ingest/${token || "{ingest_token}"}/`;
+  };
+
+  const buildApiInterfacePushExampleText = () => {
+    const url = pushInfo?.url || buildApiInterfacePushUrl();
+    const exampleBody = pushInfo?.example_body || apiExampleBody || { tasks: [] };
+    return [
+      "POST " + url,
+      "Content-Type: application/json",
+      "",
+      JSON.stringify(exampleBody, null, 2),
+    ].join("\n");
+  };
+
+  const loadApiInterfacePushInfo = async (sourceId) => {
+    if (!sourceId) return;
+    try {
+      const result = await api.callApi("dataSourcePushInfo", {
+        params: { id: sourceId },
+        suppressError: true,
+      });
+      const payload = result?.response ?? result ?? null;
+      if (payload?.url) setPushInfo(payload);
+    } catch (error) {
+      console.warn("Failed to load push info:", error);
     }
   };
 
@@ -1452,7 +1652,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   // 处理保存（完成）- 在步骤5点击“确认并创建”
   const handleSave = async () => {
     // 防止通过右侧步骤导航跳转绕过前置校验：按顺序校验，失败时回跳并提示
-    const requiredSteps = formData.storage_type === "governance_platform" ? [1, 2, 3, 4] : [1, 2, 3, 4, 5];
+    const requiredSteps = isPassiveIngestStorage(formData.storage_type) ? [1, 2, 3, 4] : [1, 2, 3, 4, 5];
     for (const step of requiredSteps) {
       if (!validateStep(step)) {
         setCurrentStep(step);
@@ -1464,7 +1664,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       }
     }
 
-    if (formData.storage_type === "governance_platform") {
+    if (isApiInterfaceStorage(formData.storage_type)) {
+      // 被动接入：无需预览文件，确认后即可发布
+    } else if (formData.storage_type === "governance_platform") {
       if (loadingPreview) {
         toast?.show({
           message: "预览加载中，请稍后再试",
@@ -1612,30 +1814,34 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 渲染步骤导航（右侧纵向）
   const renderStepNavigation = () => {
+    const currentPos = getVisibleStepPosition(formData.storage_type, currentStep);
+
     return (
       <div className={rootClass.elem("steps").mod({ vertical: true }).toClassName()}>
-        {STEPS.map((step, index) => {
-          const isActive = currentStep === step.id;
-          const isCompleted = currentStep > step.id;
+        {visibleWizardSteps.map((step, index) => {
+          const visibleIndex = index + 1;
+          const isActive = currentStep === step.wizardStep;
+          const isCompleted = currentPos > visibleIndex;
 
           return (
             <div
-              key={step.id}
+              key={step.wizardStep}
               className={rootClass
                 .elem("step")
                 .mod({ active: isActive, completed: isCompleted, clickable: true })
                 .toClassName()}
               onClick={() => {
-                // 允许点击任意步骤进行跳转
-                setCurrentStep(step.id);
+                setCurrentStep(step.wizardStep);
               }}
               style={{ cursor: "pointer" }}
             >
               <div className={rootClass.elem("step-content-wrapper")}>
-                <div className={rootClass.elem("step-number")}>{step.id}</div>
+                <div className={rootClass.elem("step-number")}>{visibleIndex}</div>
                 <div className={rootClass.elem("step-info")}>
                   <div className={rootClass.elem("step-title")}>{step.title}</div>
-                  <div className={rootClass.elem("step-index")}>{step.id}/5</div>
+                  <div className={rootClass.elem("step-index")}>
+                    {visibleIndex}/{totalVisibleSteps}
+                  </div>
                 </div>
               </div>
             </div>
@@ -2159,6 +2365,81 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           </div>
         )}
 
+        {formData.storage_type === "api_interface" && (
+          <div className={rootClass.elem("connection-form")}>
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("checkbox-label")}>
+                <input
+                  type="checkbox"
+                  checked={coerceHasPreannotation(config)}
+                  onChange={(e) => handleConnectionConfigChange("has_preannotation", e.target.checked)}
+                  className={rootClass.elem("checkbox")}
+                />
+                <span>包含预标注信息</span>
+              </label>
+              <div className={rootClass.elem("form-hint")}>
+                关闭时仅推送原始数据（tasks 中只需 data 字段）；开启后需选择预标注格式与标注模板类型
+              </div>
+            </div>
+            {coerceHasPreannotation(config) && (
+              <>
+                <div className={rootClass.elem("form-group")}>
+                  <label className={rootClass.elem("form-label")}>
+                    预标注格式 <span className={rootClass.elem("required")}>*</span>
+                  </label>
+                  <div className={rootClass.elem("select-wrapper")}>
+                    <Select
+                      value={config.preannotation_format || "native_json"}
+                      onChange={(value) => handleConnectionConfigChange("preannotation_format", value)}
+                      options={PREANNOTATION_FORMAT_OPTIONS}
+                      placeholder="请选择预标注格式"
+                    />
+                  </div>
+                  <div className={rootClass.elem("form-hint")}>
+                    原生 JSON 格式下，范例中的 result 结构随标注模板类型变化；COCO/YOLO/VOC 需先转换为平台任务 JSON
+                  </div>
+                  {errors.preannotation_format && (
+                    <div className={rootClass.elem("error-message")}>{errors.preannotation_format}</div>
+                  )}
+                </div>
+                {(config.preannotation_format || "native_json") === "native_json" && (
+                  <div className={rootClass.elem("form-group")}>
+                    <label className={rootClass.elem("form-label")}>
+                      标注模板类型 <span className={rootClass.elem("required")}>*</span>
+                    </label>
+                    <div className={rootClass.elem("select-wrapper")}>
+                      <Select
+                        value={config.annotation_template || "object_detection"}
+                        onChange={(value) => handleConnectionConfigChange("annotation_template", value)}
+                        options={ANNOTATION_TEMPLATE_OPTIONS}
+                        placeholder="请选择标注模板类型"
+                      />
+                    </div>
+                    <div className={rootClass.elem("form-hint")}>
+                      定义预标注对应的标注任务类型（如边界框对应目标检测、多边形对应语义分割）
+                    </div>
+                    {errors.annotation_template && (
+                      <div className={rootClass.elem("error-message")}>{errors.annotation_template}</div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+            <div className={rootClass.elem("step-section")}>
+              <Typography variant="h5" className={rootClass.elem("section-title")}>
+                上报数据 API 范例预览
+              </Typography>
+              {loadingApiExample ? (
+                <div className={rootClass.elem("loading-state")}>加载范例中...</div>
+              ) : (
+                <pre className={rootClass.elem("code-preview")} style={{ maxHeight: 320, overflow: "auto" }}>
+                  {JSON.stringify(apiExampleBody || { tasks: [] }, null, 2)}
+                </pre>
+              )}
+            </div>
+          </div>
+        )}
+
         {formData.storage_type === "governance_platform" && (
           <div className={rootClass.elem("connection-form")}>
             <div className={rootClass.elem("form-group")}>
@@ -2421,6 +2702,72 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 渲染步骤4：数据集预览与确认
   const renderStep4 = () => {
+    if (isApiInterfaceStorage(formData.storage_type)) {
+      const pushUrl = pushInfo?.url || buildApiInterfacePushUrl();
+      return (
+        <div className={rootClass.elem("step-form")}>
+          <div className={rootClass.elem("step-section")}>
+            <Typography variant="h5" className={rootClass.elem("section-title")}>
+              1. 数据推送接口（被动接收）
+            </Typography>
+            <Typography variant="body2" style={{ marginBottom: 8 }}>
+              外部系统通过 HTTP POST 向平台推送数据，无需预览或选择远端文件。
+            </Typography>
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>请求方法</label>
+              <Input type="text" value="POST" readOnly />
+            </div>
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>URL 地址</label>
+              <Input type="text" value={pushUrl} readOnly />
+            </div>
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("form-label")}>RESTful 请求范例</label>
+              <pre className={rootClass.elem("code-preview")} style={{ maxHeight: 360, overflow: "auto" }}>
+                {buildApiInterfacePushExampleText()}
+              </pre>
+              <Button
+                variant="ghost"
+                size="small"
+                onClick={() => {
+                  navigator.clipboard?.writeText(buildApiInterfacePushExampleText());
+                  toast?.show({ message: "已复制推送范例", type: ToastType.success });
+                }}
+              >
+                复制推送范例
+              </Button>
+            </div>
+            {!isEditMode && !tempDataSourceId && (
+              <Typography variant="body2" className={rootClass.elem("form-hint")}>
+                保存草稿或创建后将固定接入令牌；当前展示为预生成令牌，创建后仍有效。
+              </Typography>
+            )}
+          </div>
+          <div className={rootClass.elem("step-section")}>
+            <Typography variant="h5" className={rootClass.elem("section-title")}>
+              2. 最终确认
+            </Typography>
+            <div className={rootClass.elem("form-group")}>
+              <label className={rootClass.elem("checkbox-label")}>
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                  className={rootClass.elem("checkbox")}
+                />
+                <span>
+                  我已确认以上信息无误，并知晓如何通过 HTTP POST 推送数据。{" "}
+                  <span className={rootClass.elem("required")}>*</span>
+                </span>
+              </label>
+              {errors.confirmed && <div className={rootClass.elem("error-message")}>{errors.confirmed}</div>}
+              {errors.ingest_token && <div className={rootClass.elem("error-message")}>{errors.ingest_token}</div>}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className={rootClass.elem("step-form")}>
         <div className={rootClass.elem("step-section")}>
@@ -2550,7 +2897,13 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 渲染步骤5：数据源文件选择
   const renderStep5 = () => {
-    if (formData.storage_type === "governance_platform") {
+    if (isPassiveIngestStorage(formData.storage_type)) {
+      const title =
+        formData.storage_type === "api_interface" ? "数据接口接入发布说明" : "数据治理平台发布说明";
+      const description =
+        formData.storage_type === "api_interface"
+          ? "该模式无需手动文件选择。确认创建后数据源即进入待推送状态，外部系统可按上方 HTTP POST 范例上报数据。"
+          : "该模式无需手动文件选择。点击“确认并创建”后系统将异步启动分页拉取任务，并自动同步数据源文件记录。";
       return (
         <div className={rootClass.elem("step-form")}>
           <div className={rootClass.elem("step-section")}>
@@ -2577,11 +2930,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           </div>
           <div className={rootClass.elem("step-section")}>
             <Typography variant="h5" className={rootClass.elem("section-title")}>
-              数据治理平台发布说明
+              {title}
             </Typography>
-            <Typography variant="body2">
-              该模式无需手动文件选择。点击“确认并创建”后系统将异步启动分页拉取任务，并自动同步数据源文件记录。
-            </Typography>
+            <Typography variant="body2">{description}</Typography>
           </div>
         </div>
       );
@@ -2777,13 +3128,19 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             <div className={rootClass.elem("step-content").toClassName()}>
               <div className={rootClass.elem("step-header").toClassName()}>
                 <Typography variant="h4" className={rootClass.elem("step-header-title")}>
-                  步骤{currentStep}/5：{STEPS[currentStep - 1]?.title || ""}
+                  步骤{currentVisiblePosition}/{totalVisibleSteps}：{currentStepMeta?.title || ""}
                 </Typography>
                 <Typography variant="body2" className={rootClass.elem("step-description")}>
                   {currentStep === 1 && "完成数据源基础信息录入，明确数据源定位（*为必填项）"}
                   {currentStep === 2 && "选择数据源所在的存储位置类型（*为必填项）"}
-                  {currentStep === 3 && "配置所选存储类型的连接凭证与路径，确保平台能访问数据（*为必填项）"}
-                  {currentStep === 4 && "预览可访问的数据文件列表，并最终确认创建（*为必填项）"}
+                  {currentStep === 3 &&
+                    (isApiInterfaceStorage(formData.storage_type)
+                      ? "配置是否包含预标注并预览上报 API 范例（开启预标注时 * 为必填项）"
+                      : "配置所选存储类型的连接凭证与路径，确保平台能访问数据（*为必填项）")}
+                  {currentStep === 4 &&
+                    (isApiInterfaceStorage(formData.storage_type)
+                      ? "确认数据源并复制 HTTP POST 数据推送范例（*为必填项）"
+                      : "预览可访问的数据文件列表，并最终确认创建（*为必填项）")}
                   {currentStep === 5 && "设置数据结构（6项下拉），并选择要纳入数据源的文件（*为必填项）"}
                 </Typography>
               </div>
@@ -2804,7 +3161,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
               >
                 保存草稿
               </Button>
-              {currentStep < 5 ? (
+              {currentStep < maxWizardStep ? (
                 <Button variant="primary" onClick={handleNext} disabled={saving}>
                   下一步
                 </Button>

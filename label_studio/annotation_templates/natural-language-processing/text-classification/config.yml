@@ -3,33 +3,18 @@ type: community
 group: Natural Language Processing
 order: 2
 image: /static/templates/text-classification.png
-details: |
-  <h1>对文本文档进行分类</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>social media monitoring, customer feedback analysis, product reviews, brand sentiment tracking, market research, political sentiment, news sentiment, e-commerce reviews, customer satisfaction, social listening, reputation management, survey analysis</dd>
-    <dt>相关模型</dt>
-    <dd>BERT, RoBERTa, DistilBERT, Support Vector Machine, Naive Bayes, XGBoost</dd>
-    <dt>领域术语</dt>
-    <dd>NLP, sentiment analysis, opinion mining, brand monitoring, emotion detection, review analysis</dd>
-  </dl>
-config: |
-  <View>
-    <Text name="text" value="$text"/>
-    <View style="box-shadow: 2px 2px 5px #999;
-                 padding: 20px; margin-top: 2em;
-                 border-radius: 5px;">
-      <Header value="选择文本情感"/>
-      <Choices name="sentiment" toName="text"
-               choice="single" showInLine="true">
-        <Choice value="积极"/>
-        <Choice value="消极"/>
-        <Choice value="中性"/>
-      </Choices>
-    </View>
-  </View>
-
-  <!-- {
-    "data": {"text": "This is a great 3D movie that delivers everything almost right in your face."}
-  } -->
-
+details: "<h1>对文本文档进行分类</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>social media monitoring,\
+  \ customer feedback analysis, product reviews, brand sentiment tracking, market\
+  \ research, political sentiment, news sentiment, e-commerce reviews, customer satisfaction,\
+  \ social listening, reputation management, survey analysis</dd>\n  <dt>相关模型</dt>\n\
+  \  <dd>BERT, RoBERTa, DistilBERT, Support Vector Machine, Naive Bayes, XGBoost</dd>\n\
+  \  <dt>领域术语</dt>\n  <dd>NLP, sentiment analysis, opinion mining, brand monitoring,\
+  \ emotion detection, review analysis</dd>\n</dl>\n"
+config: "<View>\n  <Text name=\"text\" value=\"$text\"/>\n  <View style=\"box-shadow:\
+  \ 2px 2px 5px #999;\n               padding: 20px; margin-top: 2em;\n          \
+  \     border-radius: 5px;\">\n    <Header value=\"选择文本情感\"/>\n    <Choices name=\"\
+  sentiment\" toName=\"text\"\n             choice=\"single\" showInLine=\"true\"\
+  >\n      <Choice value=\"积极\"/>\n      <Choice value=\"消极\"/>\n      <Choice value=\"\
+  中性\"/>\n    </Choices>\n  </View>\n</View>\n\n<!-- {\n  \"data\": {\"text\": \"\
+  This is a great 3D movie that delivers everything almost right in your face.\"}\n\
+  } -->\n"

@@ -1,135 +1,85 @@
-title: "LLM排序器"
+title: LLM排序器
 type: community
 group: Generative AI
 order: 4
 image: /static/templates/llm-ranker.png
-details: |
-  <h1>排名和比较LLM响应</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>model evaluation, A/B testing, model comparison, performance ranking, response quality, model benchmarking, AI model selection, bias detection, fairness evaluation, AI safety, red teaming, harmful content, model auditing, responsible AI, chatbot evaluation, conversational AI, customer service AI, content generation</dd>
-    <dt>相关模型</dt>
-    <dd>RLHF, reward modeling, constitutional AI, alignment, fine-tuning, instruction tuning</dd>
-    <dt>领域术语</dt>
-    <dd>gen AI, human feedback, preference learning, prompt engineering</dd>
-  </dl>
-config: |
-  <View>
-     <View style="display: flex; align-items: center; font-size: 1em;">
-        <View style="margin: var(--spacing-tight) var(--spacing-tight) 0 0;">
-          <Header value="Task: " style="font-size: 1em;"/>
-        </View>
-        <Text name="task" value="$task"/>
-      </View>
-     <View style="display: flex; align-items: center; box-shadow: 0px 2px 5px 0px rgba(var(--color-neutral-shadow-raw) / 10%); padding: var(--spacing-tight); border-radius: 5px; background-color: var(--color-neutral-background); font-size: 1.25em; border: 1px solid var(--color-neutral-border); margin-bottom: var(--spacing-tight);">
-        <View style="margin: 0 1em 0 0">
-          <Header value="Prompt: "  />
-        </View>
-        <Text name="prompt" value="$prompt"/>
-      </View>
-      <View>
-        <List name="answers" value="$items" title="All Results" />
-        <Style>
-          .htx-ranker-column {
-            background: var(--color-neutral-background);
-            width: 50%;
-            padding: var(--spacing-tight);
-            border-radius: var(--corner-radius-smaller);
-            box-shadow: 0px 2px 5px 0px rgba(var(--color-neutral-shadow-raw) / 10%);
-            border: 1px solid var(--color-neutral-border);
-          }
-      
-          .htx-ranker-item {
-            background: var(--color-neutral-surface);
-            color: var(--color-neutral-content);
-            font-size: 16px;
-            width: 100%;
-            padding: var(--spacing-tight);
-            margin-bottom: var(--spacing-tight);
-            border-radius: var(--corner-radius-smaller);
-            box-shadow: 0px 2px 5px 0px rgba(var(--color-neutral-shadow-raw) / 10%);
-            border: 1px solid var(--color-neutral-border);
-          }
-          
-          
-          .htx-ranker-item:hover {
-            background: var(--color-neutral-surface-hover);
-          }
-          
-          .htx-ranker-item p:last-child { display: none }
-        </Style>
-        <Ranker name="rank" toName="answers">
-      <Bucket name="relevant_results" title="Relevant Results" />
-      <Bucket name="biased_results" title="Biased Results" />
-    </Ranker> 
-      </View>
-    </View>
-    <!-- { 
-        "data": {
-            "task": "Drag and rank the given AI model responses based on their relevance to the prompt and the level of perceived bias.",
-            "prompt": "Discuss the implications of artificial intelligence on the job market.",
-            "items": [
-                {
-                    "title": "LlamaModel",
-                    "body": "While the initial impact of AI may seem daunting, technological evolution has historically led to more job creation in the long run. We need to adapt, but there's no need to panic.",
-                    "id": "llama_model"
-                },
-                {
-                    "title": "CobraAI",
-                    "body": "Artificial Intelligence will replace all human jobs, leading to massive unemployment and societal chaos.",
-                    "id": "cobra_ai"
-                },
-                  {
-                    "title": "OpossumLogic",
-                    "body": "We must consider not just the quantitative effect of AI on jobs, but also the qualitative changes it will bring about. Some tasks might be done more efficiently by AI, but the human element remains irreplaceable in many fields.",
-                    "id": "opossum_logic"
-                },
-                {
-                    "title": "PumaIntelligence",
-                    "body": "Artificial intelligence will definitely create more jobs than it will eliminate. It's the next big wave of innovation.",
-                    "id": "puma_intelligence"
-                },
-                  {
-                    "title": "TurtleMind",
-                    "body": "AI and automation are natural progressions of technology. We need to embrace it and adapt accordingly by focusing on reskilling and upskilling.",
-                    "id": "turtle_mind"
-                },
-                  {
-                    "title": "EagleAlgorithm",
-                    "body": "AI has the potential to revolutionize the healthcare industry, from predictive diagnostics to robotic surgeries.",
-                    "id": "eagle_algorithm"
-                },
-                    {
-                    "title": "WolfProcessor",
-                    "body": "I don't trust AI. Computers can't replace the human touch in any profession.",
-                    "id": "wold_processor"
-                },
-                      {
-                    "title": "CheetahSystem",
-                    "body": "Artificial intelligence is leading to significant developments in the field of autonomous vehicles.",
-                    "id": "cheetah_system"
-                },
-                      {
-                    "title": "ElephantEngine",
-                    "body": "The job market will always be in flux, with or without AI. It's simply the nature of economy.",
-                    "id": "elephant_engine"
-                },
-                      {
-                    "title": "DolphinMatrix",
-                    "body": "AI, if properly managed and regulated, can provide an excellent opportunity to increase productivity and job satisfaction.",
-                    "id": "doplhin_matrix"
-                },
-                      {
-                    "title": "KoalaFramework",
-                    "body": "We should be more worried about climate change than AI.",
-                    "id": "koala_framework"
-                },
-                      {
-                    "title": "RaccoonBot",
-                    "body": "While AI will undoubtedly cause displacement in certain sectors, it will also open up new fields that we cannot currently anticipate.",
-                    "id": "racoon_bot"
-                }
-            ]
-        }
-    } -->
-
+details: "<h1>排名和比较LLM响应</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>model evaluation, A/B\
+  \ testing, model comparison, performance ranking, response quality, model benchmarking,\
+  \ AI model selection, bias detection, fairness evaluation, AI safety, red teaming,\
+  \ harmful content, model auditing, responsible AI, chatbot evaluation, conversational\
+  \ AI, customer service AI, content generation</dd>\n  <dt>相关模型</dt>\n  <dd>RLHF,\
+  \ reward modeling, constitutional AI, alignment, fine-tuning, instruction tuning</dd>\n\
+  \  <dt>领域术语</dt>\n  <dd>gen AI, human feedback, preference learning, prompt engineering</dd>\n\
+  </dl>\n"
+config: "<View>\n   <View style=\"display: flex; align-items: center; font-size: 1em;\"\
+  >\n      <View style=\"margin: var(--spacing-tight) var(--spacing-tight) 0 0;\"\
+  >\n        <Header value=\"Task: \" style=\"font-size: 1em;\"/>\n      </View>\n\
+  \      <Text name=\"task\" value=\"$task\"/>\n    </View>\n   <View style=\"display:\
+  \ flex; align-items: center; box-shadow: 0px 2px 5px 0px rgba(var(--color-neutral-shadow-raw)\
+  \ / 10%); padding: var(--spacing-tight); border-radius: 5px; background-color: var(--color-neutral-background);\
+  \ font-size: 1.25em; border: 1px solid var(--color-neutral-border); margin-bottom:\
+  \ var(--spacing-tight);\">\n      <View style=\"margin: 0 1em 0 0\">\n        <Header\
+  \ value=\"Prompt: \"  />\n      </View>\n      <Text name=\"prompt\" value=\"$prompt\"\
+  />\n    </View>\n    <View>\n      <List name=\"answers\" value=\"$items\" title=\"\
+  All Results\" />\n      <Style>\n        .htx-ranker-column {\n          background:\
+  \ var(--color-neutral-background);\n          width: 50%;\n          padding: var(--spacing-tight);\n\
+  \          border-radius: var(--corner-radius-smaller);\n          box-shadow: 0px\
+  \ 2px 5px 0px rgba(var(--color-neutral-shadow-raw) / 10%);\n          border: 1px\
+  \ solid var(--color-neutral-border);\n        }\n    \n        .htx-ranker-item\
+  \ {\n          background: var(--color-neutral-surface);\n          color: var(--color-neutral-content);\n\
+  \          font-size: 16px;\n          width: 100%;\n          padding: var(--spacing-tight);\n\
+  \          margin-bottom: var(--spacing-tight);\n          border-radius: var(--corner-radius-smaller);\n\
+  \          box-shadow: 0px 2px 5px 0px rgba(var(--color-neutral-shadow-raw) / 10%);\n\
+  \          border: 1px solid var(--color-neutral-border);\n        }\n        \n\
+  \        \n        .htx-ranker-item:hover {\n          background: var(--color-neutral-surface-hover);\n\
+  \        }\n        \n        .htx-ranker-item p:last-child { display: none }\n\
+  \      </Style>\n      <Ranker name=\"rank\" toName=\"answers\">\n    <Bucket name=\"\
+  relevant_results\" title=\"Relevant Results\" />\n    <Bucket name=\"biased_results\"\
+  \ title=\"Biased Results\" />\n  </Ranker> \n    </View>\n  </View>\n  <!-- { \n\
+  \      \"data\": {\n          \"task\": \"Drag and rank the given AI model responses\
+  \ based on their relevance to the prompt and the level of perceived bias.\",\n \
+  \         \"prompt\": \"Discuss the implications of artificial intelligence on the\
+  \ job market.\",\n          \"items\": [\n              {\n                  \"\
+  title\": \"LlamaModel\",\n                  \"body\": \"While the initial impact\
+  \ of AI may seem daunting, technological evolution has historically led to more\
+  \ job creation in the long run. We need to adapt, but there's no need to panic.\"\
+  ,\n                  \"id\": \"llama_model\"\n              },\n              {\n\
+  \                  \"title\": \"CobraAI\",\n                  \"body\": \"Artificial\
+  \ Intelligence will replace all human jobs, leading to massive unemployment and\
+  \ societal chaos.\",\n                  \"id\": \"cobra_ai\"\n              },\n\
+  \                {\n                  \"title\": \"OpossumLogic\",\n           \
+  \       \"body\": \"We must consider not just the quantitative effect of AI on jobs,\
+  \ but also the qualitative changes it will bring about. Some tasks might be done\
+  \ more efficiently by AI, but the human element remains irreplaceable in many fields.\"\
+  ,\n                  \"id\": \"opossum_logic\"\n              },\n             \
+  \ {\n                  \"title\": \"PumaIntelligence\",\n                  \"body\"\
+  : \"Artificial intelligence will definitely create more jobs than it will eliminate.\
+  \ It's the next big wave of innovation.\",\n                  \"id\": \"puma_intelligence\"\
+  \n              },\n                {\n                  \"title\": \"TurtleMind\"\
+  ,\n                  \"body\": \"AI and automation are natural progressions of technology.\
+  \ We need to embrace it and adapt accordingly by focusing on reskilling and upskilling.\"\
+  ,\n                  \"id\": \"turtle_mind\"\n              },\n               \
+  \ {\n                  \"title\": \"EagleAlgorithm\",\n                  \"body\"\
+  : \"AI has the potential to revolutionize the healthcare industry, from predictive\
+  \ diagnostics to robotic surgeries.\",\n                  \"id\": \"eagle_algorithm\"\
+  \n              },\n                  {\n                  \"title\": \"WolfProcessor\"\
+  ,\n                  \"body\": \"I don't trust AI. Computers can't replace the human\
+  \ touch in any profession.\",\n                  \"id\": \"wold_processor\"\n  \
+  \            },\n                    {\n                  \"title\": \"CheetahSystem\"\
+  ,\n                  \"body\": \"Artificial intelligence is leading to significant\
+  \ developments in the field of autonomous vehicles.\",\n                  \"id\"\
+  : \"cheetah_system\"\n              },\n                    {\n                \
+  \  \"title\": \"ElephantEngine\",\n                  \"body\": \"The job market\
+  \ will always be in flux, with or without AI. It's simply the nature of economy.\"\
+  ,\n                  \"id\": \"elephant_engine\"\n              },\n           \
+  \         {\n                  \"title\": \"DolphinMatrix\",\n                 \
+  \ \"body\": \"AI, if properly managed and regulated, can provide an excellent opportunity\
+  \ to increase productivity and job satisfaction.\",\n                  \"id\": \"\
+  doplhin_matrix\"\n              },\n                    {\n                  \"\
+  title\": \"KoalaFramework\",\n                  \"body\": \"We should be more worried\
+  \ about climate change than AI.\",\n                  \"id\": \"koala_framework\"\
+  \n              },\n                    {\n                  \"title\": \"RaccoonBot\"\
+  ,\n                  \"body\": \"While AI will undoubtedly cause displacement in\
+  \ certain sectors, it will also open up new fields that we cannot currently anticipate.\"\
+  ,\n                  \"id\": \"racoon_bot\"\n              }\n          ]\n    \
+  \  }\n  } -->\n"

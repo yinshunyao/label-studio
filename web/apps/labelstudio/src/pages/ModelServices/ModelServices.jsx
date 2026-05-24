@@ -4,6 +4,16 @@ import { ApiContext } from "../../providers/ApiProvider";
 import { useUpdatePageTitle } from "@humansignal/core";
 import { cn } from "../../utils/bem";
 import { confirm } from "../../components/Modal/Modal";
+import {
+  INFERENCE_TASK_LABELS,
+  MODEL_TYPE_ALLOWED_DATA_TYPES,
+  MODEL_TYPE_TASK_FALLBACK,
+  pickDefaultModelName,
+  resolveModelNameOptions,
+  allowsManualModelNameInput,
+  RUNTIME_MODE_OPTIONS,
+} from "./modelServiceFormShared";
+import { ModelServiceLogModal } from "./ModelServiceLogModal";
 import "./ModelServices.scss";
 
 const rootClass = cn("model-services");
@@ -35,59 +45,6 @@ const SERVICE_STATUS_LABELS = {
   error: "异常",
 };
 
-const MODEL_TYPE_ALLOWED_DATA_TYPES = {
-  huggingface: ["image", "text", "audio", "video"],
-  huggingface_ner: ["text"],
-  huggingface_llm: ["text"],
-  yolo: ["image", "video"],
-  detectron2: ["image"],
-  "mmdetection-3": ["image"],
-  spacy: ["text"],
-  stanfordnlp: ["text"],
-  opencv: ["image", "video"],
-  pytorch: DATA_TYPE_OPTIONS.map((item) => item.value),
-  tensorflow: DATA_TYPE_OPTIONS.map((item) => item.value),
-  custom: DATA_TYPE_OPTIONS.map((item) => item.value),
-};
-
-const INFERENCE_TASK_LABELS = {
-  object_detection: "目标检测（边界框）",
-  instance_segmentation: "实例分割",
-  image_segmentation: "语义分割（多边形）",
-  keypoint_detection: "关键点标注",
-  image_classification: "图像分类",
-  video_tracking: "视频目标跟踪",
-  text_classification: "文本分类",
-  ner: "命名实体识别",
-  text_generation: "文本生成",
-  custom: "自定义",
-};
-
-const MODEL_TYPE_TASK_FALLBACK = {
-  yolo: ["object_detection", "image_segmentation", "keypoint_detection", "image_classification", "video_tracking"],
-  "mmdetection-3": ["object_detection", "instance_segmentation"],
-  detectron2: ["object_detection", "instance_segmentation"],
-  huggingface: ["text_classification", "ner", "text_generation", "image_classification"],
-  huggingface_ner: ["ner"],
-  huggingface_llm: ["text_generation"],
-  spacy: ["ner", "text_classification"],
-  stanfordnlp: ["ner"],
-  opencv: ["object_detection", "image_classification"],
-  pytorch: ["object_detection", "image_classification", "keypoint_detection", "instance_segmentation", "custom"],
-  tensorflow: ["object_detection", "image_classification", "keypoint_detection", "instance_segmentation", "custom"],
-  custom: ["custom"],
-};
-
-const MODEL_OPTIONS_FALLBACK = {
-  yolo: {
-    object_detection: ["all", "yolov8n", "yolov8m", "yolo11n", "custom"],
-    image_segmentation: ["all", "yolov8n-seg", "yolov8m-seg", "yolo11n-seg", "custom"],
-    keypoint_detection: ["all", "yolov8n-pose", "yolov8m-pose", "yolo11n-pose", "custom"],
-    image_classification: ["all", "yolov8n-cls", "yolov8m-cls", "yolo11n-cls", "custom"],
-    video_tracking: ["all", "yolov8n", "yolov8m", "yolo11n", "custom"],
-  },
-};
-
 export const ModelServicesPage = () => {
   const api = React.useContext(ApiContext);
   const [services, setServices] = useState([]);
@@ -99,7 +56,9 @@ export const ModelServicesPage = () => {
   const [editingService, setEditingService] = useState(null);
   const [creating, setCreating] = useState(false);
   const [removeExistingModelFile, setRemoveExistingModelFile] = useState(false);
+  const [manualModelName, setManualModelName] = useState(false);
   const [discoveredModelTypes, setDiscoveredModelTypes] = useState([]);
+  const [logModalService, setLogModalService] = useState(null);
   const [createForm, setCreateForm] = useState({
     name: "",
     model_type: "yolo",
@@ -107,6 +66,7 @@ export const ModelServicesPage = () => {
     model_name: "yolov8n",
     data_type: "image",
     model_file: null,
+    runtime_mode: "local",
   });
 
   useUpdatePageTitle("模型服务管理");
@@ -140,6 +100,11 @@ export const ModelServicesPage = () => {
         label: item.name || item.id,
         inferenceTasks: Array.isArray(item.inference_tasks) ? item.inference_tasks : [],
         modelOptions: Array.isArray(item.model_options) ? item.model_options : [],
+        envSchema: Array.isArray(item.env_schema) ? item.env_schema : [],
+        modelNameHint: item.model_name_hint || "",
+        modelNameAllowCustomInput: item.model_name_allow_custom_input !== false,
+        supportsDocker: !!item.supports_docker,
+        officialContainerPort: item.official_container_port || 9090,
       }));
       setDiscoveredModelTypes(options);
       if (options.length > 0) {
@@ -147,9 +112,7 @@ export const ModelServicesPage = () => {
           ? options.find((opt) => opt.value === createForm.model_type)
           : options[0];
         const task = first?.inferenceTasks?.[0]?.value || MODEL_TYPE_TASK_FALLBACK[first?.value]?.[0] || "custom";
-        const modelName = first?.modelOptions?.find((x) => x.task === task)?.models?.[0]
-          || MODEL_OPTIONS_FALLBACK[first?.value]?.[task]?.[0]
-          || "default";
+        const modelName = pickDefaultModelName(first?.value, task, first);
         setCreateForm((prev) => ({
           ...prev,
           model_type: first?.value || prev.model_type,
@@ -163,13 +126,47 @@ export const ModelServicesPage = () => {
     }
   };
 
+  const pollStartupStatus = async (serviceId, maxSec = 90) => {
+    const deadline = Date.now() + maxSec * 1000;
+    let last = null;
+    while (Date.now() < deadline) {
+      const response = await api.callApi("model-services-startup-status", {
+        params: { pk: serviceId },
+        suppressError: true,
+      });
+      last = response?.response || response || {};
+      if (last.service_status === "error" || last.startup_phase === "failed") {
+        return last;
+      }
+      if (last.service_status === "running" && last.health_ready) {
+        return last;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    return last;
+  };
+
   const handleStart = async (item) => {
     try {
-      await api.callApi("model-services-start", { params: { pk: item.id } });
+      const response = await api.callApi("model-services-start", {
+        params: { pk: item.id },
+        suppressError: true,
+      });
+      const data = response?.response || response || {};
+      if (data.error) {
+        alert(data.error);
+        await fetchServices();
+        return;
+      }
+      const finalStatus = await pollStartupStatus(item.id);
       await fetchServices();
+      if (finalStatus?.service_status === "error" || finalStatus?.startup_phase === "failed") {
+        alert(finalStatus?.last_error || finalStatus?.startup_message || "模型服务启动失败，请查看日志");
+      }
     } catch (error) {
       console.error("Failed to start model service:", error);
-      alert("启动失败");
+      alert(error?.message || "启动失败");
+      await fetchServices();
     }
   };
 
@@ -229,6 +226,7 @@ export const ModelServicesPage = () => {
       formData.append("model_type", createForm.model_type);
       formData.append("inference_task", createForm.inference_task);
       formData.append("model_name", createForm.model_name);
+      formData.append("runtime_mode", createForm.runtime_mode || "local");
       formData.append("data_types", JSON.stringify([createForm.data_type]));
       if (createForm.model_file) {
         formData.append("model_file", createForm.model_file);
@@ -250,9 +248,7 @@ export const ModelServicesPage = () => {
       setRemoveExistingModelFile(false);
       const fallbackType = (discoveredModelTypes[0]?.value || "yolo");
       const fallbackTask = discoveredModelTypes[0]?.inferenceTasks?.[0]?.value || MODEL_TYPE_TASK_FALLBACK[fallbackType]?.[0] || "custom";
-      const fallbackModelName = discoveredModelTypes[0]?.modelOptions?.find((x) => x.task === fallbackTask)?.models?.[0]
-        || MODEL_OPTIONS_FALLBACK[fallbackType]?.[fallbackTask]?.[0]
-        || "default";
+      const fallbackModelName = pickDefaultModelName(fallbackType, fallbackTask, discoveredModelTypes[0]);
       setCreateForm({
         name: "",
         model_type: fallbackType,
@@ -302,7 +298,9 @@ export const ModelServicesPage = () => {
       model_name: item?.model_name || "yolov8n",
       data_type: currentDataType,
       model_file: null,
+      runtime_mode: item?.runtime_mode || "local",
     });
+    setManualModelName(false);
     setShowFormModal(true);
   };
 
@@ -328,6 +326,7 @@ export const ModelServicesPage = () => {
       formData.append("model_type", createForm.model_type);
       formData.append("inference_task", createForm.inference_task);
       formData.append("model_name", createForm.model_name);
+      formData.append("runtime_mode", createForm.runtime_mode || "local");
       formData.append("data_types", JSON.stringify([createForm.data_type]));
       if (createForm.model_file) {
         formData.append("model_file", createForm.model_file);
@@ -352,9 +351,7 @@ export const ModelServicesPage = () => {
       setRemoveExistingModelFile(false);
       const fallbackType = (discoveredModelTypes[0]?.value || "yolo");
       const fallbackTask = discoveredModelTypes[0]?.inferenceTasks?.[0]?.value || MODEL_TYPE_TASK_FALLBACK[fallbackType]?.[0] || "custom";
-      const fallbackModelName = discoveredModelTypes[0]?.modelOptions?.find((x) => x.task === fallbackTask)?.models?.[0]
-        || MODEL_OPTIONS_FALLBACK[fallbackType]?.[fallbackTask]?.[0]
-        || "default";
+      const fallbackModelName = pickDefaultModelName(fallbackType, fallbackTask, discoveredModelTypes[0]);
       setCreateForm({
         name: "",
         model_type: fallbackType,
@@ -424,13 +421,12 @@ export const ModelServicesPage = () => {
       size: 460,
       cell: ({ row }) => {
         const item = row.original;
-        const isActive = item?.service_status === "running" || item?.service_status === "starting";
-        const canCopyApi = item?.service_status === "running" && Boolean(item?.api_url);
-        const canEdit = !isActive;
+        const isRunning = item?.service_status === "running";
+        const isActive = isRunning || item?.service_status === "starting";
+        const canCopyApi = isRunning && Boolean(item?.api_url);
         const copyHint = canCopyApi
           ? "复制运行中服务的API地址"
-          : (item?.service_status === "running" ? "当前服务暂无可复制的API地址" : "仅运行中的模型服务可复制API地址");
-        const editHint = canEdit ? "编辑模型服务配置" : "服务运行中或初始化中不可编辑，请先停止服务";
+          : (isRunning ? "当前服务暂无可复制的API地址" : "仅运行中的模型服务可复制API地址");
         return (
           <div className={rootClass.elem("actions").toClassName()}>
             <Button size="small" onClick={() => (isActive ? handleStop(item) : handleStart(item))}>
@@ -445,15 +441,16 @@ export const ModelServicesPage = () => {
                 </Button>
               </span>
             </Tooltip>
-            <Tooltip title={editHint}>
-              <span
-                className={rootClass.elem("action-wrap").mod({ disabled: !canEdit }).toClassName()}
-              >
-                <Button size="small" variant="secondary" onClick={() => handleEdit(item)} disabled={!canEdit}>
-                  编辑
-                </Button>
-              </span>
-            </Tooltip>
+            <Button size="small" variant="secondary" onClick={() => handleEdit(item)}>
+              编辑
+            </Button>
+            <Button
+              size="small"
+              variant="secondary"
+              onClick={() => setLogModalService({ id: item.id, name: item.name })}
+            >
+              日志
+            </Button>
             <Button size="small" variant="secondary" onClick={() => handleViewDetail(item)}>
               详情
             </Button>
@@ -472,13 +469,8 @@ export const ModelServicesPage = () => {
     ? currentTypeOption.inferenceTasks.map((item) => ({ value: item.value, label: item.label || INFERENCE_TASK_LABELS[item.value] || item.value }))
     : (MODEL_TYPE_TASK_FALLBACK[createForm.model_type] || ["custom"]).map((item) => ({ value: item, label: INFERENCE_TASK_LABELS[item] || item })));
   const selectedTask = createForm.inference_task || inferenceTaskOptions[0]?.value || "custom";
-  const modelNameOptionsFromDiscover = currentTypeOption?.modelOptions?.find((item) => item.task === selectedTask)?.models || [];
-  const modelNameOptions = (modelNameOptionsFromDiscover.length > 0
-    ? modelNameOptionsFromDiscover
-    : (MODEL_OPTIONS_FALLBACK[createForm.model_type]?.[selectedTask] || [])).map((item) => ({
-      value: item,
-      label: item === "all" ? "全部模型（兼容模式）" : (item === "custom" ? "自定义（需上传模型文件）" : item),
-    }));
+  const modelNameOptions = resolveModelNameOptions(createForm.model_type, selectedTask, currentTypeOption);
+  const allowCustomModelInput = allowsManualModelNameInput(createForm.model_type, currentTypeOption);
   const allowedDataTypeValues = MODEL_TYPE_ALLOWED_DATA_TYPES[createForm.model_type] || DATA_TYPE_OPTIONS.map((item) => item.value);
   const allowedDataTypeOptions = DATA_TYPE_OPTIONS.filter((item) => allowedDataTypeValues.includes(item.value));
   const detailClassNames = Array.isArray(detailData?.capabilities?.class_names) ? detailData.capabilities.class_names : [];
@@ -494,9 +486,7 @@ export const ModelServicesPage = () => {
             setRemoveExistingModelFile(false);
             const fallbackType = (discoveredModelTypes[0]?.value || "yolo");
             const fallbackTask = discoveredModelTypes[0]?.inferenceTasks?.[0]?.value || MODEL_TYPE_TASK_FALLBACK[fallbackType]?.[0] || "custom";
-            const fallbackModelName = discoveredModelTypes[0]?.modelOptions?.find((x) => x.task === fallbackTask)?.models?.[0]
-              || MODEL_OPTIONS_FALLBACK[fallbackType]?.[fallbackTask]?.[0]
-              || "default";
+            const fallbackModelName = pickDefaultModelName(fallbackType, fallbackTask, discoveredModelTypes[0]);
             setCreateForm({
               name: "",
               model_type: fallbackType,
@@ -505,6 +495,7 @@ export const ModelServicesPage = () => {
               data_type: "image",
               model_file: null,
             });
+            setManualModelName(false);
             setShowFormModal(true);
           }}
         >
@@ -542,17 +533,21 @@ export const ModelServicesPage = () => {
                   const nextModelType = e.target.value;
                   const selectedType = modelTypeOptions.find((item) => item.value === nextModelType);
                   const nextTask = selectedType?.inferenceTasks?.[0]?.value || MODEL_TYPE_TASK_FALLBACK[nextModelType]?.[0] || "custom";
-                  const nextModelName = selectedType?.modelOptions?.find((item) => item.task === nextTask)?.models?.[0]
-                    || MODEL_OPTIONS_FALLBACK[nextModelType]?.[nextTask]?.[0]
-                    || "default";
+                  const nextModelName = pickDefaultModelName(nextModelType, nextTask, selectedType);
                   const nextAllowed = MODEL_TYPE_ALLOWED_DATA_TYPES[nextModelType] || DATA_TYPE_OPTIONS.map((item) => item.value);
-                  setCreateForm((prev) => ({
-                    ...prev,
-                    model_type: nextModelType,
-                    inference_task: nextTask,
-                    model_name: nextModelName,
-                    data_type: nextAllowed.includes(prev.data_type) ? prev.data_type : nextAllowed[0],
-                  }));
+                  setCreateForm((prev) => {
+                    const nextRuntime = selectedType?.supportsDocker
+                      ? (prev.runtime_mode === "docker" ? "docker" : "local")
+                      : "local";
+                    return {
+                      ...prev,
+                      model_type: nextModelType,
+                      inference_task: nextTask,
+                      model_name: nextModelName,
+                      data_type: nextAllowed.includes(prev.data_type) ? prev.data_type : nextAllowed[0],
+                      runtime_mode: nextRuntime,
+                    };
+                  });
                 }}
               >
                 {modelTypeOptions.map((item) => (
@@ -563,16 +558,41 @@ export const ModelServicesPage = () => {
               </select>
             </div>
             <div className={rootClass.elem("form-item").toClassName()}>
+              <label>运行方式</label>
+              <select
+                value={createForm.runtime_mode || "local"}
+                onChange={(e) => setCreateForm((prev) => ({ ...prev, runtime_mode: e.target.value }))}
+              >
+                {RUNTIME_MODE_OPTIONS.map((opt) => (
+                  <option
+                    key={opt.value}
+                    value={opt.value}
+                    disabled={opt.value === "docker" && !currentTypeOption?.supportsDocker}
+                  >
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {currentTypeOption?.supportsDocker && (
+                <div style={{ color: "#666", fontSize: 12, marginTop: 4 }}>
+                  官方容器端口 {currentTypeOption.officialContainerPort || 9090}，启动后 API 为
+                  http://127.0.0.1:&lt;分配端口&gt;
+                </div>
+              )}
+              {!currentTypeOption?.supportsDocker && createForm.runtime_mode === "docker" && (
+                <div style={{ color: "#b45309", fontSize: 12, marginTop: 4 }}>
+                  当前模型类型无 docker-compose.yml，请使用本地进程模式
+                </div>
+              )}
+            </div>
+            <div className={rootClass.elem("form-item").toClassName()}>
               <label>推理任务</label>
               <select
                 value={createForm.inference_task}
                 onChange={(e) => {
                   const nextTask = e.target.value;
                   const selectedType = modelTypeOptions.find((item) => item.value === createForm.model_type);
-                  const nextModelName = selectedType?.modelOptions?.find((item) => item.task === nextTask)?.models?.[0]
-                    || MODEL_OPTIONS_FALLBACK[createForm.model_type]?.[nextTask]?.[0]
-                    || createForm.model_name
-                    || "default";
+                  const nextModelName = pickDefaultModelName(createForm.model_type, nextTask, selectedType);
                   setCreateForm((prev) => ({ ...prev, inference_task: nextTask, model_name: nextModelName }));
                 }}
               >
@@ -585,16 +605,55 @@ export const ModelServicesPage = () => {
             </div>
             <div className={rootClass.elem("form-item").toClassName()}>
               <label>具体模型</label>
-              <select
-                value={createForm.model_name}
-                onChange={(e) => setCreateForm((prev) => ({ ...prev, model_name: e.target.value }))}
-              >
-                {(modelNameOptions.length > 0 ? modelNameOptions : [{ value: createForm.model_name || "default", label: createForm.model_name || "default" }]).map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+              {!manualModelName ? (
+                <select
+                  value={modelNameOptions.some((opt) => opt.value === createForm.model_name)
+                    ? createForm.model_name
+                    : (modelNameOptions[0]?.value || createForm.model_name)}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === "__manual__") {
+                      setManualModelName(true);
+                      return;
+                    }
+                    setCreateForm((prev) => ({ ...prev, model_name: value }));
+                  }}
+                >
+                  {(modelNameOptions.length > 0 ? modelNameOptions : [{ value: createForm.model_name || "default", label: createForm.model_name || "default" }]).map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                  {allowCustomModelInput && createForm.model_type !== "yolo" && (
+                    <option value="__manual__">其他模型名（手动输入）</option>
+                  )}
+                </select>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    value={createForm.model_name}
+                    onChange={(e) => setCreateForm((prev) => ({ ...prev, model_name: e.target.value.trim() }))}
+                    placeholder="如 bert-base-chinese 或 Hugging Face 模型 ID"
+                  />
+                  <button
+                    type="button"
+                    style={{ marginTop: 6, fontSize: 12, color: "#1677ff", background: "none", border: "none", cursor: "pointer", padding: 0 }}
+                    onClick={() => {
+                      setManualModelName(false);
+                      setCreateForm((prev) => ({
+                        ...prev,
+                        model_name: pickDefaultModelName(prev.model_type, prev.inference_task, currentTypeOption),
+                      }));
+                    }}
+                  >
+                    返回下拉列表
+                  </button>
+                </>
+              )}
+              {currentTypeOption?.modelNameHint && (
+                <div style={{ color: "#666", fontSize: 12, marginTop: 4 }}>{currentTypeOption.modelNameHint}</div>
+              )}
             </div>
             <div className={rootClass.elem("form-item").toClassName()}>
               <label>数据类型</label>
@@ -730,6 +789,14 @@ export const ModelServicesPage = () => {
               </div>
             )}
             <div className={rootClass.elem("modal-actions").toClassName()}>
+              {detailData?.id && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setLogModalService({ id: detailData.id, name: detailData.name })}
+                >
+                  查看日志
+                </Button>
+              )}
               <Button variant="secondary" onClick={() => setShowDetailModal(false)}>
                 关闭
               </Button>
@@ -737,6 +804,13 @@ export const ModelServicesPage = () => {
           </div>
         </div>
       )}
+
+      <ModelServiceLogModal
+        open={Boolean(logModalService?.id)}
+        onClose={() => setLogModalService(null)}
+        serviceId={logModalService?.id}
+        serviceName={logModalService?.name}
+      />
     </div>
   );
 };

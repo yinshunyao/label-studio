@@ -3,27 +3,12 @@ type: community
 group: Point Cloud
 order: 1
 image: /static/samples/sample.jpg
-details: |
-  <h1>3D 点阵立方体框（Cuboid）模板</h1>
-  <dl>
-    <dt>数据字段约定</dt>
-    <dd>任务数据字段使用 <code>point_cloud</code>，模板通过 <code>$point_cloud</code> 读取。</dd>
-    <dt>标注方式</dt>
-    <dd>在点云场景中拉取立方体框，完成目标3D框选。</dd>
-    <dt>适用场景</dt>
-    <dd>自动驾驶、施工安全、BIM巡检、机器人感知</dd>
-  </dl>
-config: |
-  <View>
-    <Header value="3D点阵立方体框标注"/>
-    <PointCloud name="pcd" value="$point_cloud"/>
-    <CuboidLabels name="bbox3d" toName="pcd">
-      <Label value="构件" background="#1f77b4"/>
-      <Label value="设备" background="#2ca02c"/>
-      <Label value="障碍物" background="#ff7f0e"/>
-    </CuboidLabels>
-    <PointLabels name="point3d" toName="pcd">
-      <Label value="关键点" background="#8b5cf6"/>
-      <Label value="采样点" background="#06b6d4"/>
-    </PointLabels>
-  </View>
+details: "<h1>3D 点阵立方体框（Cuboid）模板</h1>\n<dl>\n  <dt>数据字段约定</dt>\n  <dd>任务数据字段使用 <code>point_cloud</code>，模板通过\
+  \ <code>$point_cloud</code> 读取。</dd>\n  <dt>标注方式</dt>\n  <dd>在点云场景中拉取立方体框，完成目标3D框选。</dd>\n\
+  \  <dt>适用场景</dt>\n  <dd>自动驾驶、施工安全、BIM巡检、机器人感知</dd>\n</dl>\n"
+config: "<View>\n  <Header value=\"3D点阵立方体框标注\"/>\n  <PointCloud name=\"pcd\" value=\"\
+  $point_cloud\"/>\n  <CuboidLabels name=\"bbox3d\" toName=\"pcd\">\n    <Label value=\"\
+  构件\" background=\"#1f77b4\"/>\n    <Label value=\"设备\" background=\"#2ca02c\"/>\n\
+  \    <Label value=\"障碍物\" background=\"#ff7f0e\"/>\n  </CuboidLabels>\n  <PointLabels\
+  \ name=\"point3d\" toName=\"pcd\">\n    <Label value=\"关键点\" background=\"#8b5cf6\"\
+  />\n    <Label value=\"采样点\" background=\"#06b6d4\"/>\n  </PointLabels>\n</View>\n"

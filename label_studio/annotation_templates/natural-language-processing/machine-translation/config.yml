@@ -2,27 +2,16 @@ title: 机器翻译
 type: community
 group: Natural Language Processing
 image: /static/templates/machine-translation.png
-details: |
-  <h1>将文本从一种语言翻译成另一种语言</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>localization, website translation, document translation, legal translation, medical translation, technical documentation, international business, e-commerce globalization, customer support, multilingual content, software localization, marketing translation</dd>
-    <dt>相关模型</dt>
-    <dd>neural machine translation, transformer models, mT5, MarianMT, Google Translate API</dd>
-    <dt>领域术语</dt>
-    <dd>NLP, post-editing, human evaluation, translation quality, BLEU score, cross-lingual</dd>
-  </dl>
-config: |
-  <View>
-    <View style="display: grid; grid-template: auto/1fr 1fr; column-gap: 1em">
-      <Header value="阅读英文句子" />
-      <Header value="提供西班牙语翻译" />
-
-    <Text name="english" value="$english" />
-
-    <TextArea name="spanish" toName="english" transcription="true"
-              showSubmitButton="true" maxSubmissions="1" editable="true"
-              required="true"/>
-    </View>
-  </View>
-
+details: "<h1>将文本从一种语言翻译成另一种语言</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>localization, website\
+  \ translation, document translation, legal translation, medical translation, technical\
+  \ documentation, international business, e-commerce globalization, customer support,\
+  \ multilingual content, software localization, marketing translation</dd>\n  <dt>相关模型</dt>\n\
+  \  <dd>neural machine translation, transformer models, mT5, MarianMT, Google Translate\
+  \ API</dd>\n  <dt>领域术语</dt>\n  <dd>NLP, post-editing, human evaluation, translation\
+  \ quality, BLEU score, cross-lingual</dd>\n</dl>\n"
+config: "<View>\n  <View style=\"display: grid; grid-template: auto/1fr 1fr; column-gap:\
+  \ 1em\">\n    <Header value=\"阅读英文句子\" />\n    <Header value=\"提供西班牙语翻译\" />\n\n\
+  \  <Text name=\"english\" value=\"$english\" />\n\n  <TextArea name=\"spanish\"\
+  \ toName=\"english\" transcription=\"true\"\n            showSubmitButton=\"true\"\
+  \ maxSubmissions=\"1\" editable=\"true\"\n            required=\"true\"/>\n  </View>\n\
+  </View>\n"

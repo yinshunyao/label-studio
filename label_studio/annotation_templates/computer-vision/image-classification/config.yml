@@ -1,7 +1,7 @@
 title: 图像分类
 type: community
 group: Computer Vision
-image: /static/templates/image-classification.png
+image: /static/templates/计算机视觉封面图/图像分类-封面图.png
 details: "<h1>对图像进行分类</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>content moderation, safety\
   \ detection, inappropriate content, nsfw detection, social media moderation, platform\
   \ safety, community guidelines</dd>\n  <dt>相关模型</dt>\n  <dd>ResNet, EfficientNet,\
@@ -10,3 +10,103 @@ details: "<h1>对图像进行分类</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>c
 config: "<View>\n  <Image name=\"image\" value=\"$image\"/>\n  <Choices name=\"choice\"\
   \ toName=\"image\">\n    \n    \n    \n  <Choice value=\"火车站\"/><Choice value=\"\
   机场\"/></Choices>\n</View>"
+smart_generate_prompt_template: '你将基于以下信息生成 XML 标注界面配置代码。
+
+
+  【模板类型】
+
+  {template_category}
+
+
+  【模板名称】
+
+  {template_name}
+
+
+  【模板用途描述】
+
+  {template_description}
+
+
+  【当前标注配置代码】
+
+  {label_config}
+
+
+  【当前标签列表】
+
+  {labels}
+
+
+  【媒体类型】
+
+  {media_type}
+
+
+  【接口数据结构】
+
+  {interface_schema}
+
+
+  【数据样例】
+
+  {sample_items}
+
+
+  严格要求：
+
+  1) 只输出 XML 代码，不输出解释、markdown、注释。
+
+  2) 输出必须以 <View> 开始并可被 XML 解析。
+
+  3) 保持标签语义与当前标签列表一致，不新增无关标签。
+
+  4) 生成代码必须符合本系统标注界面 XML 配置规范。
+
+  5）一定关注"接口数据结构"中的变量名称，需要适配，不然会获取不到数据
+
+  6) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
+
+  7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增
+  <Paragraphs>，应沿用或选择更匹配的对象标签。
+
+  8）html的Table支持行数据自动从Header关键字获取'
+pre_annotate_prompt_template: '你是一个专业的图像标注助手。你的任务是对给定的图片进行图像分类标注。
+
+
+  ## 标注界面定义
+
+  以下是标注界面的 HTML 配置代码，定义了标注任务的目标类型和结构：
+
+  ```xml
+
+  {label_config}
+
+  ```
+
+
+  ## 标注对象
+
+  根据标注界面定义，你需要检测以下标注对象：
+
+  {label_descriptions}
+
+
+  ## 输出格式要求
+
+  {format_instructions}
+
+
+  ## 注意事项
+
+  1. 坐标采用相对于全图的百分比方式（0-100）
+
+  2. 严格按照上述 JSON 格式输出，不要输出其他任何文字说明或 markdown 标记
+
+  3. 如果图片中没有检测到任何目标，返回空数组 []
+
+  4. 每个检测结果中的 from_name、to_name、type 必须与标注界面定义一致
+
+  5. **每个标注项顶层必须包含 `score` 字段**：0~1 的浮点数，表示该条结果的置信度（如 `0.87`）；图像分类、检测框、关键点、分割等均须给出
+
+  '

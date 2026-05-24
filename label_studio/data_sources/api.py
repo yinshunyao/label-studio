@@ -47,7 +47,21 @@ from .utils import (
     _create_sftp_connection,
     extract_ftp_file_path,
 )
-from .image_variants import IMAGE_MODE_ORIGINAL, normalize_image_mode, resolve_image_path_for_mode
+from .api_interface import (
+    ANNOTATION_TEMPLATES,
+    PREANNOTATION_FORMATS,
+    _coerce_has_preannotation,
+    build_example_payload,
+    build_ingest_url,
+    ensure_ingest_token,
+    ingest_payload,
+)
+from .image_variants import (
+    IMAGE_MODE_ORIGINAL,
+    normalize_image_mode,
+    read_image_pixel_size,
+    resolve_image_path_for_mode,
+)
 from core.redis import start_job_async_or_sync
 
 logger = logging.getLogger(__name__)
@@ -501,6 +515,18 @@ class DataSourceViewSet(viewsets.ModelViewSet):
             logger.info(f'Queued governance scan for data source {data_source.id}, status=启用中')
             return
 
+        if data_source.storage_type == DataSource.StorageType.API_INTERFACE:
+            merged_config = ensure_ingest_token(config)
+            data_source.connection_config = merged_config
+            data_source.connection_status = DataSource.ConnectionStatus.SUCCESS
+            data_source.enable_status = DataSource.EnableStatus.ENABLED
+            data_source.is_enabled = True
+            data_source.save(
+                update_fields=['connection_config', 'connection_status', 'enable_status', 'is_enabled']
+            )
+            logger.info(f'Published api_interface data source {data_source.id}, waiting for HTTP push')
+            return
+
         data_source.enable_status = DataSource.EnableStatus.SCANNING
         data_source.is_enabled = False
         data_source.save(update_fields=['enable_status', 'is_enabled'])
@@ -584,6 +610,90 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         },
         responses={200: OpenApiResponse(description='Governance preview result')},
     )
+    @extend_schema(
+        summary='Preview API ingest payload example',
+        description='Return example HTTP payload for data-only or pre-annotation ingest settings',
+        request={
+            'type': 'object',
+            'properties': {
+                'has_preannotation': {'type': 'boolean'},
+                'preannotation_format': {'type': 'string'},
+                'annotation_template': {'type': 'string'},
+            },
+        },
+        responses={200: OpenApiResponse(description='Example payload')},
+    )
+    @action(detail=False, methods=['post'], url_path='api-interface-example')
+    def api_interface_example(self, request):
+        has_pre = bool(request.data.get('has_preannotation'))
+        fmt = str(request.data.get('preannotation_format') or 'native_json').strip()
+        template = str(request.data.get('annotation_template') or 'object_detection').strip()
+        if has_pre:
+            if fmt not in PREANNOTATION_FORMATS:
+                return Response(
+                    {'success': False, 'error': f'不支持的预标注格式: {fmt}'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if fmt == 'native_json' and template not in ANNOTATION_TEMPLATES:
+                return Response(
+                    {'success': False, 'error': f'不支持的标注模板类型: {template}'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        return Response(
+            {
+                'success': True,
+                'has_preannotation': has_pre,
+                'preannotation_format': fmt if has_pre else None,
+                'annotation_template': template if has_pre else None,
+                'example_body': build_example_payload(
+                    fmt,
+                    has_preannotation=has_pre,
+                    annotation_template=template,
+                ),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        summary='Build push URL for API interface data source',
+        responses={200: OpenApiResponse(description='Push endpoint info')},
+    )
+    @action(detail=True, methods=['get'], url_path='push-info')
+    def push_info(self, request, pk=None):
+        data_source = self.get_object()
+        if data_source.storage_type != DataSource.StorageType.API_INTERFACE:
+            return Response(
+                {'error': '仅数据接口接入类型支持推送信息查询'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        config = ensure_ingest_token(data_source.connection_config or {})
+        if config != (data_source.connection_config or {}):
+            data_source.connection_config = config
+            data_source.save(update_fields=['connection_config'])
+        token = config.get('ingest_token')
+        has_pre = _coerce_has_preannotation(config)
+        fmt = config.get('preannotation_format') or 'native_json'
+        template = config.get('annotation_template') or 'object_detection'
+        ingest_url = build_ingest_url(request, token)
+        return Response(
+            {
+                'method': 'POST',
+                'url': ingest_url,
+                'headers': {
+                    'Content-Type': 'application/json',
+                },
+                'example_body': build_example_payload(
+                    fmt,
+                    has_preannotation=has_pre,
+                    annotation_template=template,
+                ),
+                'has_preannotation': has_pre,
+                'preannotation_format': fmt if has_pre else None,
+                'annotation_template': template if has_pre else None,
+            },
+            status=status.HTTP_200_OK,
+        )
+
     @action(detail=False, methods=['post'], url_path='governance-preview')
     def governance_preview(self, request):
         config = {
@@ -661,10 +771,35 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         storage_type = data_source.storage_type
         
         # 检查存储类型是否支持
-        if storage_type not in ['local', 'minio', 'sftp', 'ftp', 'client', 'governance_platform']:
+        if storage_type not in ['local', 'minio', 'sftp', 'ftp', 'client', 'governance_platform', 'api_interface']:
             return Response(
-                {'error': f'不支持的存储类型: {data_source.get_storage_type_display()}。目前仅支持本地存储、MinIO分布式存储、SFTP、FTP、客户端上传和数据治理平台'},
-                status=status.HTTP_400_BAD_REQUEST
+                {
+                    'error': (
+                        f'不支持的存储类型: {data_source.get_storage_type_display()}。'
+                        '目前仅支持本地存储、MinIO、SFTP、FTP、客户端上传、数据治理平台与数据接口接入'
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if storage_type == 'api_interface':
+            merged_config = ensure_ingest_token(data_source.connection_config or {})
+            data_source.connection_config = merged_config
+            data_source.connection_status = DataSource.ConnectionStatus.SUCCESS
+            data_source.enable_status = DataSource.EnableStatus.ENABLED
+            data_source.is_enabled = True
+            data_source.save(
+                update_fields=['connection_config', 'connection_status', 'enable_status', 'is_enabled']
+            )
+            return Response(
+                {
+                    'success': True,
+                    'message': '数据接口已启用，请通过 HTTP POST 推送数据',
+                    'enable_status': DataSource.EnableStatus.ENABLED,
+                    'is_enabled': True,
+                    'ingest_url': build_ingest_url(request, merged_config.get('ingest_token')),
+                },
+                status=status.HTTP_200_OK,
             )
         
         try:
@@ -1459,6 +1594,13 @@ class DataSourceFilePreviewAPI(APIView):
                 description='Image mode: original, preview, minimal. Only applies to large image previews.',
                 required=False
             ),
+            OpenApiParameter(
+                name='image_dimensions',
+                type=bool,
+                location='query',
+                description='When true, return JSON {width, height} for original image pixels instead of file body.',
+                required=False
+            ),
         ],
         responses={
             200: OpenApiResponse(description='File content'),
@@ -1479,6 +1621,7 @@ class DataSourceFilePreviewAPI(APIView):
         storage_type = request.query_params.get('storage_type', 'local')
         download = request.query_params.get('download', 'false').lower() == 'true'
         image_mode = normalize_image_mode(request.query_params.get('image_mode'))
+        image_dimensions = request.query_params.get('image_dimensions', '').lower() in ('1', 'true', 'yes')
         data_source_id = request.query_params.get('data_source_id')
         
         # Validate path parameter
@@ -1717,6 +1860,21 @@ class DataSourceFilePreviewAPI(APIView):
                         'success': False,
                         'error': '路径不是文件',
                     }, status=status.HTTP_400_BAD_REQUEST)
+
+                if image_dimensions:
+                    if not self._is_image_file(abs_path):
+                        return Response({
+                            'success': False,
+                            'error': '不是图片文件',
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                    size = read_image_pixel_size(abs_path)
+                    if not size:
+                        return Response({
+                            'success': False,
+                            'error': '无法读取图片尺寸',
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                    width, height = size
+                    return Response({'width': width, 'height': height})
 
                 # In download mode always keep original bytes.
                 served_path = abs_path
@@ -2291,4 +2449,56 @@ class DataSourceFileUploadAPI(APIView):
             'uploaded_files': uploaded_files,
             'server_path': f'data-sources/{data_source_id}' if data_source_id else None,
         }, status=status.HTTP_200_OK)
+
+
+class DataSourceIngestAPI(APIView):
+    """Receive passive HTTP POST payloads for api_interface data sources."""
+
+    authentication_classes = []
+    permission_classes = []
+
+    @extend_schema(
+        summary='Ingest tasks via data interface',
+        description='Push labeling tasks or pre-annotations to an api_interface data source',
+        responses={
+            200: OpenApiResponse(description='Ingest result'),
+            400: OpenApiResponse(description='Invalid payload'),
+            404: OpenApiResponse(description='Unknown ingest token'),
+        },
+    )
+    def post(self, request, ingest_token=None):
+        token = (ingest_token or '').strip()
+        if not token:
+            return Response({'success': False, 'error': '缺少接入令牌'}, status=status.HTTP_400_BAD_REQUEST)
+
+        auth_header = str(request.META.get('HTTP_AUTHORIZATION') or '').strip()
+        header_token = ''
+        if auth_header.lower().startswith('token '):
+            header_token = auth_header[6:].strip()
+        elif auth_header.lower().startswith('bearer '):
+            header_token = auth_header[7:].strip()
+        if header_token and header_token != token:
+            return Response({'success': False, 'error': '接入令牌无效'}, status=status.HTTP_403_FORBIDDEN)
+
+        data_source = None
+        for candidate in DataSource.objects.filter(storage_type=DataSource.StorageType.API_INTERFACE):
+            cfg = candidate.connection_config or {}
+            if str(cfg.get('ingest_token') or '') == token:
+                data_source = candidate
+                break
+        if not data_source:
+            return Response({'success': False, 'error': '数据接口不存在或令牌无效'}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            body = request.data
+            if body in (None, ''):
+                raw = request.body.decode('utf-8') if request.body else ''
+                body = json.loads(raw) if raw else {}
+            result = ingest_payload(data_source, body)
+            return Response(result, status=status.HTTP_200_OK)
+        except json.JSONDecodeError:
+            return Response({'success': False, 'error': '请求体必须是合法 JSON'}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            logger.error('api_interface ingest failed: %s', exc, exc_info=True)
+            return Response({'success': False, 'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 

@@ -1,6 +1,17 @@
 import { getRoot, types } from "mobx-state-tree";
 import { StringOrNumber } from "../types";
 
+/** @param {string|number} a @param {string|number} b */
+function sameSelectionId(a, b) {
+  if (a == null || b == null) return false;
+  return String(a) === String(b);
+}
+
+/** @param {import("mobx-state-tree").IMSTArray<typeof StringOrNumber>} list @param {string|number} id */
+function findSelectionIndex(list, id) {
+  return list.findIndex((item) => sameSelectionId(item, id));
+}
+
 export const TabSelectedItems = types
   .model("TabSelectedItems", {
     all: false,
@@ -45,9 +56,9 @@ export const TabSelectedItems = types
 
     isSelected(id) {
       if (self.all) {
-        return !self.list.includes(id);
+        return findSelectionIndex(self.list, id) < 0;
       }
-      return self.list.includes(id);
+      return findSelectionIndex(self.list, id) >= 0;
     },
   }))
   .actions((self) => ({
@@ -65,18 +76,24 @@ export const TabSelectedItems = types
     },
 
     addItem(id) {
-      self.list.push(id);
+      if (findSelectionIndex(self.list, id) < 0) {
+        self.list.push(id);
+      }
       self._invokeChangeEvent();
     },
 
     removeItem(id) {
-      self.list.splice(self.list.indexOf(id), 1);
+      const index = findSelectionIndex(self.list, id);
+      if (index >= 0) {
+        self.list.splice(index, 1);
+      }
       self._invokeChangeEvent();
     },
 
     toggleItem(id) {
-      if (self.list.includes(id)) {
-        self.list.splice(self.list.indexOf(id), 1);
+      const index = findSelectionIndex(self.list, id);
+      if (index >= 0) {
+        self.list.splice(index, 1);
       } else {
         self.list.push(id);
       }

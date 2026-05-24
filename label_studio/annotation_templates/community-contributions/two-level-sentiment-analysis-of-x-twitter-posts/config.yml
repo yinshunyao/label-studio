@@ -4,89 +4,45 @@ group: Community Contributions
 image: /static/templates/community-contributions/two-level-sentiment-analysis-of-x-twitter-posts.jpg
 details: <h1>X/Twitter帖子两级情感分析</h1>
 source_repo: https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/two-level-sentiment-analysis-of-x-twitter-posts
-config: |
-  <View>
-  <!-- Template sourced from awesome-label-studio-config repository: https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/two-level-sentiment-analysis-of-x-twitter-posts -->
-  
-    <!-- CSS fix for the legacy plaground -->
-    <Style>
-      .htx-text{padding:0; background: transparent; border:none;}
-    </Style>
-    <View 
-      style="
-        border: 1px solid #e1e8ed;
-        border-radius: 8px;
-        padding: 10px;
-        max-width: 500px;
-        background-color: #fff;
-        font-family: Arial, sans-serif;
-      "
-    >
-      <View 
-        style="
-          display: flex;
-          align-items: center;
-          gap: 10px;
-        "
-      >
-        <View 
-          style="
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
-            background-color: #ccc;
-            background-image: url('https://randomuser.me/api/portraits/men/3.jpg');
-            background-size: cover;
-          "
-        ></View>
-        <Header name="username" value="John Doe" />
-        <Text name="handle" value="@johndoe" style="color:gray;" />
-        <Text name="timestamp" value="· 2 hrs ago" style="color:gray;" />
-      </View>
-      <View style="margin-top: 8px;">
-        <Text name="tweet" value="$tweet" />
-      </View>
-      <View 
-        style="
-          display: flex;
-          justify-content: space-between;
-          font-size: 12px;
-          color: #657786;
-          margin-top: 20px;
-        "
-      >
-        <Text name="comments" value="💬 10" />
-        <Text name="retweets" value="🔁 3" />
-        <Text name="likes" value="❤️ 7" />
-        <Text name="views" value="📊 134" />
-        <Text name="other" value="🔖 ⬆" />
-      </View>
-    </View>
-  
-    <Choices name="sentiment" toName="tweet" choice="single">
-      <Choice value="Positive" hint="Click on it if it says something nice or good" />
-      <Choice value="Neutral" hint="Click on it if overall it doesn't express any sentiment" />
-      <Choice value="Negative" hint="Click on if it says something bad or unpleasant" />
-    </Choices>
-    
-    <Choices name="other-props" toName="tweet"
-             choice="multiple" showInLine="true"
-             visibleWhen="choice-selected"
-             whenTagName="sentiment">
-      <View style="width:100%">
-        <Header value="Other properties of the post" />
-      </View>
-      <Choice value="Descriptive" />
-      <Choice value="Emotional" hint="Click on it if it shows moderate to strong sentiment" />
-      <Choice value="Mixed" hint="Click on it if multiple conflicting sentiments are present"/>
-      <Choice value="Ambigous" hint="Click on it if it is irrelevant or unclear"/>
-      <Choice value="Sarcams" hint="Click on it if it shows ironic or sarcastic content"/>
-    </Choices>
-  </View>
-  
-  <!-- [
-    { "text": "💖😭 Just got accepted to my DREAM university!! Still shaking, still crying—this is the BEST day of my life!!! Hard work truly pays off!! 🎓✨ #Grateful #DreamComeTrue #BeyondHappy" },
-    { "text": "The quarterly financial report was published today. Revenue increased by 2%, while operating costs remained stable compared to last quarter. #FinancialReport #Q1Results." },
-    { "text": "😠 Can't believe the delivery got delayed again—third time this week! Extremely frustrating and disappointing customer service. #Fail #PoorService" }
-  ]
-  -->
+config: "<View>\n<!-- Template sourced from awesome-label-studio-config repository:\
+  \ https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/two-level-sentiment-analysis-of-x-twitter-posts\
+  \ -->\n\n  <!-- CSS fix for the legacy plaground -->\n  <Style>\n    .htx-text{padding:0;\
+  \ background: transparent; border:none;}\n  </Style>\n  <View \n    style=\"\n \
+  \     border: 1px solid #e1e8ed;\n      border-radius: 8px;\n      padding: 10px;\n\
+  \      max-width: 500px;\n      background-color: #fff;\n      font-family: Arial,\
+  \ sans-serif;\n    \"\n  >\n    <View \n      style=\"\n        display: flex;\n\
+  \        align-items: center;\n        gap: 10px;\n      \"\n    >\n      <View\
+  \ \n        style=\"\n          width: 40px;\n          height: 40px;\n        \
+  \  border-radius: 50%;\n          background-color: #ccc;\n          background-image:\
+  \ url('https://randomuser.me/api/portraits/men/3.jpg');\n          background-size:\
+  \ cover;\n        \"\n      ></View>\n      <Header name=\"username\" value=\"John\
+  \ Doe\" />\n      <Text name=\"handle\" value=\"@johndoe\" style=\"color:gray;\"\
+  \ />\n      <Text name=\"timestamp\" value=\"· 2 hrs ago\" style=\"color:gray;\"\
+  \ />\n    </View>\n    <View style=\"margin-top: 8px;\">\n      <Text name=\"tweet\"\
+  \ value=\"$tweet\" />\n    </View>\n    <View \n      style=\"\n        display:\
+  \ flex;\n        justify-content: space-between;\n        font-size: 12px;\n   \
+  \     color: #657786;\n        margin-top: 20px;\n      \"\n    >\n      <Text name=\"\
+  comments\" value=\"\U0001F4AC 10\" />\n      <Text name=\"retweets\" value=\"\U0001F501\
+  \ 3\" />\n      <Text name=\"likes\" value=\"❤️ 7\" />\n      <Text name=\"views\"\
+  \ value=\"\U0001F4CA 134\" />\n      <Text name=\"other\" value=\"\U0001F516 ⬆\"\
+  \ />\n    </View>\n  </View>\n\n  <Choices name=\"sentiment\" toName=\"tweet\" choice=\"\
+  single\">\n    <Choice value=\"Positive\" hint=\"Click on it if it says something\
+  \ nice or good\" />\n    <Choice value=\"Neutral\" hint=\"Click on it if overall\
+  \ it doesn't express any sentiment\" />\n    <Choice value=\"Negative\" hint=\"\
+  Click on if it says something bad or unpleasant\" />\n  </Choices>\n  \n  <Choices\
+  \ name=\"other-props\" toName=\"tweet\"\n           choice=\"multiple\" showInLine=\"\
+  true\"\n           visibleWhen=\"choice-selected\"\n           whenTagName=\"sentiment\"\
+  >\n    <View style=\"width:100%\">\n      <Header value=\"Other properties of the\
+  \ post\" />\n    </View>\n    <Choice value=\"Descriptive\" />\n    <Choice value=\"\
+  Emotional\" hint=\"Click on it if it shows moderate to strong sentiment\" />\n \
+  \   <Choice value=\"Mixed\" hint=\"Click on it if multiple conflicting sentiments\
+  \ are present\"/>\n    <Choice value=\"Ambigous\" hint=\"Click on it if it is irrelevant\
+  \ or unclear\"/>\n    <Choice value=\"Sarcams\" hint=\"Click on it if it shows ironic\
+  \ or sarcastic content\"/>\n  </Choices>\n</View>\n\n<!-- [\n  { \"text\": \"\U0001F496\
+  \U0001F62D Just got accepted to my DREAM university!! Still shaking, still crying—this\
+  \ is the BEST day of my life!!! Hard work truly pays off!! \U0001F393✨ #Grateful\
+  \ #DreamComeTrue #BeyondHappy\" },\n  { \"text\": \"The quarterly financial report\
+  \ was published today. Revenue increased by 2%, while operating costs remained stable\
+  \ compared to last quarter. #FinancialReport #Q1Results.\" },\n  { \"text\": \"\U0001F620\
+  \ Can't believe the delivery got delayed again—third time this week! Extremely frustrating\
+  \ and disappointing customer service. #Fail #PoorService\" }\n]\n-->\n"

@@ -1114,10 +1114,22 @@ export class LSFWrapper {
       this.datamanager.invoke("onSelectAnnotation", prevAnnotation, nextAnnotation, options, this);
     }
 
-    // 加载标注操作日志（FSM 状态历史）
-    if (nextAnnotation?.pk) {
+    // 加载标注操作日志（FSM 状态历史）；prediction.pk 是预测表主键，不能请求 annotation FSM
+    if (this.shouldLoadAnnotationFsmHistory(nextAnnotation)) {
       this.loadAnnotationActionHistory(nextAnnotation.pk);
     }
+  };
+
+  /**
+   * 仅对已持久化的 Annotation 拉取 FSM 历史（非 prediction / 未保存草稿）。
+   */
+  shouldLoadAnnotationFsmHistory = (entity) => {
+    if (!entity?.pk) return false;
+    if (entity.type === "prediction" || entity.type === "history") return false;
+    const pk = Number(entity.pk);
+    if (!Number.isFinite(pk) || pk <= 0) return false;
+    if (entity.userGenerate && entity.sentUserGenerate === false) return false;
+    return true;
   };
 
   /**

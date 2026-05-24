@@ -16,6 +16,7 @@ import { TabStore } from "./Tabs";
 import { CustomJSON } from "./types";
 import { User } from "./Users";
 import { ActivityObserver } from "../utils/ActivityObserver";
+import { buildTaskConfigWithNewLabel } from "../utils/classificationQuickLabel";
 
 /**
  * @type {ActivityObserver | null}
@@ -527,6 +528,13 @@ export const AppStore = types
       const update = { quality_progress, total_tasks };
       if (manual_check_percentage != null) update.manual_check_percentage = manual_check_percentage;
       self.project = Object.assign({}, self.project, update);
+    },
+
+    /** 卡片视图：任务级分类标签追加后即时刷新下拉选项 */
+    appendClassificationLabel(label) {
+      if (self.project == null) return;
+      const taskConfig = buildTaskConfigWithNewLabel(self.project.task_config, label);
+      self.project = Object.assign({}, self.project, { task_config: taskConfig });
     },
 
     fetchProject: flow(function* (options = {}) {

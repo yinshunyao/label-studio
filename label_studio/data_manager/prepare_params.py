@@ -45,6 +45,8 @@ class PrepareParams(BaseModel):
     request: Optional[Any] = None
     # 质检模式：为 True 时仅分发 task_status 为 质检中/复检中 的子任务
     quality_check: bool = False
+    # 标注员卡片「标注视图」：为 True 时仅分发本人待处理的 标注中/整改中 子任务（排除已提交）
+    grid_annotate_mode: bool = False
 
     @property
     def projects(self) -> List[int]:

@@ -3,11 +3,7 @@ type: community
 group: Ranking & Scoring
 image: /static/templates/pairwise-regression.png
 details: <h1>选择两个项目共同出现的可能性</h1>
-config: |
-  <View>
-    <Header>Set how likely it is that these images represent the same thing:</Header>
-      <Rating name="rating" toName="image1,image2"/>
-      <Image name="image1" value="$image1" />
-      <Image name="image2" value="$image2" />
-  </View>
-
+config: "<View>\n  <Header>Set how likely it is that these images represent the same\
+  \ thing:</Header>\n    <Rating name=\"rating\" toName=\"image1,image2\"/>\n    <Image\
+  \ name=\"image1\" value=\"$image1\" />\n    <Image name=\"image2\" value=\"$image2\"\
+  \ />\n</View>\n"

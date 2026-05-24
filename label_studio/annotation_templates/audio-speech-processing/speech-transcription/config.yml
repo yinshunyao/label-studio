@@ -2,30 +2,22 @@ title: 语音转录
 type: community
 group: Audio/Speech Processing
 image: /static/templates/thumbnail-audio-sentiment.png
-details: |
-  <h1>分段转录音频录音</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>medical dictation, legal transcription, podcast transcription, interview transcription, meeting minutes, lecture notes, courtroom reporting, journalism, accessibility services, broadcast media, customer service calls, research interviews</dd>
-    <dt>相关模型</dt>
-    <dd>Whisper, Wav2Vec2, DeepSpeech, Google Speech-to-Text, Azure Speech Services</dd>
-    <dt>领域术语</dt>
-    <dd>speech-to-text, audio transcription, voice recognition, dictation, transcription with sentiment</dd>
-  </dl>
-config: |
-  <View>
-      <Audio name="audio" value="$audio" />
-      <Labels name="label" toName="audio">
-        <Label value="语音"/>
-        <Label value="噪音" background="grey"/>
-      </Labels>
-      <TextArea name="transcription" toName="audio"
-                perRegion="true" whenTagName="label" whenLabelValue="Speech"
-                displayMode="region-list"/>
-      <Choices name="sentiment" toName="audio" showInline="true"
-               perRegion="true" whenTagName="label" whenLabelValue="Speech">
-          <Choice value="积极" html="&lt;span style='font-size: 45px; vertical-align: middle;'&gt; &#128512; &lt;/span&gt;"/>
-          <Choice value="中性" html="&lt;span style='font-size: 45px; vertical-align: middle;'&gt; &#128528; &lt;/span&gt;"/>
-          <Choice value="消极" html="&lt;span style='font-size: 45px; vertical-align: middle;'&gt; &#128577; &lt;/span&gt;"/>
-      </Choices>                               
-    </View>
+details: "<h1>分段转录音频录音</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>medical dictation, legal\
+  \ transcription, podcast transcription, interview transcription, meeting minutes,\
+  \ lecture notes, courtroom reporting, journalism, accessibility services, broadcast\
+  \ media, customer service calls, research interviews</dd>\n  <dt>相关模型</dt>\n  <dd>Whisper,\
+  \ Wav2Vec2, DeepSpeech, Google Speech-to-Text, Azure Speech Services</dd>\n  <dt>领域术语</dt>\n\
+  \  <dd>speech-to-text, audio transcription, voice recognition, dictation, transcription\
+  \ with sentiment</dd>\n</dl>\n"
+config: "<View>\n    <Audio name=\"audio\" value=\"$audio\" />\n    <Labels name=\"\
+  label\" toName=\"audio\">\n      <Label value=\"语音\"/>\n      <Label value=\"噪音\"\
+  \ background=\"grey\"/>\n    </Labels>\n    <TextArea name=\"transcription\" toName=\"\
+  audio\"\n              perRegion=\"true\" whenTagName=\"label\" whenLabelValue=\"\
+  Speech\"\n              displayMode=\"region-list\"/>\n    <Choices name=\"sentiment\"\
+  \ toName=\"audio\" showInline=\"true\"\n             perRegion=\"true\" whenTagName=\"\
+  label\" whenLabelValue=\"Speech\">\n        <Choice value=\"积极\" html=\"&lt;span\
+  \ style='font-size: 45px; vertical-align: middle;'&gt; &#128512; &lt;/span&gt;\"\
+  />\n        <Choice value=\"中性\" html=\"&lt;span style='font-size: 45px; vertical-align:\
+  \ middle;'&gt; &#128528; &lt;/span&gt;\"/>\n        <Choice value=\"消极\" html=\"\
+  &lt;span style='font-size: 45px; vertical-align: middle;'&gt; &#128577; &lt;/span&gt;\"\
+  />\n    </Choices>                               \n  </View>\n"

@@ -2,70 +2,32 @@ title: 对话分析
 type: community
 group: Audio/Speech Processing
 image: /static/templates/thumbnail-conversation-sentiment.png
-details: |
-  <h1>分析对话话语并标记事实和情感方面</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>call center quality, customer service analysis, sales call analysis, therapy session analysis, meeting transcription, interview analysis, focus group research, market research, podcast analysis, conference call analysis, legal deposition, telehealth consultations</dd>
-    <dt>相关模型</dt>
-    <dd>conversation mining, dialogue act classification, sentiment analysis, emotion recognition</dd>
-    <dt>领域术语</dt>
-    <dd>turn-taking, conversational AI, dialogue systems, discourse analysis, speech sentiment</dd>
-  </dl>
-config: |
-  <View>
-      <Audio name="audio" value="$audio"
-             hotkey="space" sync="text"/>
-      <Header value="转录文本"/>
-      <Paragraphs audioUrl="$audio"
-                  sync="audio"
-                  name="text"
-                  value="$text"
-                  layout="dialogue"
-                  textKey="text"
-                  nameKey="author"
-                  granularity="paragraph"
-                  contextscroll="true" />
-       <View style="position: sticky">
-        <Header value="情感标签"/>
-        <ParagraphLabels name="label" toName="text">
-          <Label value="Positive1" background="#00ff00"/>
-          <Label value="Negative" background="#ff0000"/>
-        </ParagraphLabels>
-      </View>
-  </View>
-  <!-- { "data": {
-    "text": [
-      {
-        "end": 1.5,
-        "text": "Dont you hate that?",
-        "start": 0,
-        "author": "Mia Wallace"
-      },
-      {
-        "text": "Hate what?",
-        "start": 1.5,
-        "author": "Vincent Vega:",
-        "duration": 3
-      },
-      {
-        "end": 7,
-        "text": "Uncomfortable silences. Why do we feel its necessary to yak about nonsense in order to be comfortable?",
-        "start": 4.5,
-        "author": "Mia Wallace:"
-      },
-      {
-        "end": 10,
-        "text": "I dont know. Thats a good question.",
-        "start": 8,
-        "author": "Vincent Vega:"
-      },
-      {
-        "text": "Thats when you know you found somebody really special. When you can just shut the door closed a minute, and comfortably share silence.",
-        "start": 10,
-        "author": "Mia Wallace:"
-      }
-    ],
-    "audio": "/static/samples/game.wav"
-  }}
-  -->
+details: "<h1>分析对话话语并标记事实和情感方面</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>call center quality,\
+  \ customer service analysis, sales call analysis, therapy session analysis, meeting\
+  \ transcription, interview analysis, focus group research, market research, podcast\
+  \ analysis, conference call analysis, legal deposition, telehealth consultations</dd>\n\
+  \  <dt>相关模型</dt>\n  <dd>conversation mining, dialogue act classification, sentiment\
+  \ analysis, emotion recognition</dd>\n  <dt>领域术语</dt>\n  <dd>turn-taking, conversational\
+  \ AI, dialogue systems, discourse analysis, speech sentiment</dd>\n</dl>\n"
+config: "<View>\n    <Audio name=\"audio\" value=\"$audio\"\n           hotkey=\"\
+  space\" sync=\"text\"/>\n    <Header value=\"转录文本\"/>\n    <Paragraphs audioUrl=\"\
+  $audio\"\n                sync=\"audio\"\n                name=\"text\"\n      \
+  \          value=\"$text\"\n                layout=\"dialogue\"\n              \
+  \  textKey=\"text\"\n                nameKey=\"author\"\n                granularity=\"\
+  paragraph\"\n                contextscroll=\"true\" />\n     <View style=\"position:\
+  \ sticky\">\n      <Header value=\"情感标签\"/>\n      <ParagraphLabels name=\"label\"\
+  \ toName=\"text\">\n        <Label value=\"Positive1\" background=\"#00ff00\"/>\n\
+  \        <Label value=\"Negative\" background=\"#ff0000\"/>\n      </ParagraphLabels>\n\
+  \    </View>\n</View>\n<!-- { \"data\": {\n  \"text\": [\n    {\n      \"end\":\
+  \ 1.5,\n      \"text\": \"Dont you hate that?\",\n      \"start\": 0,\n      \"\
+  author\": \"Mia Wallace\"\n    },\n    {\n      \"text\": \"Hate what?\",\n    \
+  \  \"start\": 1.5,\n      \"author\": \"Vincent Vega:\",\n      \"duration\": 3\n\
+  \    },\n    {\n      \"end\": 7,\n      \"text\": \"Uncomfortable silences. Why\
+  \ do we feel its necessary to yak about nonsense in order to be comfortable?\",\n\
+  \      \"start\": 4.5,\n      \"author\": \"Mia Wallace:\"\n    },\n    {\n    \
+  \  \"end\": 10,\n      \"text\": \"I dont know. Thats a good question.\",\n    \
+  \  \"start\": 8,\n      \"author\": \"Vincent Vega:\"\n    },\n    {\n      \"text\"\
+  : \"Thats when you know you found somebody really special. When you can just shut\
+  \ the door closed a minute, and comfortably share silence.\",\n      \"start\":\
+  \ 10,\n      \"author\": \"Mia Wallace:\"\n    }\n  ],\n  \"audio\": \"/static/samples/game.wav\"\
+  \n}}\n-->\n"

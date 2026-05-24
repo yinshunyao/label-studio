@@ -173,11 +173,61 @@ $scroll-width: 5px;
       color: var(--color-neutral-content);
     }
 
+    &_deletable h3 {
+      padding-right: 56px;
+    }
+
+    &_clonable h3 {
+      padding-right: 56px;
+    }
+
+    &_deletable#{&}_clonable h3 {
+      padding-right: 112px;
+    }
+
     img {
       width: 100%;
       object-fit: cover;
       border-radius: 8px 8px 0 0;
       aspect-ratio: 8 / 5;
+    }
+  }
+
+  &__template-clone {
+    position: absolute;
+    top: 8px;
+    right: 56px;
+    z-index: 2;
+    border: none;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 12px;
+    line-height: 20px;
+    cursor: pointer;
+    color: var(--color-primary-content);
+    background: var(--color-neutral-background);
+
+    &:hover {
+      background: var(--color-primary-emphasis-subtle);
+    }
+  }
+
+  &__template-delete {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+    border: none;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 12px;
+    line-height: 20px;
+    cursor: pointer;
+    color: var(--color-negative-content);
+    background: var(--color-neutral-background);
+
+    &:hover {
+      background: var(--color-negative-emphasis-subtle);
     }
   }
 
@@ -547,6 +597,7 @@ $scroll-width: 5px;
   display: flex;
   flex-direction: column;
   color: var(--color-neutral-content);
+  position: relative;
 
   h3 {
     margin: 8px 0 16px;
@@ -563,6 +614,19 @@ $scroll-width: 5px;
   &-ui {
     flex: 1;
     min-height: 0;
+  }
+
+  &-footer {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 8px 0 12px;
+    margin-top: auto;
+    flex-shrink: 0;
+    background: linear-gradient(to top, var(--color-neutral-surface) 70%, rgb(255 255 255 / 0%));
+    z-index: 2;
   }
 
   &-error {

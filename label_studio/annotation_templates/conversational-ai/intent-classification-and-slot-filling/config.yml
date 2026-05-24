@@ -2,31 +2,17 @@ title: 意图分类和槽填充
 type: community
 group: Conversational AI
 image: /static/templates/intent-classification-and-slot-filling.png
-details: |
-  <h1>通过选择对话意图和提取槽实体来构建面向任务的对话系统</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>chatbots, virtual assistants, customer service automation, voice assistants, smart speakers, IVR systems, booking systems, e-commerce assistants, banking chatbots, healthcare assistants, travel booking, restaurant reservations</dd>
-    <dt>相关模型</dt>
-    <dd>natural language understanding, joint training, BERT-based models, multi-task learning</dd>
-    <dt>领域术语</dt>
-    <dd>NLP, NLU, slot extraction, intent recognition, dialogue systems, task-oriented conversation</dd>
-  </dl>
-config: |
-  <View>
-    <ParagraphLabels name="entity_slot" toName="dialogue">
-      <Label value="人员" />
-      <Label value="组织" />
-      <Label value="地点" />
-      <Label value="日期时间" />
-      <Label value="数量" />
-    </ParagraphLabels>
-    <Paragraphs name="dialogue" value="$humanMachineDialogue" layout="dialogue" />
-      <Choices name="intent" toName="dialogue"
-           choice="single" showInLine="true">
-          <Choice value="问候"/>
-          <Choice value="客户请求"/>
-          <Choice value="闲聊"/>
-      </Choices>
-  </View>
-
+details: "<h1>通过选择对话意图和提取槽实体来构建面向任务的对话系统</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>chatbots,\
+  \ virtual assistants, customer service automation, voice assistants, smart speakers,\
+  \ IVR systems, booking systems, e-commerce assistants, banking chatbots, healthcare\
+  \ assistants, travel booking, restaurant reservations</dd>\n  <dt>相关模型</dt>\n  <dd>natural\
+  \ language understanding, joint training, BERT-based models, multi-task learning</dd>\n\
+  \  <dt>领域术语</dt>\n  <dd>NLP, NLU, slot extraction, intent recognition, dialogue\
+  \ systems, task-oriented conversation</dd>\n</dl>\n"
+config: "<View>\n  <ParagraphLabels name=\"entity_slot\" toName=\"dialogue\">\n  \
+  \  <Label value=\"人员\" />\n    <Label value=\"组织\" />\n    <Label value=\"地点\" />\n\
+  \    <Label value=\"日期时间\" />\n    <Label value=\"数量\" />\n  </ParagraphLabels>\n\
+  \  <Paragraphs name=\"dialogue\" value=\"$humanMachineDialogue\" layout=\"dialogue\"\
+  \ />\n    <Choices name=\"intent\" toName=\"dialogue\"\n         choice=\"single\"\
+  \ showInLine=\"true\">\n        <Choice value=\"问候\"/>\n        <Choice value=\"\
+  客户请求\"/>\n        <Choice value=\"闲聊\"/>\n    </Choices>\n</View>\n"

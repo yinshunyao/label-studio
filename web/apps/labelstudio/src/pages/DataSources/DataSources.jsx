@@ -383,6 +383,10 @@ export const DataSourcesPage = () => {
     if (storageType === "governance_platform" && config.api_url) {
       return config.api_url;
     }
+    if (storageType === "api_interface" && config.ingest_token) {
+      const base = window.APP_SETTINGS?.hostname || window.location.origin;
+      return `${base}/api/data-sources/ingest/${config.ingest_token}/`;
+    }
 
     // 根据不同存储类型提取地址
     if (config.host) {

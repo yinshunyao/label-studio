@@ -3,23 +3,10 @@ type: community
 group: Conversational AI
 image: /static/templates/response-selection.png
 details: <h1>通过选择下一个对话响应来收集聊天机器人训练数据</h1>
-config: |
-  <View>
-    <Paragraphs name="prg" value="$humanMachineDialogue" layout="dialogue" />
-    <Header value="选择响应" />
-    <View style="display: flex;">
-      <View>
-      <Text name="resp1" value="$respone" />
-      <Text name="resp2" value="$resptwo" />
-      <Text name="resp3" value="$respthree" />
-      </View>
-      <View style="padding: 50px;">
-      <Choices name="resp" toName="prg" required="true">
-        <Choice value="一" />
-        <Choice value="二" />
-        <Choice value="三" />
-      </Choices>
-      </View>
-    </View>
-  </View>
-
+config: "<View>\n  <Paragraphs name=\"prg\" value=\"$humanMachineDialogue\" layout=\"\
+  dialogue\" />\n  <Header value=\"选择响应\" />\n  <View style=\"display: flex;\">\n\
+  \    <View>\n    <Text name=\"resp1\" value=\"$respone\" />\n    <Text name=\"resp2\"\
+  \ value=\"$resptwo\" />\n    <Text name=\"resp3\" value=\"$respthree\" />\n    </View>\n\
+  \    <View style=\"padding: 50px;\">\n    <Choices name=\"resp\" toName=\"prg\"\
+  \ required=\"true\">\n      <Choice value=\"一\" />\n      <Choice value=\"二\" />\n\
+  \      <Choice value=\"三\" />\n    </Choices>\n    </View>\n  </View>\n</View>\n"

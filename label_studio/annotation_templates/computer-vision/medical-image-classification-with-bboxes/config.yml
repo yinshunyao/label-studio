@@ -2,25 +2,16 @@ title: 带边界框的医学图像分类
 type: community
 group: Computer Vision
 image: /static/templates/medical-image-classification.png
-details: |
-  <h1>对医学图像进行分类并绘制区域</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>radiology, pathology, oncology, diagnostic imaging, medical diagnosis, clinical decision support, medical AI, healthcare AI, X-ray, CT scan, MRI, ultrasound, mammography, histopathology, digital pathology, medical imaging, radiological imaging, cancer detection, tumor segmentation, lesion detection, abnormality detection, screening programs, early detection, medical screening</dd>
-    <dt>领域术语</dt>
-    <dd>FDA approval, medical device, clinical validation, regulatory submission, HIPAA compliance, medical data, patient privacy</dd>
-  </dl>
-config: |
-  <View>
-    <Image name="image" value="$image"/>
-
-    <RectangleLabels name="label" toName="image">
-      <Label value="肿瘤" background="green"/>
-    </RectangleLabels>
-
-    <Choices name="classification" toName="image">
-      <Choice value="良性"/>
-      <Choice value="恶性"/>
-      <Choice value="正常"/>
-    </Choices>
-  </View>
+details: "<h1>对医学图像进行分类并绘制区域</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>radiology, pathology,\
+  \ oncology, diagnostic imaging, medical diagnosis, clinical decision support, medical\
+  \ AI, healthcare AI, X-ray, CT scan, MRI, ultrasound, mammography, histopathology,\
+  \ digital pathology, medical imaging, radiological imaging, cancer detection, tumor\
+  \ segmentation, lesion detection, abnormality detection, screening programs, early\
+  \ detection, medical screening</dd>\n  <dt>领域术语</dt>\n  <dd>FDA approval, medical\
+  \ device, clinical validation, regulatory submission, HIPAA compliance, medical\
+  \ data, patient privacy</dd>\n</dl>\n"
+config: "<View>\n  <Image name=\"image\" value=\"$image\"/>\n\n  <RectangleLabels\
+  \ name=\"label\" toName=\"image\">\n    <Label value=\"肿瘤\" background=\"green\"\
+  />\n  </RectangleLabels>\n\n  <Choices name=\"classification\" toName=\"image\"\
+  >\n    <Choice value=\"良性\"/>\n    <Choice value=\"恶性\"/>\n    <Choice value=\"\
+  正常\"/>\n  </Choices>\n</View>"

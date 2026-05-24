@@ -2,6 +2,7 @@ import { format, isValid } from "date-fns";
 import { dateTimeFormat } from "../CellViews/DateTimeCell";
 import clsx from "clsx";
 import { extractPathFromPreviewURL, extractFilenameFromDataFile } from "../../utils/helpers";
+import { isDataFileLabelValue } from "../../utils/preannotatePreview";
 
 export const valueToString = (value) => {
   if (typeof value === "string") {
@@ -30,7 +31,16 @@ export const valueToString = (value) => {
 };
 
 export const TextDataGroup = ({ value, hasImage }) => {
+  // 卡片视图：文件名已叠在图像左下角，避免单独占一行导致上方留白
+  if (hasImage && isDataFileLabelValue(value)) {
+    return null;
+  }
+
   const output = valueToString(value);
+  if (hasImage && !output) {
+    return null;
+  }
+
   const style = {
     height: hasImage ? TextDataGroup.height : "auto",
   };

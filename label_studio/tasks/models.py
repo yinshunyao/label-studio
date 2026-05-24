@@ -748,16 +748,36 @@ class Task(TaskMixin, FsmHistoryStateModel):
                             local_storage_candidates = []
 
                             dataset = Dataset.objects.filter(id=dataset_id).select_related('data_source').first()
-                            if dataset and dataset.data_source and dataset.data_source.storage_type in {'local', 'client'}:
+                            if dataset and dataset.data_source and dataset.data_source.storage_type in {
+                                'local',
+                                'client',
+                                'api_interface',
+                            }:
                                 source = dataset.data_source
-                                if source.storage_type == 'client' and not resolved_relative_path.startswith('data-sources/'):
-                                    resolved_relative_path = f'data-sources/{source.id}/{resolved_relative_path.lstrip("/")}'
+                                if source.storage_type in {'client', 'api_interface'}:
+                                    from data_sources.local_storage_access import (
+                                        ensure_data_source_scoped_relative_path,
+                                    )
+
+                                    resolved_relative_path = ensure_data_source_scoped_relative_path(
+                                        source.id, resolved_relative_path
+                                    )
                                 local_storage_candidates.append(format_local_storage_path(resolved_relative_path))
                             else:
                                 data_source = DataSource.objects.filter(id=dataset_id).first()
-                                if data_source and data_source.storage_type in {'local', 'client'}:
-                                    if data_source.storage_type == 'client' and not resolved_relative_path.startswith('data-sources/'):
-                                        resolved_relative_path = f'data-sources/{data_source.id}/{resolved_relative_path.lstrip("/")}'
+                                if data_source and data_source.storage_type in {
+                                    'local',
+                                    'client',
+                                    'api_interface',
+                                }:
+                                    if data_source.storage_type in {'client', 'api_interface'}:
+                                        from data_sources.local_storage_access import (
+                                            ensure_data_source_scoped_relative_path,
+                                        )
+
+                                        resolved_relative_path = ensure_data_source_scoped_relative_path(
+                                            data_source.id, resolved_relative_path
+                                        )
                                     local_storage_candidates.append(format_local_storage_path(resolved_relative_path))
 
                             if local_storage_candidates:

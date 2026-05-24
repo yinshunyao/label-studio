@@ -1,10 +1,10 @@
-import { Button, buttonVariant, ToastContext, ToastType } from "@humansignal/ui";
+import { Button, ToastContext, ToastType } from "@humansignal/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, useHistory, useLocation } from "react-router";
-import { Link, NavLink } from "react-router-dom";
 import { Spinner } from "../../components";
 import { modal } from "../../components/Modal/Modal";
 import { Space } from "../../components/Space/Space";
+import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { useAPI } from "../../providers/ApiProvider";
 import { useProject } from "../../providers/ProjectProvider";
 import { useContextProps, useParams } from "../../providers/RoutesProvider";
@@ -19,6 +19,25 @@ import "./DataManager.scss";
 
 const loadDependencies = () => [import("@humansignal/datamanager"), import("@humansignal/editor")];
 
+function normalizeRoleCode(raw) {
+  if (raw == null || raw === "") return "";
+  if (typeof raw === "object") {
+    return normalizeRoleCode(raw.code ?? raw.role_code);
+  }
+  const s = String(raw).trim().toLowerCase();
+  if (s === "an") return "annotator";
+  if (s === "qc") return "quality_inspector";
+  if (s.includes("标注")) return "annotator";
+  if (s.includes("质检")) return "quality_inspector";
+  return s;
+}
+
+function resolveRoleCode(explicit) {
+  if (explicit) return normalizeRoleCode(explicit);
+  const u = window.APP_SETTINGS?.user;
+  return normalizeRoleCode(u?.role_code ?? u?.role);
+}
+
 const initializeDataManager = async (root, props, params) => {
   if (!window.LabelStudio) throw Error("Label Studio Frontend doesn't exist on the page");
   if (!root && root.dataset.dmInitialized) return;
@@ -27,11 +46,14 @@ const initializeDataManager = async (root, props, params) => {
 
   const { ...settings } = root.dataset;
 
-  // 获取用户角色
-  const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
-  const isAnnotator = userRole === "annotator" || userRole === "AN";
-  const isQualityInspector = userRole === "quality_inspector" || userRole === "quality_checker" || userRole === "qc";
-  const isReviewer = userRole === "reviewer";
+  const roleCode = resolveRoleCode(params.roleCode);
+  if (roleCode && window.APP_SETTINGS?.user) {
+    window.APP_SETTINGS.user.role_code = roleCode;
+  }
+
+  const isAnnotator = roleCode === "annotator";
+  const isQualityInspector = roleCode === "quality_inspector" || roleCode === "quality_checker";
+  const isReviewer = roleCode === "reviewer";
 
   // 检查URL参数，确定界面模式
   const urlParams = new URLSearchParams(window.location.search);
@@ -77,7 +99,14 @@ const initializeDataManager = async (root, props, params) => {
     defaultViewType = "grid"; // 默认卡片视图
 
     if (isAnnotator) {
-      // 标注员：显示标注框、全部标注、全部撤销
+      // 每次进入数据管理页默认浏览视图（刷新后重置；同页内切换可记忆标注视图）
+      try {
+        sessionStorage.setItem("dm:card-grid-mode", "browse");
+      } catch {
+        /* ignore */
+      }
+      // 标注员：浏览/标注视图切换；批量写操作仅在标注视图下由 instruments 按模式展示
+      // 浏览/标注切换在 label-button 内（「标注所有任务」左侧），避免独立 instrument 未随视图刷新
       toolbarConfig =
         "actions columns filters ordering progress-stats label-button loading-possum error-box | refresh show-annotations-toggle annotate-all-button revoke-all-button density-toggle grid-size view-toggle";
     } else if (isQualityInspector) {
@@ -117,6 +146,7 @@ const initializeDataManager = async (root, props, params) => {
       autoAnnotation: params.autoAnnotation,
     },
     toolbar: toolbarConfig,
+    role: roleCode || null,
     labelStudio: {
       keymap: window.APP_SETTINGS.editor_keymap,
     },
@@ -138,6 +168,7 @@ const buildLink = (path, params) => {
 
 export const DataManagerPage = ({ ...props }) => {
   const dependencies = useMemo(loadDependencies, []);
+  const { user, isLoading: isAuthLoading } = useAuth();
   const toast = useContext(ToastContext);
   const root = useRef();
   const params = useParams();
@@ -165,6 +196,9 @@ export const DataManagerPage = ({ ...props }) => {
     if (!project?.id) return;
     if (dataManagerRef.current) return;
 
+    const roleCodeForInit = resolveRoleCode(user?.role_code ?? user?.role?.code);
+    if (!roleCodeForInit && isAuthLoading) return;
+
     const mlBackends = await api.callApi("mlBackends", {
       params: { project: project.id },
     });
@@ -178,6 +212,7 @@ export const DataManagerPage = ({ ...props }) => {
         project,
         autoAnnotation: isDefined(interactiveBacked),
         isQualityCheck: isQualityCheck,
+        roleCode: user?.role_code ?? user?.role?.code,
       })));
 
     Object.assign(window, { dataManager });
@@ -278,10 +313,10 @@ export const DataManagerPage = ({ ...props }) => {
     setContextProps({ dmRef: dataManager });
 
     // 设置默认视图类型（对于标注员、质检员、审核员）
-    const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
-    const isAnnotator = userRole === "annotator" || userRole === "AN";
-    const isQualityInspector = userRole === "quality_inspector" || userRole === "quality_checker" || userRole === "qc";
-    const isReviewer = userRole === "reviewer";
+    const roleCode = resolveRoleCode(user?.role_code ?? user?.role?.code);
+    const isAnnotator = roleCode === "annotator";
+    const isQualityInspector = roleCode === "quality_inspector" || roleCode === "quality_checker";
+    const isReviewer = roleCode === "reviewer";
     const urlParams = new URLSearchParams(window.location.search);
     const isQualityCheckMode = urlParams.get("quality_check") === "1";
 
@@ -337,7 +372,7 @@ export const DataManagerPage = ({ ...props }) => {
     return () => {
       window.removeEventListener("dm:show-annotations:changed", handleShowAnnotationsChange);
     };
-  }, [projectId]);
+  }, [projectId, user?.role_code, user?.role?.code, isAuthLoading]);
 
   const destroyDM = useCallback(() => {
     if (dataManagerRef.current) {
@@ -391,14 +426,7 @@ DataManagerPage.context = ({ dmRef }) => {
   const history = useHistory();
   const [submitting, setSubmitting] = useState(false);
 
-  // 获取用户角色（公共设计第5条：设置按钮仅管理员和超级管理员可见）
   const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
-  const isAdminOrSuperAdmin = userRole === "admin" || userRole === "super_admin";
-  const links = useMemo(() => {
-    const base = {};
-    if (isAdminOrSuperAdmin) base["/settings"] = "设置";
-    return base;
-  }, [isAdminOrSuperAdmin]);
 
   // 判断是否是标注员
   const isAnnotator = userRole === "annotator" || userRole === "AN";
@@ -527,18 +555,6 @@ DataManagerPage.context = ({ dmRef }) => {
           {submitting ? "提交中..." : "提交质检"}
         </Button>
       )}
-
-      {Object.entries(links).map(([path, label]) => (
-        <Link
-          key={path}
-          tag={NavLink}
-          className={buttonVariant({ size: "small", look: "outlined" })}
-          to={`/projects/${project.id}${path}`}
-          data-external
-        >
-          {label}
-        </Link>
-      ))}
     </Space>
   ) : null;
 };

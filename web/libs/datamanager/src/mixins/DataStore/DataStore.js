@@ -3,6 +3,8 @@ import { guidGenerator } from "../../utils/random";
 import { isDefined } from "../../utils/utils";
 import { DEFAULT_PAGE_SIZE, getStoredPageSize } from "../../components/Common/Pagination/Pagination";
 import { FF_LOPS_E_3, isFF } from "../../utils/feature-flags";
+import { shouldPassGridAnnotateModeToApi } from "../../utils/classificationQuickLabel";
+import { getGridPageSize } from "../../utils/gridPagination";
 
 const listIncludes = (list, id) => {
   const index = id !== undefined ? Array.from(list).findIndex((item) => item.id === id) : -1;
@@ -102,6 +104,35 @@ const MixinBase = types
       }
 
       self.associatedList = associatedList;
+      self.updated = guidGenerator();
+    },
+
+    /** 立即进入 loading，并作废进行中的列表请求，避免旧响应覆盖提交后的数据。 */
+    beginListReload() {
+      self.requestId = guidGenerator();
+      self.loading = true;
+    },
+
+    /** 从当前列表移除指定任务（须在 MST action 内修改 list）。 */
+    removeItemsByIds(ids) {
+      if (!ids?.length || !self.list.length) return 0;
+
+      const idSet = new Set(ids.map((id) => Number(id)));
+      let removed = 0;
+
+      for (let i = self.list.length - 1; i >= 0; i--) {
+        if (idSet.has(Number(self.list[i]?.id))) {
+          self.list.splice(i, 1);
+          removed += 1;
+        }
+      }
+
+      if (removed > 0) {
+        self.total = Math.max(0, (self.total ?? 0) - removed);
+        self.updated = guidGenerator();
+      }
+
+      return removed;
     },
 
     setLoading(id) {
@@ -228,19 +259,31 @@ export const DataStore = (modelName, { listItemType, apiMethod, properties, asso
 
         if (!isDefined(currentViewId)) return;
 
+        const currentView = root.viewsStore?.selected;
+        const isGridView = currentView?.type === "grid";
+
+        // 卡片视图：非 scroll 请求一律按 gridPage × 行列数向服务端取当前页，替换列表（不做无限追加）。
+        if (isGridView && interaction !== "scroll") {
+          pageSize = pageSize ?? getGridPageSize(currentView);
+          if (!isDefined(pageNumber) && interaction !== "filter" && interaction !== "ordering") {
+            pageNumber = currentView.gridPage ?? 1;
+          }
+        }
+
         self.loading = true;
 
-        if (interaction === "filter" || interaction === "ordering" || reload) {
+        if (isDefined(pageNumber)) {
+          self.page = pageNumber;
+        } else if (interaction === "filter" || interaction === "ordering" || reload) {
           self.page = 1;
-        } else if (reload || isDefined(pageNumber)) {
-          if (self.page === 0) self.page = 1;
-          else if (isDefined(pageNumber)) self.page = pageNumber;
         } else {
           self.page++;
         }
 
         if (pageSize) {
           self.pageSize = pageSize;
+        } else if (isGridView) {
+          self.pageSize = getGridPageSize(currentView);
         } else {
           self.pageSize = getStoredPageSize("tasks", DEFAULT_PAGE_SIZE);
         }
@@ -258,12 +301,24 @@ export const DataStore = (modelName, { listItemType, apiMethod, properties, asso
 
         if (interaction) Object.assign(params, { interaction });
 
+        // 全量替换列表的请求须带 annotations/task_status，并 cache bust。
+        const replaceListRequest =
+          reload || isDefined(pageNumber) || interaction === "grid-page" || interaction === "refresh";
+
+        if (replaceListRequest) {
+          params.fields = "all";
+          params._ts = Date.now();
+        }
+
         // 如果URL中包含quality_check参数，传递给API（用于后端判断是否需要包含annotations）
         if (typeof window !== "undefined") {
           const urlParams = new URLSearchParams(window.location.search);
           const qualityCheck = urlParams.get("quality_check");
           if (qualityCheck) {
             params.quality_check = qualityCheck;
+          }
+          if (shouldPassGridAnnotateModeToApi({ store: root })) {
+            params.grid_annotate_mode = 1;
           }
         }
 
@@ -286,11 +341,14 @@ export const DataStore = (modelName, { listItemType, apiMethod, properties, asso
           associatedList = data[apiMethodSettings?.associatedType];
         }
 
+        const replaceList =
+          reload || isDefined(pageNumber) || interaction === "grid-page" || interaction === "refresh";
+
         if (list)
           self.setList({
             total,
             list,
-            reload: reload || isDefined(pageNumber),
+            reload: replaceList,
             associatedList,
           });
 
@@ -302,21 +360,23 @@ export const DataStore = (modelName, { listItemType, apiMethod, properties, asso
 
         self.loading = false;
 
+        if (isGridView && currentView && currentView.gridPage !== self.page) {
+          currentView.gridPage = self.page;
+        }
+
         root.SDK.invoke("dataFetched", self);
       }),
 
-      // Public fetch function that uses debouncing
+      // Public fetch function; debounce only incremental scroll loads (reload must be immediate).
       fetch({ id, query, pageNumber = null, reload = false, interaction, pageSize } = {}) {
         const params = { id, query, pageNumber, reload, interaction, pageSize };
-        const root = getRoot(self);
-        // Only use debouncing for virtual tabs that use queries (like search/filter tabs)
-        const currentView = root.viewsStore.selected;
-        // const isVirtualTab = currentView?.virtual && currentView?.query;
 
-        // Initialize debounced function if not already done
+        if (reload || interaction === "grid-page" || interaction === "refresh" || isDefined(pageNumber)) {
+          self.loading = true;
+          return self._performFetch(params);
+        }
+
         self.initDebouncedFetch();
-
-        // For virtual tabs with queries, use debounced version
         return self.debouncedFetch(params);
       },
 

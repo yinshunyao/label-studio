@@ -618,6 +618,7 @@ const Configurator = ({
   stableCodeEditor = false,
   sampleImage = "",
   previewTaskData = null,
+  previewFooter = null,
 }) => {
   const [configure, setConfigure] = React.useState(isEmptyConfig(config) ? "code" : "visual");
   const [visualLoaded, loadVisual] = React.useState(configure === "visual");
@@ -919,6 +920,7 @@ const Configurator = ({
             ? sampleImage
             : undefined
         }
+        previewFooter={previewFooter}
       />
     </div>
   );
@@ -929,6 +931,7 @@ export const ConfigPage = ({
   columns: externalColumns,
   project,
   onUpdate,
+  onSelectTemplate,
   onSaveClick,
   onValidate,
   disableSaveButton,
@@ -941,6 +944,8 @@ export const ConfigPage = ({
   sampleImage = "",
   previewTaskData = null,
   hideBrowseTemplatesButton = false,
+  templatesData,
+  previewFooter = null,
 }) => {
   const [config, _setConfig] = React.useState("");
   const [mode, setMode] = React.useState("list"); // view | list
@@ -1019,7 +1024,8 @@ export const ConfigPage = ({
       setTemplate(recipe.config);
       setSelectedRecipe(recipe);
       setMode("view");
-      __lsa(`labeling_setup.view.${snakeCase(recipe.group)}.${snakeCase(recipe.title)}`);
+      __lsa(`labeling_setup.view.${snakeCase(recipe.group)}.${snakeCase(recipe.title ?? recipe.name ?? "")}`);
+      onSelectTemplate?.(recipe);
     }
   });
 
@@ -1046,6 +1052,9 @@ export const ConfigPage = ({
           selectedRecipe={selectedRecipe}
           onSelectGroup={setSelectedGroup}
           onSelectRecipe={onSelectRecipe}
+          templates={templatesData?.templates}
+          groups={templatesData?.groups}
+          groupsLabels={templatesData?.groups_labels}
         />
       )}
       {mode === "view" && (
@@ -1071,6 +1080,7 @@ export const ConfigPage = ({
           sampleImage={sampleImage}
           previewTaskData={previewTaskData}
           hideBrowseTemplatesButton={hideBrowseTemplatesButton}
+          previewFooter={previewFooter}
         />
       )}
     </div>

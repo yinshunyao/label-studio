@@ -233,6 +233,15 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
                       duration: 5000,
                     });
                   } else if (result) {
+                    const startup = result?.model_service_startup || result?.response?.model_service_startup;
+                    const phaseLabel = startup?.startup_phase_label || startup?.startup_message;
+                    if (phaseLabel) {
+                      toast?.show({
+                        message: `任务启动中；小模型：${phaseLabel}`,
+                        type: ToastType.info,
+                        duration: 6000,
+                      });
+                    }
                     if (onTaskStart) {
                       onTaskStart(task.id);
                     }

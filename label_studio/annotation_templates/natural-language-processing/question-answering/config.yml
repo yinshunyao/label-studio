@@ -3,52 +3,31 @@ type: community
 group: Natural Language Processing
 order: 1
 image: /static/templates/question-answering.png
-details: |
-  <h1>从文本中选择答案</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>customer support automation, educational assessment, research assistance, legal document search, medical diagnosis support, technical documentation, FAQ automation, knowledge base search, compliance queries, scientific literature search, patent research, insurance claims processing</dd>
-    <dt>相关模型</dt>
-    <dd>BERT-QA, RoBERTa, SQuAD, reading comprehension, extractive QA, generative QA</dd>
-    <dt>领域术语</dt>
-    <dd>NLP, span extraction, machine reading, information retrieval, passage retrieval, answer extraction</dd>
-  </dl>
-config: |
-  <View>
-    <Header value="请阅读段落" />
-    <Text name="text" value="$text" granularity="word"/>
-    <Header value="选择回答以下问题的文本片段："/>
-    <Text name="question" value="$question"/>
-
-    <Labels name="answer" toName="text">
-      <Label value="答案" maxUsage="1" background="red"/>
-    </Labels>
-
-  </View>
-
-  <!-- {
-  "data": {
-    "text": "The boundary of the region from which no escape is possible is called the event horizon. Although the event horizon has an enormous effect on the fate and circumstances of an object crossing it, according to general relativity it has no locally detectable features.[4] In many ways, a black hole acts like an ideal black body, as it reflects no light.[5][6] Moreover, quantum field theory in curved spacetime predicts that event horizons emit Hawking radiation, with the same spectrum as a black body of a temperature inversely proportional to its mass. This temperature is on the order of billionths of a kelvin for black holes of stellar mass, making it essentially impossible to observe directly.",
-    "question": "How could black holes be detected?"
-  },
-  "annotations": [
-    {"result": [
-      {
-          "value": {
-              "start": 423,
-              "end": 553,
-              "text": "event horizons emit Hawking radiation, with the same spectrum as a black body of a temperature inversely proportional to its mass.",
-              "labels": [
-                  "Answer"
-              ]
-          },
-          "id": "b0wKkdnnRc",
-          "from_name": "answer",
-          "to_name": "text",
-          "type": "labels"
-      }
-      ]
-    }]
-  }
-  -->
-
+details: "<h1>从文本中选择答案</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>customer support automation,\
+  \ educational assessment, research assistance, legal document search, medical diagnosis\
+  \ support, technical documentation, FAQ automation, knowledge base search, compliance\
+  \ queries, scientific literature search, patent research, insurance claims processing</dd>\n\
+  \  <dt>相关模型</dt>\n  <dd>BERT-QA, RoBERTa, SQuAD, reading comprehension, extractive\
+  \ QA, generative QA</dd>\n  <dt>领域术语</dt>\n  <dd>NLP, span extraction, machine reading,\
+  \ information retrieval, passage retrieval, answer extraction</dd>\n</dl>\n"
+config: "<View>\n  <Header value=\"请阅读段落\" />\n  <Text name=\"text\" value=\"$text\"\
+  \ granularity=\"word\"/>\n  <Header value=\"选择回答以下问题的文本片段：\"/>\n  <Text name=\"\
+  question\" value=\"$question\"/>\n\n  <Labels name=\"answer\" toName=\"text\">\n\
+  \    <Label value=\"答案\" maxUsage=\"1\" background=\"red\"/>\n  </Labels>\n\n</View>\n\
+  \n<!-- {\n\"data\": {\n  \"text\": \"The boundary of the region from which no escape\
+  \ is possible is called the event horizon. Although the event horizon has an enormous\
+  \ effect on the fate and circumstances of an object crossing it, according to general\
+  \ relativity it has no locally detectable features.[4] In many ways, a black hole\
+  \ acts like an ideal black body, as it reflects no light.[5][6] Moreover, quantum\
+  \ field theory in curved spacetime predicts that event horizons emit Hawking radiation,\
+  \ with the same spectrum as a black body of a temperature inversely proportional\
+  \ to its mass. This temperature is on the order of billionths of a kelvin for black\
+  \ holes of stellar mass, making it essentially impossible to observe directly.\"\
+  ,\n  \"question\": \"How could black holes be detected?\"\n},\n\"annotations\":\
+  \ [\n  {\"result\": [\n    {\n        \"value\": {\n            \"start\": 423,\n\
+  \            \"end\": 553,\n            \"text\": \"event horizons emit Hawking\
+  \ radiation, with the same spectrum as a black body of a temperature inversely proportional\
+  \ to its mass.\",\n            \"labels\": [\n                \"Answer\"\n     \
+  \       ]\n        },\n        \"id\": \"b0wKkdnnRc\",\n        \"from_name\": \"\
+  answer\",\n        \"to_name\": \"text\",\n        \"type\": \"labels\"\n    }\n\
+  \    ]\n  }]\n}\n-->\n"

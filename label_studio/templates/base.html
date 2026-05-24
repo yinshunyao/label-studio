@@ -187,7 +187,9 @@
       {% if user.avatar %}
       avatar: "{{user.avatar_url|safe}}",
       {% endif %}
-      {% block app_user_extra %}{% endblock %}
+      {% block app_user_extra %}
+      {% if user.role %}role_code: "{{ user.role.code|escapejs }}",{% endif %}
+      {% endblock %}
     },
     lookupHotkey: lookupHotkey,
     debug: {{settings.DEBUG|yesno:"true,false"}},

@@ -18,7 +18,7 @@ const loadDependencies = async () => {
   return dependencies;
 };
 
-export const Preview = ({ config, data, error, loading, project, fallbackImage, errorFallbackImage }) => {
+export const Preview = ({ config, data, error, loading, project, fallbackImage, errorFallbackImage, previewFooter }) => {
   // @see comment about dependencies above
   loadDependencies();
 
@@ -186,6 +186,7 @@ export const Preview = ({ config, data, error, loading, project, fallbackImage, 
             style={{ maxWidth: "100%", maxHeight: "60vh", objectFit: "contain", borderRadius: "8px", border: "1px solid #e0e0e0" }}
           />
         </div>
+        {previewFooter ? <div className={configClass.elem("preview-footer").toClassName()}>{previewFooter}</div> : null}
       </div>
     );
   }
@@ -211,6 +212,7 @@ export const Preview = ({ config, data, error, loading, project, fallbackImage, 
       )}
       {!data && loading && <Spinner style={{ width: "100%", height: "50vh" }} />}
       <div id="label-studio" className={configClass.elem("preview-ui")} ref={rootRef} />
+      {previewFooter ? <div className={configClass.elem("preview-footer").toClassName()}>{previewFooter}</div> : null}
     </div>
   );
 };

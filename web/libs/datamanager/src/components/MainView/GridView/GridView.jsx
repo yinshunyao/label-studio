@@ -1,9 +1,14 @@
 import { observer } from "mobx-react";
-import { useCallback, useContext, useMemo, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useMemo, useEffect, useState } from "react";
 import AutoSizer from "react-virtualized-auto-sizer";
 import { FixedSizeGrid } from "react-window";
-import InfiniteLoader from "react-window-infinite-loader";
 import { cn } from "../../../utils/bem";
+import { Pagination } from "../../Common/Pagination/Pagination";
+import { useCardGridAnnotateShortcuts } from "../../../hooks/useCardGridAnnotateShortcuts";
+import { useGridBatchLock } from "../../../hooks/useGridBatchLock";
+import { getCardGridAnnotateMode, canSelectInCardGrid } from "../../../utils/classificationQuickLabel";
+import { fetchGridPage, getGridPageSize } from "../../../utils/gridPagination";
+import { isGridListRefreshInFlight } from "../../../utils/classificationBatchSubmit";
 import { Checkbox, cnm, Button } from "@humansignal/ui";
 import { Space } from "../../Common/Space/Space";
 import { getProperty, prepareColumns } from "../../Common/Table/utils";
@@ -11,14 +16,33 @@ import * as DataGroups from "../../DataGroups";
 import { FF_LOPS_E_3, isFF } from "../../../utils/feature-flags";
 import { SkeletonLoader } from "../../Common/SkeletonLoader";
 import { GridViewContext, GridViewProvider } from "./GridPreview";
+import { GridClassificationSelect } from "./GridClassificationSelect";
 import "./GridView.scss";
 import { groupBy } from "../../../utils/utils";
 import { IMAGE_SIZE_COEFFICIENT } from "../../DataGroups/ImageDataGroup";
+import {
+  canUseClassificationQuickLabel,
+  parseClassificationLabelConfig,
+} from "../../../utils/classificationQuickLabel";
+import { inject } from "mobx-react";
+import { formatGridLockBadge } from "../../../utils/gridBatchLock";
 
 const NO_IMAGE_CELL_HEIGHT = 250;
 const CELL_HEADER_HEIGHT = 32;
 
-export const GridHeader = observer(({ row, selected, onSelect, view }) => {
+const gridHeaderInjector = inject(({ store }) => {
+  const { isClassificationOnly, control } = parseClassificationLabelConfig(store?.project);
+  return {
+    classificationControl: isClassificationOnly ? control : null,
+    taskList: store?.currentView?.dataStore?.list ?? [],
+    projectId: store?.project?.id,
+    store,
+    refreshProjectLabels: () => store?.fetchProject?.({ force: true }),
+  };
+});
+
+export const GridHeader = gridHeaderInjector(
+  observer(({ row, selected, onSelect, view, classificationControl, taskList, projectId, store, refreshProjectLabels }) => {
   const isSelected = selected.isSelected(row.id);
   const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
   const isQualityInspector = userRole === "quality_inspector" || userRole === "quality_checker" || userRole === "qc";
@@ -34,16 +58,23 @@ export const GridHeader = observer(({ row, selected, onSelect, view }) => {
   // 后端现在直接返回中文状态值，不需要映射
   const taskStatus = row.task_status;
 
-  // 调试日志（始终输出，方便排查问题）
-  console.log("[GridView] Task status debug:", {
-    taskId: row.id,
-    taskStatus: row.task_status,
-    taskStatusType: typeof row.task_status,
-    willDisplay: taskStatus ? "YES" : "NO",
-  });
-
   // 直接使用中文状态值，不需要映射
   const taskStatusDisplay = taskStatus || null;
+
+  const showClassificationSelect =
+    canUseClassificationQuickLabel() &&
+    !showQualityCheckUI &&
+    classificationControl &&
+    (taskStatusDisplay === "标注中" || taskStatusDisplay === "整改中");
+
+  const selectionEnabled = canSelectInCardGrid({ store });
+
+  const ensureCardSelected = useCallback(
+    (id) => {
+      view?.selectItem?.(id);
+    },
+    [view],
+  );
 
   // 质检中/复检中状态列表（支持中文和英文状态值）
   const allowedTaskStatuses = [
@@ -124,13 +155,17 @@ export const GridHeader = observer(({ row, selected, onSelect, view }) => {
     <div
       className={cn("grid-view").elem("cell-header").toClassName()}
       style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: "32px" }}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
     >
       <Space style={{ flex: 1, alignItems: "center" }}>
-        <Checkbox
-          checked={isSelected}
-          ariaLabel={`${isSelected ? "取消选择" : "选择"} 任务 ${row.id}`}
-          onChange={() => onSelect?.(row.id)}
-        />
+        {selectionEnabled && (
+          <Checkbox
+            checked={isSelected}
+            ariaLabel={`${isSelected ? "取消选择" : "选择"} 任务 ${row.id}`}
+            onChange={() => onSelect?.(row.id)}
+          />
+        )}
         <span style={{ marginRight: "8px" }}>{row.id}</span>
         {/* 显示子任务状态：使用 task.task_status（中文值） */}
         {taskStatusDisplay && (
@@ -149,6 +184,33 @@ export const GridHeader = observer(({ row, selected, onSelect, view }) => {
           >
             {taskStatusDisplay}
           </span>
+        )}
+        {formatGridLockBadge(row.grid_lock) && (
+          <span
+            style={{
+              fontSize: "11px",
+              marginLeft: "6px",
+              padding: "0 4px",
+              borderRadius: "3px",
+              color: row.grid_lock?.is_mine ? "#1677ff" : "#d46b08",
+              background: row.grid_lock?.is_mine ? "#e6f4ff" : "#fff7e6",
+              border: `1px solid ${row.grid_lock?.is_mine ? "#91caff" : "#ffd591"}`,
+            }}
+            title={row.grid_lock?.expires_at ? `锁定至 ${row.grid_lock.expires_at}` : undefined}
+          >
+            {formatGridLockBadge(row.grid_lock)}
+          </span>
+        )}
+        {showClassificationSelect && (
+          <GridClassificationSelect
+            row={row}
+            control={classificationControl}
+            tasks={taskList}
+            projectId={projectId}
+            store={store}
+            onProjectLabelsUpdated={refreshProjectLabels}
+            onEnsureSelect={ensureCardSelected}
+          />
         )}
       </Space>
       {/* 质检员或质检模式：只有在 task.task_status 为"质检中"（QUALITY_CHECKING）或"复检中"（RECHECK）时才显示通过/驳回按钮 */}
@@ -176,12 +238,15 @@ export const GridHeader = observer(({ row, selected, onSelect, view }) => {
       )}
     </div>
   );
-});
+  }),
+);
 
 export const GridBody = observer(({ row, fields, columnCount }) => {
   const { hasImage } = useContext(GridViewContext);
   const dataFields = fields.filter((f) => f.parent?.alias === "data");
-  const group = groupBy(dataFields, (f) => f.currentType);
+  // 有图像时仅渲染 Image 字段：文件名/分类已叠在 canvas 上，避免 String 组占半高留白
+  const visibleDataFields = hasImage ? dataFields.filter((f) => f.currentType === "Image") : dataFields;
+  const group = groupBy(visibleDataFields, (f) => f.currentType);
 
   return Object.entries(group).map(([type, fields]) => {
     return (
@@ -190,7 +255,7 @@ export const GridBody = observer(({ row, fields, columnCount }) => {
         className={cnm("h-full w-full", {
           "overflow-x-auto scrollbar-thin scrollbar-thumb-neutral-border scrollbar-track-transparent":
             type !== "Image" || type === "Unknown",
-          "h-auto": !hasImage || hasImage,
+          "flex flex-1 flex-col min-h-0": hasImage,
         })}
       >
         {fields.map((field, index) => {
@@ -235,7 +300,7 @@ export const GridDataGroup = observer(({ type, value, field, row, columnCount, h
   );
 });
 
-export const GridCell = observer(({ view, selected, row, fields, onClick, columnCount, ...props }) => {
+export const GridCell = observer(({ view, selected, row, fields, onClick, columnCount, selectionEnabled = true, ...props }) => {
   const { setCurrentTaskId, imageField, hasImage } = useContext(GridViewContext);
 
   const handleBodyClick = useCallback(
@@ -258,12 +323,12 @@ export const GridCell = observer(({ view, selected, row, fields, onClick, column
       {...props}
       className={cn("grid-view")
         .elem("cell")
-        .mod({ selected: selected.isSelected(row.id) })
+        .mod({ selected: selectionEnabled && selected.isSelected(row.id) })
         .toClassName()}
       onClick={onClick}
     >
       <div className={cn("grid-view").elem("cell-content").toClassName()}>
-        <GridHeader view={view} row={row} selected={view.selected} onSelect={view.selected.toggleSelected} />
+        <GridHeader view={view} row={row} selected={view.selected} onSelect={(id) => view.toggleSelected(id)} />
         <div
           className={`${cn("grid-view").elem("cell-body").mod({ responsive: !view.gridFitImagesToWidth }).toClassName()} ${cnm({ "overflow-auto": !hasImage })}`}
           onClick={handleBodyClick}
@@ -276,9 +341,61 @@ export const GridCell = observer(({ view, selected, row, fields, onClick, column
   );
 });
 
-export const GridView = observer(({ data, view, loadMore, fields, onChange, hiddenFields }) => {
+export const GridView = observer(({ data, view, fields, onChange, hiddenFields }) => {
   const columnCount = view.gridWidth ?? 4;
-  const prevColumnCountRef = useRef(columnCount);
+  const rowCount = view.gridHeight ?? 2;
+  const store = view.root;
+  const [annotateMode, setAnnotateMode] = useState(() => getCardGridAnnotateMode());
+  const pageSize = getGridPageSize(view);
+  const currentPage = view.gridPage ?? 1;
+  const itemCount = view.dataStore?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(itemCount / pageSize));
+  const pageData = data;
+  const listVersion = view.dataStore?.updated;
+  const pageIds = useMemo(
+    () => pageData.map((row) => row?.id).filter((id) => id != null),
+    [pageData, listVersion],
+  );
+  const selectionEnabled = canSelectInCardGrid({ store });
+
+  useEffect(() => {
+    const onModeChanged = (e) => {
+      setAnnotateMode(e.detail === "annotate" ? "annotate" : "browse");
+    };
+    window.addEventListener("dm:card-grid-mode:changed", onModeChanged);
+    return () => window.removeEventListener("dm:card-grid-mode:changed", onModeChanged);
+  }, []);
+
+  // 服务端分页：按 gridPage × 行列数拉取当前页（提交/刷新期间由 refreshAnnotatorGridAfterSubmit 独占请求）。
+  useEffect(() => {
+    if (view?.type !== "grid") return;
+    if (isGridListRefreshInFlight()) return;
+    fetchGridPage(view, view.dataStore, { page: currentPage, interaction: "grid-page" });
+  }, [view, currentPage, pageSize, annotateMode]);
+
+  useGridBatchLock({ store, pageIds, annotateMode });
+
+  const goPrevPage = useCallback(() => {
+    view.setGridPage(currentPage - 1);
+  }, [view, currentPage]);
+
+  const goNextPage = useCallback(() => {
+    view.setGridPage(currentPage + 1);
+  }, [view, currentPage]);
+
+  useCardGridAnnotateShortcuts({
+    store,
+    view,
+    pageIds,
+    onPrevPage: goPrevPage,
+    onNextPage: goNextPage,
+  });
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      view.setGridPage(totalPages);
+    }
+  }, [currentPage, totalPages, view]);
 
   const getCellIndex = useCallback((row, column) => columnCount * row + column, [columnCount]);
 
@@ -289,7 +406,7 @@ export const GridView = observer(({ data, view, loadMore, fields, onChange, hidd
 
   const rowHeight = hasImage
     ? fieldsData
-        .filter((f) => f.parent?.alias === "data")
+        .filter((f) => f.parent?.alias === "data" && f.currentType === "Image")
         .reduce((res, f) => {
           const height = (DataGroups[f.currentType] ?? DataGroups.TextDataGroup).height;
 
@@ -299,15 +416,12 @@ export const GridView = observer(({ data, view, loadMore, fields, onChange, hidd
   const finalRowHeight =
     CELL_HEADER_HEIGHT + rowHeight * (hasImage ? Math.max(1, (IMAGE_SIZE_COEFFICIENT - columnCount) * 0.5) : 1);
 
-  // Calculate the total number of rows needed to display all items
-  const itemCount = view.dataStore.total || data.length;
-  // Use only loaded data for grid dimensions to avoid long scrollbar
-  const loadedRows = Math.ceil(data.length / columnCount);
+  const gridRowCount = rowCount;
 
   const renderItem = useCallback(
     ({ style, rowIndex, columnIndex }) => {
       const index = getCellIndex(rowIndex, columnIndex);
-      const row = data[index];
+      const row = pageData[index];
       if (!row) return null;
 
       const props = {
@@ -325,158 +439,55 @@ export const GridView = observer(({ data, view, loadMore, fields, onChange, hidd
           fields={fieldsData}
           columnCount={columnCount}
           selected={view.selected}
-          onClick={() => onChange?.(row.id)}
+          selectionEnabled={selectionEnabled}
+          onClick={() => {
+            if (selectionEnabled) onChange?.(row.id);
+          }}
         />
       );
     },
-    [data, columnCount, fieldsData, view, onChange, getCellIndex],
+    [pageData, columnCount, fieldsData, view, onChange, getCellIndex, selectionEnabled],
   );
-
-  const onItemsRenderedWrap = useCallback(
-    (cb) =>
-      ({ visibleRowStartIndex, visibleRowStopIndex, overscanRowStopIndex, overscanRowStartIndex }) => {
-        // Check if we're near the end and need to load more
-        const visibleItemStopIndex = getCellIndex(visibleRowStopIndex, columnCount - 1);
-
-        // Calculate how many items are visible in the current view
-        const visibleItemsCount = (visibleRowStopIndex - visibleRowStartIndex + 1) * columnCount;
-
-        // If we're showing items near the end of our loaded data, trigger loading
-        // Use a threshold of 2 rows worth of items to trigger loading
-        const threshold = Math.max(columnCount * 2, 8); // At least 8 items or 2 rows
-
-        // Check if we need to load more items
-        const shouldLoadMore = visibleItemStopIndex >= data.length - threshold && view.dataStore.hasNextPage;
-
-        // Also check if we don't have enough items to fill the visible area
-        const hasEnoughItemsForVisibleArea = visibleItemStopIndex < data.length;
-        const needsMoreItemsForDisplay = !hasEnoughItemsForVisibleArea && view.dataStore.hasNextPage;
-
-        // More aggressive check: if we have fewer items than columns, always load more
-        const hasInsufficientItems = data.length < columnCount && view.dataStore.hasNextPage;
-
-        // Special case: if we have very few items compared to columns, be extra aggressive
-        const hasVeryFewItems = data.length < columnCount * 0.5 && view.dataStore.hasNextPage;
-
-        if (shouldLoadMore || needsMoreItemsForDisplay || hasInsufficientItems || hasVeryFewItems) {
-          loadMore?.();
-        }
-
-        cb({
-          overscanStartIndex: overscanRowStartIndex,
-          overscanStopIndex: overscanRowStopIndex,
-          visibleStartIndex: visibleRowStartIndex,
-          visibleStopIndex: visibleRowStopIndex,
-        });
-      },
-    [data.length, columnCount, view.dataStore.hasNextPage, view.dataStore.loading, loadMore, getCellIndex],
-  );
-
-  // Check if a specific item index is loaded
-  const isItemLoaded = useCallback(
-    (index) => {
-      const rowExists = index < data.length && !!data[index];
-      const hasNextPage = view.dataStore.hasNextPage;
-      return !hasNextPage || rowExists;
-    },
-    [data.length, view.dataStore.hasNextPage],
-  );
-
-  // Handle column count changes
-  useEffect(() => {
-    const prevColumnCount = prevColumnCountRef.current;
-    const currentColumnCount = columnCount;
-
-    // If column count changed and we have more columns now (showing fewer rows)
-    if (prevColumnCount !== currentColumnCount) {
-      prevColumnCountRef.current = currentColumnCount;
-
-      // Calculate how many items we can display with the new column count
-      const estimatedVisibleRows = Math.ceil(window.innerHeight / finalRowHeight);
-      const estimatedVisibleItems = estimatedVisibleRows * currentColumnCount;
-
-      // If we don't have enough items to fill the visible area, load more
-      // Note: We don't check !view.dataStore.loading here because we want to trigger loading
-      // even if something is already loading, to ensure we get enough items
-      if (data.length < estimatedVisibleItems && view.dataStore.hasNextPage) {
-        loadMore?.();
-      }
-
-      // Fallback: if we have significantly fewer items than columns, always load more
-      if (data.length < currentColumnCount * 2 && view.dataStore.hasNextPage) {
-        loadMore?.();
-      }
-
-      // Special case: if we have fewer items than the column count itself, definitely load more
-      // This handles the case where there aren't enough items to even fill one row
-      if (data.length < currentColumnCount && view.dataStore.hasNextPage) {
-        loadMore?.();
-      }
-    }
-  }, [columnCount, data.length, view.dataStore.hasNextPage, view.dataStore.loading, loadMore, finalRowHeight]);
-
-  // Additional effect to handle cases where we have a gap between content and screen bottom
-  useEffect(() => {
-    // Calculate if we have enough content to fill the screen
-    const estimatedVisibleRows = Math.ceil(window.innerHeight / finalRowHeight);
-    const estimatedVisibleItems = estimatedVisibleRows * columnCount;
-
-    // If we have significantly fewer items than needed to fill the screen, load more
-    // This handles the case where there's a gap and no scroll events are firing
-    if (data.length < estimatedVisibleItems * 0.8 && view.dataStore.hasNextPage) {
-      loadMore?.();
-    }
-  }, [data.length, columnCount, view.dataStore.hasNextPage, loadMore, finalRowHeight]);
-
-  // Custom loadMore function that bypasses InfiniteLoader when needed
-  const customLoadMore = useCallback(() => {
-    if (view.dataStore.hasNextPage && !view.dataStore.loading) {
-      loadMore?.();
-    }
-  }, [view.dataStore.hasNextPage, view.dataStore.loading, loadMore]);
-
-  // Aggressive initial loading - trigger loading immediately when we don't have enough content
-  useEffect(() => {
-    const estimatedVisibleRows = Math.ceil(window.innerHeight / finalRowHeight);
-    const estimatedVisibleItems = estimatedVisibleRows * columnCount;
-
-    // If we don't have enough items to fill the screen, start loading immediately
-    if (data.length < estimatedVisibleItems && view.dataStore.hasNextPage && !view.dataStore.loading) {
-      loadMore?.();
-    }
-  }, [data.length, columnCount, view.dataStore.hasNextPage, view.dataStore.loading, loadMore, finalRowHeight]);
 
   return (
     <GridViewProvider data={data} view={view} fields={fieldsData}>
       <div className={cn("grid-view").mod({ columnCount }).toClassName()}>
         <AutoSizer className={cn("grid-view").elem("resize").toClassName()}>
-          {({ width, height }) => (
-            <InfiniteLoader
-              itemCount={itemCount}
-              isItemLoaded={isItemLoaded}
-              loadMoreItems={customLoadMore}
-              threshold={Math.max(1, Math.floor(view.dataStore.pageSize / 4))}
-              minimumBatchSize={Math.max(1, Math.floor(view.dataStore.pageSize / 2))}
-            >
-              {({ onItemsRendered, ref }) => (
+          {({ width, height }) => {
+            const footerHeight = 48;
+            const gridHeightPx = Math.max(finalRowHeight, height - footerHeight);
+
+            return (
+              <>
                 <FixedSizeGrid
+                  key={listVersion}
                   className={cn("grid-view").elem("list").toClassName()}
-                  ref={ref}
                   width={width}
-                  height={height}
+                  height={gridHeightPx}
                   rowHeight={finalRowHeight}
-                  overscanRowCount={Math.max(2, Math.floor(view.dataStore.pageSize / 2))}
+                  overscanRowCount={0}
                   columnCount={columnCount}
-                  rowCount={loadedRows}
+                  rowCount={gridRowCount}
                   columnWidth={width / columnCount - 9.5}
-                  onItemsRendered={onItemsRenderedWrap(onItemsRendered)}
                   style={{ overflowX: "hidden" }}
                 >
                   {renderItem}
                 </FixedSizeGrid>
-              )}
-            </InfiniteLoader>
-          )}
+                <div className={cn("grid-view").elem("pagination").toClassName()}>
+                  <Pagination
+                    page={currentPage}
+                    totalPages={totalPages}
+                    pageSize={pageSize}
+                    totalItems={itemCount}
+                    showPageSize={false}
+                    showTitle={false}
+                    label={`第 ${currentPage} / ${totalPages} 批`}
+                    onChange={(page) => view.setGridPage(page)}
+                  />
+                </div>
+              </>
+            );
+          }}
         </AutoSizer>
       </div>
     </GridViewProvider>

@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
 
+from pre_annotate.result_utils import normalize_prediction_result_scores
+
 logger = logging.getLogger(__name__)
 _DASHSCOPE_LOG_FILTER_LOCK = threading.Lock()
 _DASHSCOPE_LOG_FILTER_INSTALLED = False
@@ -359,4 +361,4 @@ class PreAnnotatePredictor:
             raise ValueError(f"无法解析检测结果为 JSON: {e}\n原始内容:\n{raw[:500]}") from e
         if not isinstance(obj, list):
             raise ValueError(f"检测结果应为 JSON 数组，实际为 {type(obj).__name__}")
-        return obj
+        return normalize_prediction_result_scores(obj)

@@ -20,7 +20,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 
+from .lifecycle import (
+    filter_selectable_services,
+    merge_runtime_env_into_process_env,
+    stop_model_service_instance,
+)
 from .models import ModelService, ModelServiceStatus
+from .builtin_metadata import get_builtin_type_metadata
 from .serializers import ModelServiceSerializer, MODEL_TYPE_INFERENCE_TASKS
 
 ML_BACKEND_ROOT = Path(__file__).resolve().parent.parent / 'ml_backend'
@@ -49,19 +55,61 @@ MODEL_TASK_LABELS = {
     'custom': '自定义',
 }
 
+YOLO_MODEL_SIZE_SUFFIXES = ('n', 's', 'm', 'l', 'x')
+
+
+def _build_yolo_model_options(inference_task: str) -> list:
+    """
+    返回 Ultralytics 模板支持的预训练模型名（不要求本地已下载）。
+    与 label-studio-ml-backend YOLO 示例一致，权重在首次推理时由 ultralytics 拉取。
+    """
+    task = (inference_task or 'object_detection').strip().lower()
+    options = ['all', 'custom']
+    families = (
+        ('yolov8', '.pt'),
+        ('yolo11', '.pt'),
+        ('yolo26', '.pt'),
+    )
+    task_suffix_map = {
+        'object_detection': '',
+        'video_tracking': '',
+        'image_segmentation': '-seg',
+        'instance_segmentation': '-seg',
+        'keypoint_detection': '-pose',
+        'image_classification': '-cls',
+    }
+    suffix = task_suffix_map.get(task, '')
+    if task not in task_suffix_map:
+        return options
+    for family, _ext in families:
+        for size in YOLO_MODEL_SIZE_SUFFIXES:
+            options.append(f'{family}{size}{suffix}')
+    return list(dict.fromkeys(options))
+
+
 YOLO_MODEL_OPTIONS_BY_TASK = {
-    'object_detection': ['all', 'yolov8n', 'yolov8m', 'yolo11n', 'custom'],
-    'video_tracking': ['all', 'yolov8n', 'yolov8m', 'yolo11n', 'custom'],
-    'image_segmentation': ['all', 'yolov8n-seg', 'yolov8m-seg', 'yolo11n-seg', 'custom'],
-    'instance_segmentation': ['all', 'yolov8n-seg', 'yolov8m-seg', 'yolo11n-seg', 'custom'],
-    'keypoint_detection': ['all', 'yolov8n-pose', 'yolov8m-pose', 'yolo11n-pose', 'custom'],
-    'image_classification': ['all', 'yolov8n-cls', 'yolov8m-cls', 'yolo11n-cls', 'custom'],
+    'object_detection': _build_yolo_model_options('object_detection'),
+    'video_tracking': _build_yolo_model_options('video_tracking'),
+    'image_segmentation': _build_yolo_model_options('image_segmentation'),
+    'instance_segmentation': _build_yolo_model_options('instance_segmentation'),
+    'keypoint_detection': _build_yolo_model_options('keypoint_detection'),
+    'image_classification': _build_yolo_model_options('image_classification'),
 }
 
 
 def _is_admin_user(user) -> bool:
     role_code = getattr(getattr(user, 'role', None), 'code', None) or getattr(user, 'role_code', None)
     return role_code in {'admin', 'super_admin'}
+
+
+def _can_operate_service(request, service: ModelService) -> bool:
+    if _is_admin_user(request.user):
+        return True
+    return bool(service.auto_stop_enabled)
+
+
+def _is_task_wizard_create(request) -> bool:
+    return bool((request.data.get('source_project_id') or '').strip() if isinstance(request.data.get('source_project_id'), str) else request.data.get('source_project_id'))
 
 
 def _normalize_base_url(url: str) -> str:
@@ -163,7 +211,9 @@ def _discover_builtin_models():
             continue
         if not (child / 'model.py').exists() or not (child / '_wsgi.py').exists():
             continue
-        tasks = MODEL_TYPE_INFERENCE_TASKS.get(child.name, ['custom'])
+        fallback_tasks = MODEL_TYPE_INFERENCE_TASKS.get(child.name, ['custom'])
+        meta = get_builtin_type_metadata(child.name, fallback_tasks=fallback_tasks)
+        tasks = meta.get('inference_tasks') or fallback_tasks
         model_options = []
         if child.name == 'yolo':
             for task in tasks:
@@ -174,15 +224,50 @@ def _discover_builtin_models():
                         'models': YOLO_MODEL_OPTIONS_BY_TASK.get(task, ['yolov8n']),
                     }
                 )
-        models.append(
-            {
-                'id': child.name,
-                'name': child.name,
-                'path': str(child),
-                'inference_tasks': [{'value': task, 'label': MODEL_TASK_LABELS.get(task, task)} for task in tasks],
-                'model_options': model_options,
-            }
-        )
+        else:
+            options_by_task = meta.get('model_options_by_task') or {}
+            for task in tasks:
+                models_for_task = options_by_task.get(task) or [meta.get('default_model_name') or 'default', 'custom']
+                model_options.append(
+                    {
+                        'task': task,
+                        'task_label': MODEL_TASK_LABELS.get(task, task),
+                        'models': list(dict.fromkeys(models_for_task)),
+                    }
+                )
+        from .docker_runtime import parse_official_compose_metadata, supports_docker_compose
+
+        compose_path = child / 'docker-compose.yml'
+        docker_meta = {}
+        if compose_path.exists():
+            docker_meta = parse_official_compose_metadata(compose_path)
+
+        payload = {
+            'id': child.name,
+            'name': child.name,
+            'path': str(child),
+            'inference_tasks': [{'value': task, 'label': MODEL_TASK_LABELS.get(task, task)} for task in tasks],
+            'model_options': model_options,
+            'supports_docker': supports_docker_compose(child.name),
+            'official_container_port': docker_meta.get('container_port', 9090),
+            'default_runtime_mode': 'local',
+        }
+        if child.name == 'yolo':
+            payload['env_schema'] = [
+                {'key': 'DEVICE', 'label': '运行设备', 'placeholder': 'cpu 或 cuda:0'},
+            ]
+            payload['model_name_allow_custom_input'] = True
+            payload['model_name_hint'] = (
+                '可选模板列表中的预训练模型，或直接输入 Ultralytics 支持的模型名（如 yolo11m-cls）；'
+                '无需本地已有权重，任务启动后自动下载预训练权重'
+            )
+        else:
+            if meta.get('env_schema'):
+                payload['env_schema'] = meta['env_schema']
+            if meta.get('model_name_hint'):
+                payload['model_name_hint'] = meta['model_name_hint']
+            payload['model_name_allow_custom_input'] = meta.get('model_name_allow_custom_input', True)
+        models.append(payload)
     return models
 
 
@@ -258,17 +343,83 @@ def _get_builtin_model_path(model_type: str):
 
 
 def _read_log_tail(log_path: Path, max_bytes: int = 3000) -> str:
+    content, _size, _truncated = _read_log_tail_with_meta(log_path, max_bytes=max_bytes)
+    return content
+
+
+def _read_log_tail_with_meta(log_path: Path, max_bytes: int = 65536) -> tuple[str, int, bool]:
     if not log_path.exists():
-        return ''
+        return '', 0, False
     try:
         with open(log_path, 'rb') as f:
             f.seek(0, os.SEEK_END)
             size = f.tell()
-            f.seek(max(0, size - max_bytes), os.SEEK_SET)
+            read_from = max(0, size - max_bytes)
+            f.seek(read_from, os.SEEK_SET)
             text = f.read().decode('utf-8', errors='ignore')
-            return text.strip()
+            truncated = read_from > 0
+            return text, size, truncated
     except OSError:
-        return ''
+        return '', 0, False
+
+
+def _normalize_log_max_bytes(raw) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = 65536
+    return min(max(value, 1024), 512 * 1024)
+
+
+def _normalize_log_max_lines(raw, default: int = 400) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = default
+    return min(max(value, 50), 2000)
+
+
+def _read_log_line_window(
+    log_path: Path,
+    *,
+    max_lines: int = 400,
+    before_line=None,
+) -> tuple:
+    """
+    按行滑窗读取日志。
+    - before_line 为空：返回文件尾部最多 max_lines 行
+    - before_line 为 N（1-based）：返回第 N 行之前的最多 max_lines 行（用于向上翻页）
+    返回 (lines, line_start, line_end, total_lines, has_more_before)
+    """
+    if not log_path.exists():
+        return [], 0, 0, 0, False
+    try:
+        with open(log_path, 'rb') as f:
+            raw = f.read()
+        text = raw.decode('utf-8', errors='ignore')
+        all_lines = text.splitlines()
+    except OSError:
+        return [], 0, 0, 0, False
+
+    total = len(all_lines)
+    if total == 0:
+        return [], 0, 0, 0, False
+
+    if before_line is None:
+        start_idx = max(0, total - max_lines)
+        chunk = all_lines[start_idx:]
+        line_start = start_idx + 1
+        line_end = total
+        has_more = start_idx > 0
+    else:
+        end_idx = min(max(int(before_line) - 1, 0), total)
+        start_idx = max(0, end_idx - max_lines)
+        chunk = all_lines[start_idx:end_idx]
+        line_start = start_idx + 1 if chunk else 0
+        line_end = end_idx
+        has_more = start_idx > 0
+
+    return chunk, line_start, line_end, total, has_more
 
 
 def _get_model_cache_root() -> Path:
@@ -297,6 +448,60 @@ def _request_without_proxy(method: str, url: str, **kwargs):
     with requests.Session() as session:
         session.trust_env = False
         return session.request(method=method, url=url, **kwargs)
+
+
+def _ensure_yolo_weight_in_model_dir(
+    model_dir: Path,
+    model_filename: str,
+    log_path: Path | None = None,
+) -> Path | None:
+    """
+    与官方 YOLO 示例 control_models.base.load_yolo_model 一致：
+    在 MODEL_ROOT（model_dir）下按文件名加载，由 Ultralytics 按需下载预训练权重。
+    """
+    model_dir.mkdir(parents=True, exist_ok=True)
+    target = model_dir / model_filename
+    if target.is_file():
+        return target
+
+    cache_root = _get_model_cache_root()
+    cached = cache_root / model_filename
+    if cached.is_file():
+        shutil.copy2(cached, target)
+        if log_path:
+            _append_service_log(log_path, f'从全局缓存复用权重: {model_filename}')
+        return target
+
+    try:
+        from ultralytics import YOLO
+
+        load_path = str(target)
+        if log_path:
+            _append_service_log(log_path, f'按需加载预训练权重（Ultralytics 自动下载）: {load_path}')
+        model = YOLO(load_path)
+        if not target.is_file():
+            ckpt_path = getattr(model, 'ckpt_path', None)
+            if ckpt_path:
+                src = Path(str(ckpt_path))
+                if src.is_file():
+                    try:
+                        if src.resolve() != target.resolve():
+                            shutil.copy2(src, target)
+                    except OSError:
+                        logger.warning('复制 YOLO 权重到 MODEL_DIR 失败: %s', target, exc_info=True)
+        if target.is_file():
+            try:
+                cache_file = cache_root / model_filename
+                if not cache_file.exists() or cache_file.stat().st_size != target.stat().st_size:
+                    shutil.copy2(target, cache_file)
+            except OSError:
+                logger.warning('写入模型缓存失败: %s', model_filename, exc_info=True)
+            return target
+    except Exception as exc:
+        logger.warning('YOLO 预训练权重按需加载失败: %s', model_filename, exc_info=True)
+        if log_path:
+            _append_service_log(log_path, f'预训练权重加载失败: {model_filename}: {exc}')
+    return None
 
 
 def _extract_model_class_names(service: ModelService) -> dict:
@@ -335,10 +540,12 @@ def _extract_model_class_names(service: ModelService) -> dict:
         result['message'] = '当前配置未定位到可解析的模型文件'
         return result
 
-    model_path = runtime_model_dir / model_filename
     result['source_model_file'] = model_filename
-    if not model_path.exists():
-        result['message'] = f'模型文件不存在: {model_filename}'
+    model_path = _ensure_yolo_weight_in_model_dir(runtime_model_dir, model_filename)
+    if not model_path:
+        result['message'] = (
+            f'预训练权重暂不可用: {model_filename}（首次使用需联网下载，请稍后重试或检查网络）'
+        )
         return result
 
     try:
@@ -457,12 +664,15 @@ def _preload_model_for_start(service: ModelService, model_dir: Path, env: dict, 
         sys.executable,
         '-c',
         (
+            'import os,sys;'
             'from ultralytics import YOLO;'
-            'import sys;'
-            'model_name=sys.argv[1];'
-            'YOLO(model_name);'
-            'print(f"model preload ok: {model_name}")'
+            'root=sys.argv[1];'
+            'fn=sys.argv[2];'
+            'path=os.path.join(root,fn);'
+            'YOLO(path);'
+            'print(f"model preload ok: {path}")'
         ),
+        str(model_dir),
         model_filename,
     ]
     preload_begin = time.time()
@@ -591,14 +801,17 @@ class ModelServiceListCreateAPI(ModelServiceQuerysetMixin, generics.ListCreateAP
         if admin_resp := self._check_admin(request):
             return admin_resp
         qs = list(self.get_queryset())
+        from .runtime_reconcile import reconcile_service_runtime_state
+
         for item in qs:
-            item.refresh_runtime_status()
+            reconcile_service_runtime_state(item)
         serializer = self.get_serializer(qs, many=True)
         return Response(serializer.data)
 
     def create(self, request, *args, **kwargs):
-        if admin_resp := self._check_admin(request):
-            return admin_resp
+        if not _is_task_wizard_create(request):
+            if admin_resp := self._check_admin(request):
+                return admin_resp
         return super().create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
@@ -619,7 +832,10 @@ class ModelServiceDiscoverBuiltinAPI(ModelServiceQuerysetMixin, APIView):
 
     def get(self, request):
         items = _discover_builtin_models()
-        return Response({'results': items})
+        default_mode = getattr(settings, 'MODEL_SERVICE_DEFAULT_RUNTIME_MODE', 'local')
+        if str(default_mode).strip().lower() not in {'local', 'docker'}:
+            default_mode = 'local'
+        return Response({'results': items, 'default_runtime_mode': default_mode})
 
 
 @extend_schema(tags=['Model Services'], responses={200: OpenApiResponse(description='模型服务详情')})
@@ -628,18 +844,22 @@ class ModelServiceDetailAPI(ModelServiceQuerysetMixin, generics.RetrieveUpdateDe
     parser_classes = (JSONParser, FormParser, MultiPartParser)
 
     def retrieve(self, request, *args, **kwargs):
-        if admin_resp := self._check_admin(request):
-            return admin_resp
         instance = self.get_object()
-        instance.refresh_runtime_status()
+        if not _is_admin_user(request.user) and not _can_operate_service(request, instance):
+            return Response({'error': '无权查看该模型服务'}, status=status.HTTP_403_FORBIDDEN)
+        from .runtime_reconcile import reconcile_service_runtime_state
+
+        reconcile_service_runtime_state(instance)
         serializer = self.get_serializer(instance)
         payload = dict(serializer.data)
         payload['capabilities'] = _extract_model_class_names(instance)
         return Response(payload)
 
     def update(self, request, *args, **kwargs):
-        if admin_resp := self._check_admin(request):
-            return admin_resp
+        instance = self.get_object()
+        if not _is_admin_user(request.user) and not _can_operate_service(request, instance):
+            return Response({'error': '无权修改该模型服务'}, status=status.HTTP_403_FORBIDDEN)
+        instance.refresh_runtime_status()
         return super().update(request, *args, **kwargs)
 
     def perform_update(self, serializer):
@@ -650,14 +870,17 @@ class ModelServiceDetailAPI(ModelServiceQuerysetMixin, generics.RetrieveUpdateDe
             raise ValidationError({'model_type': str(e)})
 
     def destroy(self, request, *args, **kwargs):
-        if admin_resp := self._check_admin(request):
-            return admin_resp
         instance = self.get_object()
-        if instance.service_status == ModelServiceStatus.RUNNING and instance.process_pid:
-            try:
-                os.killpg(int(instance.process_pid), signal.SIGTERM)
-            except OSError:
-                pass
+        if not _is_admin_user(request.user) and not _can_operate_service(request, instance):
+            return Response({'error': '无权删除该模型服务'}, status=status.HTTP_403_FORBIDDEN)
+        from .lifecycle import stop_model_service_instance
+
+        if instance.service_status in {
+            ModelServiceStatus.RUNNING,
+            ModelServiceStatus.STARTING,
+            ModelServiceStatus.ERROR,
+        }:
+            stop_model_service_instance(instance, reason='delete')
         return super().destroy(request, *args, **kwargs)
 
 
@@ -667,68 +890,113 @@ class ModelServiceStartAPI(ModelServiceQuerysetMixin, APIView):
     permission_required = ViewClassPermission(POST=all_permissions.projects_change)
 
     def post(self, request, pk):
-        if admin_resp := self._check_admin(request):
-            return admin_resp
         service = generics.get_object_or_404(self.get_queryset(), pk=pk)
-        service.refresh_runtime_status()
-        log_path = service.get_runtime_dir() / 'service.log'
+        if not _can_operate_service(request, service):
+            return Response({'error': '无权操作该模型服务'}, status=status.HTTP_403_FORBIDDEN)
+        skip_preload = normalize_skip_preload(request)
+        from .startup import kickoff_model_service_start
 
-        if service.service_status == ModelServiceStatus.RUNNING:
-            _append_service_log(log_path, f'服务已在运行，跳过重复启动: id={service.id}, api_url={service.api_url}')
-            logger.info('模型服务重复启动请求，已在运行: id=%s', service.id)
-            return Response({'message': '服务已在运行', 'api_url': service.api_url})
-        if service.service_status == ModelServiceStatus.STARTING and service.is_process_alive():
-            _append_service_log(log_path, f'服务正在初始化，跳过重复启动: id={service.id}, api_url={service.api_url}')
-            logger.info('模型服务重复启动请求，服务正在初始化: id=%s', service.id)
-            return Response({'message': '服务正在初始化，请稍后重试', 'api_url': service.api_url})
+        payload = kickoff_model_service_start(service, skip_preload=skip_preload)
+        if payload.get('service_status') == ModelServiceStatus.ERROR or payload.get('startup_phase') == 'failed':
+            return Response(
+                {'error': payload.get('last_error') or payload.get('startup_message') or '模型服务启动失败', **payload},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response({'message': payload.get('startup_message') or '模型服务启动中', **payload})
 
-        _append_service_log(log_path, f'启动前同步运行目录模板: old_service_dir={service.service_dir}')
-        try:
-            _prepare_service_runtime_files(service)
-        except FileNotFoundError as e:
-            message = str(e)
-            _append_service_log(log_path, f'启动失败: {message}')
-            service.mark_error(message)
-            logger.warning('模型服务启动失败，准备运行目录异常: id=%s, error=%s', service.id, message)
-            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
 
-        service_dir = Path(service.service_dir)
-        if not service_dir.exists():
-            message = '模型目录不存在，请重新上传模型文件'
-            _append_service_log(log_path, f'启动失败: {message}')
-            service.mark_error(message)
-            logger.warning('模型服务启动失败，目录不存在: id=%s, service_dir=%s', service.id, service_dir)
-            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
-        wsgi_path = service_dir / '_wsgi.py'
-        if not wsgi_path.exists():
-            message = '模型目录缺少 _wsgi.py，无法启动'
-            _append_service_log(log_path, f'启动失败: {message}')
-            service.mark_error(message)
-            logger.warning('模型服务启动失败，缺少_wsgi.py: id=%s, path=%s', service.id, wsgi_path)
-            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+def normalize_skip_preload(request) -> bool:
+    raw = request.query_params.get('skip_preload')
+    if raw is None and isinstance(getattr(request, 'data', None), dict):
+        raw = request.data.get('skip_preload')
+    if raw is None:
+        return False
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in {'1', 'true', 'yes', 'on'}
 
-        preferred_port = service.process_port if service.process_port else None
-        port = _find_available_port(service.organization_id, preferred_port=preferred_port)
-        api_url = f'http://127.0.0.1:{port}'
 
-        model_dir = service.get_runtime_dir() / 'models'
-        env = os.environ.copy()
-        env['MODEL_DIR'] = str(model_dir)
-        env['MODEL_ROOT'] = str(model_dir)
-        _append_service_log(log_path, f'准备启动环境变量: MODEL_DIR={model_dir}, MODEL_ROOT={model_dir}')
-        _warmup_model_cache_for_start(service, model_dir, log_path)
-        _inject_model_env(service, env)
+def ensure_model_service_running_for_task_start(service_id: int, organization_id: int):
+    """
+    任务启动时异步拉起小模型服务（不阻塞 HTTP；就绪由后台迁移/预标注 worker 轮询）。
+    返回 None 表示已发起启动或已在运行；返回字符串仅表示服务不存在等硬错误。
+    """
+    from .startup import kickoff_model_service_start
+
+    service = ModelService.objects.filter(id=service_id, organization_id=organization_id).first()
+    if not service:
+        return '已选择的小模型服务不存在或不属于当前组织'
+    kickoff_model_service_start(service, skip_preload=True)
+    return None
+
+
+def _start_model_service_response(service: ModelService, *, skip_preload: bool = False):
+    service.refresh_runtime_status()
+    log_path = service.get_runtime_dir() / 'service.log'
+
+    if service.service_status == ModelServiceStatus.RUNNING:
+        _append_service_log(log_path, f'服务已在运行，跳过重复启动: id={service.id}, api_url={service.api_url}')
+        logger.info('模型服务重复启动请求，已在运行: id=%s', service.id)
+        return Response({'message': '服务已在运行', 'api_url': service.api_url})
+    if service.service_status == ModelServiceStatus.STARTING and service.is_process_alive():
+        _append_service_log(log_path, f'服务正在初始化，跳过重复启动: id={service.id}, api_url={service.api_url}')
+        logger.info('模型服务重复启动请求，服务正在初始化: id=%s', service.id)
+        return Response({'message': '服务正在初始化，请稍后重试', 'api_url': service.api_url})
+
+    _append_service_log(log_path, f'启动前同步运行目录模板: old_service_dir={service.service_dir}')
+    try:
+        _prepare_service_runtime_files(service)
+    except FileNotFoundError as e:
+        message = str(e)
+        _append_service_log(log_path, f'启动失败: {message}')
+        service.mark_error(message)
+        logger.warning('模型服务启动失败，准备运行目录异常: id=%s, error=%s', service.id, message)
+        return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+
+    service_dir = Path(service.service_dir)
+    if not service_dir.exists():
+        message = '模型目录不存在，请重新上传模型文件'
+        _append_service_log(log_path, f'启动失败: {message}')
+        service.mark_error(message)
+        logger.warning('模型服务启动失败，目录不存在: id=%s, service_dir=%s', service.id, service_dir)
+        return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+    wsgi_path = service_dir / '_wsgi.py'
+    if not wsgi_path.exists():
+        message = '模型目录缺少 _wsgi.py，无法启动'
+        _append_service_log(log_path, f'启动失败: {message}')
+        service.mark_error(message)
+        logger.warning('模型服务启动失败，缺少_wsgi.py: id=%s, path=%s', service.id, wsgi_path)
+        return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+
+    preferred_port = service.process_port if service.process_port else None
+    port = _find_available_port(service.organization_id, preferred_port=preferred_port)
+    api_url = f'http://127.0.0.1:{port}'
+
+    model_dir = service.get_runtime_dir() / 'models'
+    env = os.environ.copy()
+    env['MODEL_DIR'] = str(model_dir)
+    env['MODEL_ROOT'] = str(model_dir)
+    _append_service_log(log_path, f'准备启动环境变量: MODEL_DIR={model_dir}, MODEL_ROOT={model_dir}')
+    _warmup_model_cache_for_start(service, model_dir, log_path)
+    _inject_model_env(service, env)
+    merge_runtime_env_into_process_env(service, env)
+    _append_service_log(
+        log_path,
+        (
+            f'注入模型启动变量完成: model_type={service.model_type}, model_name={service.model_name}, '
+            f'inference_task={service.inference_task}, runtime_env={service.runtime_env or {}}'
+        ),
+    )
+    current_pythonpath = env.get('PYTHONPATH', '')
+    env['PYTHONPATH'] = f"{ML_BACKEND_ROOT}:{current_pythonpath}" if current_pythonpath else str(ML_BACKEND_ROOT)
+    cmd = [sys.executable, str(wsgi_path), '-p', str(port)]
+
+    if skip_preload:
         _append_service_log(
             log_path,
-            (
-                f'注入模型启动变量完成: model_type={service.model_type}, model_name={service.model_name}, '
-                f'inference_task={service.inference_task}'
-            ),
+            '跳过启动阶段预加载（权重在首次 predict/setup 时由 ultralytics 按需下载）',
         )
-        current_pythonpath = env.get('PYTHONPATH', '')
-        env['PYTHONPATH'] = f"{ML_BACKEND_ROOT}:{current_pythonpath}" if current_pythonpath else str(ML_BACKEND_ROOT)
-        cmd = [sys.executable, str(wsgi_path), '-p', str(port)]
-
+    else:
         try:
             _preload_model_for_start(service, model_dir, env, log_path)
         except RuntimeError as exc:
@@ -740,92 +1008,155 @@ class ModelServiceStartAPI(ModelServiceQuerysetMixin, APIView):
             logger.warning('模型服务启动失败，预加载异常: id=%s, error=%s', service.id, full_message)
             return Response({'error': full_message}, status=status.HTTP_400_BAD_REQUEST)
 
-        _append_service_log(
-            log_path,
+    _append_service_log(
+        log_path,
+        (
             f'开始启动服务: id={service.id}, model_type={service.model_type}, model_name={service.model_name}, '
-            f'inference_task={service.inference_task}, port={port}, model_dir={model_dir}, cmd={" ".join(cmd)}',
-        )
-        logger.info(
-            '开始启动模型服务: id=%s, model_type=%s, port=%s, service_dir=%s',
-            service.id,
-            service.model_type,
-            port,
-            service_dir,
-        )
+            f'inference_task={service.inference_task}, port={port}, model_dir={model_dir}, '
+            f'skip_preload={skip_preload}, cmd={" ".join(cmd)}'
+        ),
+    )
+    logger.info(
+        '开始启动模型服务: id=%s, model_type=%s, port=%s, service_dir=%s, skip_preload=%s',
+        service.id,
+        service.model_type,
+        port,
+        service_dir,
+        skip_preload,
+    )
 
-        try:
-            with open(log_path, 'ab') as logf:
-                process = subprocess.Popen(
-                    cmd,
-                    stdout=logf,
-                    stderr=logf,
-                    start_new_session=True,
-                    cwd=str(service_dir),
-                    env=env,
-                )
-        except Exception as exc:
-            message = f'模型服务启动异常: {exc}'
+    try:
+        with open(log_path, 'ab') as logf:
+            process = subprocess.Popen(
+                cmd,
+                stdout=logf,
+                stderr=logf,
+                start_new_session=True,
+                cwd=str(service_dir),
+                env=env,
+            )
+    except Exception as exc:
+        message = f'模型服务启动异常: {exc}'
+        _append_service_log(log_path, f'启动失败: {message}')
+        service.mark_error(message)
+        logger.exception('模型服务启动异常: id=%s', service.id)
+        return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+
+    service.mark_starting(pid=process.pid, port=port, api_url=api_url, message='服务初始化中，请稍后')
+    ready = False
+    startup_timeout_sec = _get_model_health_startup_timeout_sec()
+    check_interval_sec = 0.5
+    progress_log_interval_sec = 5.0
+    next_progress_log_ts = time.time() + progress_log_interval_sec
+    deadline = time.time() + startup_timeout_sec
+
+    while time.time() < deadline:
+        exit_code = process.poll()
+        if exit_code is not None:
+            log_tail = _read_log_tail(log_path)
+            message = f'模型服务启动失败，退出码 {exit_code}'
+            if log_tail:
+                message = f'{message}；日志: {log_tail}'
             _append_service_log(log_path, f'启动失败: {message}')
             service.mark_error(message)
-            logger.exception('模型服务启动异常: id=%s', service.id)
+            logger.error('模型服务启动失败: id=%s, exit_code=%s', service.id, exit_code)
             return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
 
-        service.mark_starting(pid=process.pid, port=port, api_url=api_url, message='服务初始化中，请稍后')
-        ready = False
-        startup_timeout_sec = _get_model_health_startup_timeout_sec()
-        check_interval_sec = 0.5
-        progress_log_interval_sec = 5.0
-        next_progress_log_ts = time.time() + progress_log_interval_sec
-        deadline = time.time() + startup_timeout_sec
+        if _is_service_healthy(api_url):
+            ready = True
+            break
+        now_ts = time.time()
+        if now_ts >= next_progress_log_ts:
+            elapsed = startup_timeout_sec - max(0.0, deadline - now_ts)
+            _append_service_log(
+                log_path,
+                f'健康检查等待中: api_url={api_url}, pid={process.pid}, elapsed={elapsed:.1f}s/{startup_timeout_sec:.1f}s',
+            )
+            next_progress_log_ts = now_ts + progress_log_interval_sec
+        time.sleep(check_interval_sec)
 
-        while time.time() < deadline:
-            exit_code = process.poll()
-            if exit_code is not None:
-                log_tail = _read_log_tail(log_path)
-                message = f'模型服务启动失败，退出码 {exit_code}'
-                if log_tail:
-                    message = f'{message}；日志: {log_tail}'
-                _append_service_log(log_path, f'启动失败: {message}')
-                service.mark_error(message)
-                logger.error('模型服务启动失败: id=%s, exit_code=%s', service.id, exit_code)
-                return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+    if not ready:
+        if process.poll() is None:
+            message = f'服务初始化中，健康检查超时（{startup_timeout_sec}s），模型可能仍在加载或下载权重'
+            _append_service_log(log_path, message)
+            service.mark_starting(pid=process.pid, port=port, api_url=api_url, message=message)
+            logger.warning('模型服务健康检查超时，进入初始化中状态: id=%s, pid=%s', service.id, process.pid)
+            return Response({'message': message, 'api_url': api_url}, status=status.HTTP_200_OK)
+        exit_code = process.poll()
+        log_tail = _read_log_tail(log_path)
+        message = f'模型服务启动失败，健康检查超时且进程已退出（退出码 {exit_code}）'
+        if log_tail:
+            message = f'{message}；日志: {log_tail}'
+        _append_service_log(log_path, f'启动失败: {message}')
+        service.mark_error(message)
+        logger.error('模型服务启动失败: id=%s, reason=health_timeout_process_dead', service.id)
+        return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
 
-            if _is_service_healthy(api_url):
-                ready = True
-                break
-            now_ts = time.time()
-            if now_ts >= next_progress_log_ts:
-                elapsed = startup_timeout_sec - max(0.0, deadline - now_ts)
-                _append_service_log(
-                    log_path,
-                    f'健康检查等待中: api_url={api_url}, pid={process.pid}, elapsed={elapsed:.1f}s/{startup_timeout_sec:.1f}s',
-                )
-                next_progress_log_ts = now_ts + progress_log_interval_sec
-            time.sleep(check_interval_sec)
+    service.mark_running(pid=process.pid, port=port, api_url=api_url)
+    _sync_downloaded_weights_to_cache(service, model_dir, log_path)
+    _append_service_log(log_path, f'启动成功: pid={process.pid}, api_url={api_url}, health_ready={ready}')
+    logger.info('模型服务启动成功: id=%s, pid=%s, api_url=%s, health_ready=%s', service.id, process.pid, api_url, ready)
+    return Response({'message': '模型服务启动成功', 'api_url': api_url})
 
-        if not ready:
-            if process.poll() is None:
-                message = f'服务初始化中，健康检查超时（{startup_timeout_sec}s），模型可能仍在加载或下载权重'
-                _append_service_log(log_path, message)
-                service.mark_starting(pid=process.pid, port=port, api_url=api_url, message=message)
-                logger.warning('模型服务健康检查超时，进入初始化中状态: id=%s, pid=%s', service.id, process.pid)
-                return Response({'message': message, 'api_url': api_url}, status=status.HTTP_200_OK)
-            else:
-                exit_code = process.poll()
-                log_tail = _read_log_tail(log_path)
-                message = f'模型服务启动失败，健康检查超时且进程已退出（退出码 {exit_code}）'
-                if log_tail:
-                    message = f'{message}；日志: {log_tail}'
-                _append_service_log(log_path, f'启动失败: {message}')
-                service.mark_error(message)
-                logger.error('模型服务启动失败: id=%s, reason=health_timeout_process_dead', service.id)
-                return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
 
-        service.mark_running(pid=process.pid, port=port, api_url=api_url)
-        _sync_downloaded_weights_to_cache(service, model_dir, log_path)
-        _append_service_log(log_path, f'启动成功: pid={process.pid}, api_url={api_url}, health_ready={ready}')
-        logger.info('模型服务启动成功: id=%s, pid=%s, api_url=%s, health_ready=%s', service.id, process.pid, api_url, ready)
-        return Response({'message': '模型服务启动成功', 'api_url': api_url})
+@extend_schema(tags=['Model Services'], responses={200: OpenApiResponse(description='模型服务启动状态')})
+class ModelServiceStartupStatusAPI(ModelServiceQuerysetMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def get(self, request, pk):
+        service = generics.get_object_or_404(self.get_queryset(), pk=pk)
+        if not _is_admin_user(request.user) and not _can_operate_service(request, service):
+            return Response({'error': '无权查看该模型服务'}, status=status.HTTP_403_FORBIDDEN)
+        from .startup import build_startup_status_payload
+
+        return Response(build_startup_status_payload(service))
+
+
+@extend_schema(tags=['Model Services'], responses={200: OpenApiResponse(description='模型服务运行日志')})
+class ModelServiceLogsAPI(ModelServiceQuerysetMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def get(self, request, pk):
+        service = generics.get_object_or_404(self.get_queryset(), pk=pk)
+        if not _is_admin_user(request.user) and not _can_operate_service(request, service):
+            return Response({'error': '无权查看该模型服务'}, status=status.HTTP_403_FORBIDDEN)
+
+        max_lines = _normalize_log_max_lines(request.query_params.get('max_lines'))
+        before_line_raw = request.query_params.get('before_line')
+        before_line = None
+        if before_line_raw not in (None, ''):
+            try:
+                before_line = int(before_line_raw)
+            except (TypeError, ValueError):
+                return Response({'error': 'before_line 无效'}, status=status.HTTP_400_BAD_REQUEST)
+
+        log_path = service.get_runtime_dir() / 'service.log'
+        lines, line_start, line_end, total_lines, has_more_before = _read_log_line_window(
+            log_path,
+            max_lines=max_lines,
+            before_line=before_line,
+        )
+        log_size = log_path.stat().st_size if log_path.exists() else 0
+
+        from .startup import build_startup_status_payload
+
+        return Response(
+            {
+                'id': service.id,
+                'name': service.name,
+                'log_path': str(log_path),
+                'log_size': log_size,
+                'lines': lines,
+                'line_start': line_start,
+                'line_end': line_end,
+                'total_lines': total_lines,
+                'has_more_before': has_more_before,
+                'max_lines': max_lines,
+                'startup': build_startup_status_payload(service),
+            }
+        )
 
 
 @extend_schema(tags=['Model Services'], responses={200: OpenApiResponse(description='停止模型服务')})
@@ -834,41 +1165,12 @@ class ModelServiceStopAPI(ModelServiceQuerysetMixin, APIView):
     permission_required = ViewClassPermission(POST=all_permissions.projects_change)
 
     def post(self, request, pk):
-        if admin_resp := self._check_admin(request):
-            return admin_resp
         service = generics.get_object_or_404(self.get_queryset(), pk=pk)
-        log_path = service.get_runtime_dir() / 'service.log'
-        _append_service_log(log_path, f'收到停止请求: id={service.id}, pid={service.process_pid}, status={service.service_status}')
-        if service.process_pid:
-            try:
-                _append_service_log(log_path, f'发送 SIGTERM 到进程组: pid={service.process_pid}')
-                os.killpg(int(service.process_pid), signal.SIGTERM)
-            except OSError as e:
-                _append_service_log(log_path, f'发送 SIGTERM 失败: {e}')
-                logger.warning('停止模型服务发送信号失败: id=%s, pid=%s, error=%s', service.id, service.process_pid, e)
-
-            wait_deadline = time.time() + 3.0
-            while time.time() < wait_deadline and service.is_process_alive():
-                time.sleep(0.2)
-
-            if service.is_process_alive():
-                try:
-                    _append_service_log(log_path, f'进程仍存活，发送 SIGKILL: pid={service.process_pid}')
-                    os.killpg(int(service.process_pid), signal.SIGKILL)
-                except OSError as e:
-                    _append_service_log(log_path, f'发送 SIGKILL 失败: {e}')
-                    logger.warning('停止模型服务强杀失败: id=%s, pid=%s, error=%s', service.id, service.process_pid, e)
-
-        is_alive = service.is_process_alive()
-        if is_alive:
-            message = '模型服务停止失败，进程仍在运行'
-            _append_service_log(log_path, message)
-            service.mark_error(message)
-            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
-
-        service.mark_stopped()
-        _append_service_log(log_path, '模型服务已停止')
-        logger.info('模型服务停止成功: id=%s', service.id)
+        if not _can_operate_service(request, service):
+            return Response({'error': '无权操作该模型服务'}, status=status.HTTP_403_FORBIDDEN)
+        ok = stop_model_service_instance(service, reason='manual')
+        if not ok:
+            return Response({'error': service.last_error or '模型服务停止失败'}, status=status.HTTP_400_BAD_REQUEST)
         return Response({'message': '模型服务已停止'})
 
 
@@ -884,11 +1186,42 @@ class ModelServiceTestConnectionAPI(ModelServiceQuerysetMixin, APIView):
         return Response({'ok': ok, 'message': message}, status=status_code)
 
 
+@extend_schema(tags=['Model Services'], responses={200: OpenApiResponse(description='任务配置可选模型服务')})
+class ModelServiceSelectableListAPI(ModelServiceQuerysetMixin, generics.ListAPIView):
+    serializer_class = ModelServiceSerializer
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def list(self, request, *args, **kwargs):
+        project_id = request.query_params.get('project_id')
+        qs = filter_selectable_services(self.get_queryset(), project_id)
+        items = list(qs)
+        from .runtime_reconcile import reconcile_service_runtime_state
+
+        for item in items:
+            reconcile_service_runtime_state(item)
+        serializer = self.get_serializer(items, many=True)
+        return Response(serializer.data)
+
+
 @extend_schema(tags=['Model Services'], responses={200: OpenApiResponse(description='运行中服务')})
 class ModelServiceRunningListAPI(ModelServiceQuerysetMixin, generics.ListAPIView):
     serializer_class = ModelServiceSerializer
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
 
     def list(self, request, *args, **kwargs):
+        project_id = request.query_params.get('project_id')
+        if project_id not in (None, ''):
+            qs = filter_selectable_services(self.get_queryset(), project_id)
+            items = []
+            from .runtime_reconcile import reconcile_service_runtime_state
+
+            for item in qs:
+                reconcile_service_runtime_state(item)
+                if item.service_status == ModelServiceStatus.RUNNING and (item.api_url or '').strip():
+                    items.append(item)
+            serializer = self.get_serializer(items, many=True)
+            return Response(serializer.data)
+
         qs = self.get_queryset().filter(service_status=ModelServiceStatus.RUNNING)
         items = []
         for item in qs:

@@ -16,6 +16,8 @@ export const FilterDropdown = observer(
     dropdownClassName,
     outputFormat,
     searchFilter,
+    onSearch,
+    searchPlaceholder,
   }) => {
     const parseItems = useCallback(
       (item) => {
@@ -54,8 +56,10 @@ export const FilterDropdown = observer(
         size="small"
         options={options}
         searchable={true}
+        searchPlaceholder={searchPlaceholder}
         triggerClassName="whitespace-nowrap"
         searchFilter={searchFilter}
+        onSearch={onSearch}
         isVirtualList={true}
       />
     );

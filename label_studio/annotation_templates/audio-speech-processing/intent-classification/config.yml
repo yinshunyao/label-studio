@@ -2,29 +2,16 @@ title: 意图分类
 type: community
 group: Audio/Speech Processing
 image: /static/templates/intent-classification.png
-details: |
-  <h1>进行语音活动分割并选择口语意图</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>voice assistants, smart speakers, customer service automation, call routing, voice user interfaces, chatbots, IVR systems, automotive voice control, smart home devices, mobile voice apps, healthcare voice interfaces, banking voice systems</dd>
-    <dt>相关模型</dt>
-    <dd>spoken language understanding, end-to-end speech intent, speech-to-intent, voice command classification</dd>
-    <dt>领域术语</dt>
-    <dd>voice intent, spoken intent recognition, conversational AI, voice user experience, speech NLU</dd>
-  </dl>
-config: |
-  <View>
-    <Labels name="labels" toName="audio">
-      <Label value="分段" />
-    </Labels>
-
-    <Audio name="audio" value="$audio"/>
-
-    <Choices name="intent" toName="audio" perRegion="true" required="true">
-      <Choice value="问题" />
-      <Choice value="请求" />
-      <Choice value="满意" />
-      <Choice value="感兴趣" />
-      <Choice value="不满意" />
-    </Choices>
-  </View>
+details: "<h1>进行语音活动分割并选择口语意图</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>voice assistants,\
+  \ smart speakers, customer service automation, call routing, voice user interfaces,\
+  \ chatbots, IVR systems, automotive voice control, smart home devices, mobile voice\
+  \ apps, healthcare voice interfaces, banking voice systems</dd>\n  <dt>相关模型</dt>\n\
+  \  <dd>spoken language understanding, end-to-end speech intent, speech-to-intent,\
+  \ voice command classification</dd>\n  <dt>领域术语</dt>\n  <dd>voice intent, spoken\
+  \ intent recognition, conversational AI, voice user experience, speech NLU</dd>\n\
+  </dl>\n"
+config: "<View>\n  <Labels name=\"labels\" toName=\"audio\">\n    <Label value=\"\
+  分段\" />\n  </Labels>\n\n  <Audio name=\"audio\" value=\"$audio\"/>\n\n  <Choices\
+  \ name=\"intent\" toName=\"audio\" perRegion=\"true\" required=\"true\">\n    <Choice\
+  \ value=\"问题\" />\n    <Choice value=\"请求\" />\n    <Choice value=\"满意\" />\n  \
+  \  <Choice value=\"感兴趣\" />\n    <Choice value=\"不满意\" />\n  </Choices>\n</View>\n"

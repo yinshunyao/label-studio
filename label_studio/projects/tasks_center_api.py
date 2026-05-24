@@ -9,6 +9,7 @@ from django_filters.rest_framework import CharFilter, DjangoFilterBackend, Filte
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -179,12 +180,25 @@ def _normalize_preview_path(data_source, relative_path: str):
             return '', ''
         return format_ftp_storage_path(data_source.id, file_path), 'ftp'
 
-    from data_sources.local_storage_access import format_local_storage_path
+    from data_sources.local_storage_access import (
+        ensure_data_source_scoped_relative_path,
+        format_local_storage_path,
+    )
 
-    normalized_path = format_local_storage_path(raw_path)
+    data_source_id = getattr(data_source, 'id', None)
+    if storage_type in {'client', 'api_interface'} and data_source_id:
+        scoped = ensure_data_source_scoped_relative_path(data_source_id, raw_path)
+        normalized_path = format_local_storage_path(scoped) if scoped else ''
+    else:
+        normalized_path = format_local_storage_path(raw_path)
     if not normalized_path:
         return '', ''
-    normalized_storage = storage_type if storage_type in {'local', 'client'} else 'client'
+    if storage_type == 'api_interface':
+        normalized_storage = 'local'
+    elif storage_type in {'local', 'client'}:
+        normalized_storage = storage_type
+    else:
+        normalized_storage = 'client'
     return normalized_path, normalized_storage
 
 
@@ -854,7 +868,7 @@ def _build_preview_task_data(sample_data):
     return {}
 
 
-LABEL_CODE_GENERATION_PROMPT_TEMPLATE = """你将基于以下信息生成 Label Studio XML 标注配置代码。
+LABEL_CODE_GENERATION_PROMPT_TEMPLATE = """你将基于以下信息生成 XML 标注界面配置代码。
 
 【模板类型】
 {template_category}
@@ -884,7 +898,7 @@ LABEL_CODE_GENERATION_PROMPT_TEMPLATE = """你将基于以下信息生成 Label 
 1) 只输出 XML 代码，不输出解释、markdown、注释。
 2) 输出必须以 <View> 开始并可被 XML 解析。
 3) 保持标签语义与当前标签列表一致，不新增无关标签。
-4) 生成代码必须符合 Label Studio 标注配置规范。
+4) 生成代码必须符合本系统标注界面 XML 配置规范。
 5）一定关注"接口数据结构"中的变量名称，需要适配，不然会获取不到数据
 6) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
 7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增 <Paragraphs>，应沿用或选择更匹配的对象标签。
@@ -898,7 +912,7 @@ def _render_prompt_template(template: str, prompt_values: dict) -> str:
     return text
 
 
-def _build_label_code_generation_prompt(payload, prompt_template: str = None):
+def _build_label_code_generation_prompt(payload, prompt_template: str = None, template_id: str = None):
     values = {
         'template_category': str(payload.get('template_category') or ''),
         'template_name': str(payload.get('template_name') or ''),
@@ -909,7 +923,13 @@ def _build_label_code_generation_prompt(payload, prompt_template: str = None):
         'interface_schema': json.dumps(payload.get('interface_schema') or {}, ensure_ascii=False, indent=2),
         'sample_items': json.dumps(payload.get('sample_items') or [], ensure_ascii=False, indent=2),
     }
-    template = prompt_template or LABEL_CODE_GENERATION_PROMPT_TEMPLATE
+    if prompt_template:
+        template = prompt_template
+    elif template_id:
+        from projects.template_prompts import get_smart_generate_prompt_template
+        template = get_smart_generate_prompt_template(template_id)
+    else:
+        template = LABEL_CODE_GENERATION_PROMPT_TEMPLATE
     return _render_prompt_template(template, values)
 
 
@@ -950,8 +970,8 @@ def _call_llm_generate_label_config(*, prompt_text: str) -> str:
             {
                 'role': 'system',
                 'content': (
-                    '你是 Label Studio 标注配置专家。'
-                    '你的唯一输出必须是可执行的 Label Studio XML 代码，不得包含任何解释性文本。'
+                    '你是标注界面配置专家。'
+                    '你的唯一输出必须是可执行的 XML 标注配置代码，不得包含任何解释性文本。'
                 ),
             }
         ],
@@ -1044,10 +1064,13 @@ def _sync_small_model_api_url(organization_id: int, task_config: dict, strict: b
     if latest_api_url:
         task_config['preannotation_small_model_api_url'] = latest_api_url
         task_config['preannotation_small_model_service_id'] = service.id
+        task_config['preannotation_small_model_service_shared'] = bool(service.is_shared)
         return task_config
 
     if strict:
-        raise ValidationError({'preannotation_small_model_api_url': '已选择的小模型服务尚未生成 API 地址，请先启动服务'})
+        raise ValidationError({
+            'preannotation_small_model_api_url': '已选择的小模型服务尚未就绪，请保存配置后通过任务启动自动拉起服务',
+        })
     return task_config
 
 
@@ -1240,6 +1263,17 @@ def build_annotation_template_display(config):
     return f'{task_type}/{template_name}', task_type, template_name
 
 
+def _maybe_init_pre_annotate_prompt_for_task(project, template_id, label_config) -> bool:
+    from projects.template_prompts import try_init_project_pre_annotate_prompt
+
+    effective_config = label_config if isinstance(label_config, str) and label_config.strip() else (project.label_config or '')
+    return try_init_project_pre_annotate_prompt(
+        project,
+        template_id=template_id,
+        label_config=effective_config,
+    )
+
+
 def get_template_config_by_id(template_id):
     """
     根据模板ID获取模板配置XML
@@ -1349,6 +1383,93 @@ def merge_labels_into_config(config_xml, labels):
         return config_xml
 
 
+def append_labels_to_config(config_xml, labels_to_add):
+    """
+    在 XML 配置的分类控件中追加尚未存在的标签（不删除已有标签）。
+
+    Args:
+        config_xml: 现有 label_config XML
+        labels_to_add: [{"value": "标签名", "background": "#颜色"}, ...]
+    """
+    if not config_xml or not labels_to_add:
+        return config_xml
+
+    try:
+        root = ET.fromstring(config_xml)
+        label_control_tags = [
+            'RectangleLabels', 'TextLabels', 'HyperTextLabels',
+            'PolygonLabels', 'KeyPointLabels', 'BrushLabels',
+            'EllipseLabels', 'TimeSeriesLabels', 'AudioRegionLabels',
+            'Choices', 'Rating', 'Taxonomy',
+        ]
+        control_tag = None
+        for tag_name in label_control_tags:
+            control_tag = root.find(f".//{tag_name}")
+            if control_tag is not None:
+                break
+        if control_tag is None:
+            return config_xml
+
+        label_element_name = 'Choice' if control_tag.tag in ('Choices', 'Rating') else 'Label'
+        existing = set()
+        for child in control_tag.findall('Label') + control_tag.findall('Choice'):
+            val = child.get('value')
+            if val:
+                existing.add(val)
+
+        for label in labels_to_add:
+            label_value = label.get('value') or label.get('name', '')
+            if not label_value or label_value in existing:
+                continue
+            label_elem = ET.SubElement(control_tag, label_element_name)
+            label_elem.set('value', label_value)
+            if label.get('background'):
+                label_elem.set('background', label['background'])
+            existing.add(label_value)
+
+        xml_str = ET.tostring(root, encoding='unicode')
+        try:
+            dom = minidom.parseString(xml_str)
+            xml_str = dom.toprettyxml(indent="  ")
+            lines = xml_str.split('\n')
+            if lines and lines[0].startswith('<?xml'):
+                xml_str = '\n'.join([lines[0]] + [line for line in lines[1:] if line.strip()])
+        except Exception:
+            pass
+        return xml_str
+    except Exception as e:
+        logger.error(f"Error appending labels to config: {e}")
+        return config_xml
+
+
+def _normalize_task_config_labels(raw_labels):
+    """将 task_config.labels 规范为 [{value, background}, ...]。"""
+    if not isinstance(raw_labels, list):
+        return []
+    normalized = []
+    seen = set()
+    for item in raw_labels:
+        if isinstance(item, str):
+            val = item.strip()
+            bg = ''
+        elif isinstance(item, dict):
+            val = (item.get('value') or item.get('name') or '').strip()
+            bg = item.get('background') or ''
+        else:
+            continue
+        if not val or val in seen:
+            continue
+        seen.add(val)
+        normalized.append({'value': val, 'background': bg})
+    return normalized
+
+
+def _default_label_background(label_value):
+    import hashlib
+    digest = hashlib.md5(label_value.encode('utf-8')).hexdigest()[:6]
+    return f'#{digest}'
+
+
 def extract_labels_from_config(config_xml):
     """
     从XML配置中提取标签列表
@@ -1454,6 +1575,22 @@ def get_user_role(user):
     
     # 默认返回admin，实际使用时需要根据业务逻辑修改
     return 'admin'
+
+
+def is_annotator_role(user) -> bool:
+    """标注员角色（与前端 userRole.js 归一化规则对齐）。"""
+    role = get_user_role(user)
+    if role in ('annotator', 'an'):
+        return True
+    if hasattr(user, 'role') and user.role:
+        code = getattr(user.role, 'code', None) or ''
+        if str(code).lower() in ('annotator', 'an'):
+            return True
+        name = getattr(user.role, 'name', None) or ''
+        name_s = str(name)
+        if '标注' in name_s and '质检' not in name_s and '预标注' not in name_s:
+            return True
+    return False
 
 
 def _is_hidden_offline_import_project_config(config):
@@ -1635,25 +1772,33 @@ def _is_admin_or_super_admin(user):
 
 
 def _find_system_template(template_id):
-    """根据模板ID查找模板配置文件路径及配置内容"""
-    templates_root = pathlib.Path(find_dir('annotation_templates')).resolve()
-    for config_file in templates_root.glob('**/*.yml'):
-        config = read_yaml(config_file) or {}
-        if config.get('title') == template_id or config.get('name') == template_id:
-            return config_file, config
-    return None, None
+    """根据模板 template_key、title、name 或历史别名查找模板配置文件。"""
+    from projects.template_prompts import find_system_template_yaml
+
+    return find_system_template_yaml(template_id)
 
 
 def _build_template_archive_bytes():
-    """将 annotation_templates 目录完整打包为 zip 二进制内容"""
+    """将 annotation_templates 目录及界面预览图（preview.* + static/**）打包为 zip。"""
+    from projects.template_preview import collect_template_archive_preview_entries
+
     templates_root = pathlib.Path(find_dir('annotation_templates')).resolve()
     zip_buffer = io.BytesIO()
+    added_arcnames: set[str] = set()
     with zipfile.ZipFile(zip_buffer, mode='w', compression=zipfile.ZIP_DEFLATED) as zip_file:
         for file_path in sorted(templates_root.rglob('*')):
             if not file_path.is_file():
                 continue
-            arcname = pathlib.Path('annotation_templates') / file_path.relative_to(templates_root)
-            zip_file.write(file_path, arcname=str(arcname))
+            arcname = str(pathlib.Path('annotation_templates') / file_path.relative_to(templates_root))
+            zip_file.write(file_path, arcname=arcname)
+            added_arcnames.add(arcname)
+
+        for arcname, source_path in collect_template_archive_preview_entries(templates_root):
+            if arcname in added_arcnames:
+                continue
+            zip_file.write(source_path, arcname=arcname)
+            added_arcnames.add(arcname)
+
     zip_buffer.seek(0)
     return zip_buffer.getvalue()
 
@@ -1661,13 +1806,16 @@ def _build_template_archive_bytes():
 def _parse_import_zip_to_temp_dir(uploaded_file):
     """
     解析导入 zip 到临时目录，返回 (临时目录路径, 导入文件数量)。
-    支持两种压缩包结构：
+    支持压缩包结构：
     1. annotation_templates/**（推荐）
-    2. 直接以模板文件为根（兼容）
+    2. static/**（模板预览图等资源，导入时复制到 core/static）
+    3. 直接以模板文件为根（兼容）
     """
     temp_root = tempfile.mkdtemp(prefix='annotation_templates_import_')
     temp_templates_root = pathlib.Path(temp_root) / 'annotation_templates'
+    temp_static_root = pathlib.Path(temp_root) / 'static'
     temp_templates_root.mkdir(parents=True, exist_ok=True)
+    temp_static_root.mkdir(parents=True, exist_ok=True)
     imported_count = 0
     has_annotation_templates_prefix = False
 
@@ -1679,23 +1827,25 @@ def _parse_import_zip_to_temp_dir(uploaded_file):
             raw_name = (member.filename or '').strip()
             if not raw_name:
                 continue
-            parts = pathlib.PurePosixPath(raw_name).parts
+
+            from projects.template_preview import normalize_zip_member_parts, resolve_zip_import_target
+
+            parts = normalize_zip_member_parts(raw_name)
             if not parts:
                 continue
 
-            if parts[0].startswith('/') or any(part == '..' for part in parts):
-                raise ValueError(f'压缩包包含非法路径: {raw_name}')
-
-            if parts[0] == 'annotation_templates':
+            output_root, relative_parts, is_templates_prefix = resolve_zip_import_target(
+                parts,
+                temp_templates_root,
+                temp_static_root,
+            )
+            if is_templates_prefix:
                 has_annotation_templates_prefix = True
-                relative_parts = parts[1:]
-            else:
-                relative_parts = parts
 
             if not relative_parts:
                 continue
 
-            output_path = temp_templates_root.joinpath(*relative_parts)
+            output_path = output_root.joinpath(*relative_parts)
             output_path.parent.mkdir(parents=True, exist_ok=True)
             with zip_file.open(member, 'r') as src, open(output_path, 'wb') as dst:
                 shutil.copyfileobj(src, dst)
@@ -1742,18 +1892,138 @@ class SystemTemplateConfigUpdateAPI(generics.GenericAPIView):
         label_config = request.data.get('label_config')
         if not template_id:
             return Response({'error': 'template_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
-        if not isinstance(label_config, str):
+        if label_config is not None and not isinstance(label_config, str):
             return Response({'error': 'label_config 必须是字符串'}, status=status.HTTP_400_BAD_REQUEST)
 
         config_file, template_config = _find_system_template(template_id)
         if config_file is None:
             return Response({'error': f'未找到系统模板: {template_id}'}, status=status.HTTP_404_NOT_FOUND)
 
-        template_config['config'] = label_config
+        if label_config is not None:
+            template_config['config'] = label_config
+
+        from projects.template_prompts import PRE_ANNOTATE_FIELD, SMART_GENERATE_FIELD
+
+        if normalize_bool(request.data.get('reset_smart_generate'), default=False):
+            template_config.pop(SMART_GENERATE_FIELD, None)
+        elif 'smart_generate_prompt_template' in request.data:
+            smart = request.data.get('smart_generate_prompt_template')
+            if isinstance(smart, str) and smart.strip():
+                template_config[SMART_GENERATE_FIELD] = smart
+            else:
+                template_config.pop(SMART_GENERATE_FIELD, None)
+
+        if normalize_bool(request.data.get('reset_pre_annotate'), default=False):
+            template_config.pop(PRE_ANNOTATE_FIELD, None)
+        elif 'pre_annotate_prompt_template' in request.data:
+            pre = request.data.get('pre_annotate_prompt_template')
+            if isinstance(pre, str) and pre.strip():
+                template_config[PRE_ANNOTATE_FIELD] = pre
+            else:
+                template_config.pop(PRE_ANNOTATE_FIELD, None)
+
         with open(config_file, 'w', encoding='utf-8') as file_obj:
             yaml.safe_dump(template_config, file_obj, allow_unicode=True, sort_keys=False)
 
-        return Response({'message': '系统模板配置已保存'}, status=status.HTTP_200_OK)
+        from projects.template_prompts import invalidate_template_index_cache
+
+        invalidate_template_index_cache()
+        return Response({'message': '系统模板已保存'}, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='替换系统标注模板预览图',
+    description='上传预览图：同目录备份 preview.*，并同步到 static 资源目录',
+    responses={200: OpenApiResponse(description='替换成功')},
+)
+class SystemTemplatePreviewUploadAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = (MultiPartParser, FormParser)
+
+    def post(self, request):
+        if not _is_admin_or_super_admin(request.user):
+            return Response({'error': '仅管理员和超级管理员可替换模板预览图'}, status=status.HTTP_403_FORBIDDEN)
+
+        from projects.template_preview import replace_template_preview
+
+        template_id = request.data.get('template_id')
+        uploaded = request.FILES.get('file') or request.FILES.get('image')
+        if not template_id:
+            return Response({'error': 'template_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+        if uploaded is None:
+            return Response({'error': '请上传图片文件，字段名为 file'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            payload = replace_template_preview(template_id, uploaded)
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            logger.exception('Replace template preview failed')
+            return Response({'error': f'预览图替换失败: {exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='查询系统标注模板提示词',
+    description='查询指定模板的代码智能生成与预标注提示词模板，仅管理员和超级管理员可访问',
+    responses={200: OpenApiResponse(description='提示词模板内容')},
+)
+class SystemTemplatePromptsAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not _is_admin_or_super_admin(request.user):
+            return Response({'error': '仅管理员和超级管理员可访问提示词模板管理'}, status=status.HTTP_403_FORBIDDEN)
+
+        from projects.template_prompts import get_template_prompt_payload
+
+        template_id = request.query_params.get('template_id')
+        if not template_id:
+            return Response({'error': 'template_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+
+        payload = get_template_prompt_payload(template_id)
+        if payload is None:
+            return Response({'error': f'未找到系统模板: {template_id}'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(payload, status=status.HTTP_200_OK)
+
+    def patch(self, request):
+        if not _is_admin_or_super_admin(request.user):
+            return Response({'error': '仅管理员和超级管理员可修改提示词模板'}, status=status.HTTP_403_FORBIDDEN)
+
+        from projects.template_prompts import get_template_prompt_payload, save_template_prompt_fields
+
+        template_id = request.data.get('template_id')
+        if not template_id:
+            return Response({'error': 'template_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+
+        smart = request.data.get('smart_generate_prompt_template')
+        pre = request.data.get('pre_annotate_prompt_template')
+        reset_smart = normalize_bool(request.data.get('reset_smart_generate'), default=False)
+        reset_pre = normalize_bool(request.data.get('reset_pre_annotate'), default=False)
+
+        if smart is not None and not isinstance(smart, str):
+            return Response({'error': 'smart_generate_prompt_template 必须是字符串'}, status=status.HTTP_400_BAD_REQUEST)
+        if pre is not None and not isinstance(pre, str):
+            return Response({'error': 'pre_annotate_prompt_template 必须是字符串'}, status=status.HTTP_400_BAD_REQUEST)
+
+        saved = save_template_prompt_fields(
+            template_id,
+            smart_generate_prompt_template=smart,
+            pre_annotate_prompt_template=pre,
+            reset_smart_generate=reset_smart,
+            reset_pre_annotate=reset_pre,
+        )
+        if not saved:
+            return Response({'error': f'未找到系统模板: {template_id}'}, status=status.HTTP_404_NOT_FOUND)
+
+        payload = get_template_prompt_payload(template_id)
+        return Response(
+            {'message': '提示词模板保存成功', **(payload or {})},
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(
@@ -1778,12 +2048,76 @@ class SystemTemplateExportAPI(generics.GenericAPIView):
 
 @extend_schema(
     tags=['Tasks Center'],
+    summary='删除系统标注模板',
+    description='删除指定模板的目录、config.yml 与关联预览图，仅管理员和超级管理员可访问',
+    responses={200: OpenApiResponse(description='删除成功')},
+)
+class SystemTemplateDeleteAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request):
+        if not _is_admin_or_super_admin(request.user):
+            return Response({'error': '仅管理员和超级管理员可删除系统模板'}, status=status.HTTP_403_FORBIDDEN)
+
+        from projects.template_preview import delete_system_template
+
+        template_id = request.query_params.get('template_id') or request.data.get('template_id')
+        if not template_id:
+            return Response({'error': 'template_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            payload = delete_system_template(template_id)
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        except Exception as exc:
+            logger.exception('Delete system template failed')
+            return Response({'error': f'删除失败: {exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='克隆系统标注模板',
+    description='复制指定系统模板为新模板，支持自定义名称，仅管理员和超级管理员可访问',
+    responses={200: OpenApiResponse(description='克隆成功')},
+)
+class SystemTemplateCloneAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not _is_admin_or_super_admin(request.user):
+            return Response({'error': '仅管理员和超级管理员可克隆系统模板'}, status=status.HTTP_403_FORBIDDEN)
+
+        from projects.template_preview import clone_system_template
+
+        source_template_id = request.data.get('source_template_id') or request.data.get('template_id')
+        new_name = request.data.get('new_name') or request.data.get('title')
+        if not source_template_id:
+            return Response({'error': 'source_template_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+        if not str(new_name or '').strip():
+            return Response({'error': '新模板名称不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            payload = clone_system_template(source_template_id, new_name)
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            logger.exception('Clone system template failed')
+            return Response({'error': f'克隆失败: {exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=['Tasks Center'],
     summary='导入系统标注模板',
     description='导入 zip 并覆盖 annotation_templates 目录，仅管理员和超级管理员可访问',
     responses={200: OpenApiResponse(description='导入成功')},
 )
 class SystemTemplateImportAPI(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
+    parser_classes = (MultiPartParser, FormParser)
 
     def post(self, request):
         if not _is_admin_or_super_admin(request.user):
@@ -1797,13 +2131,37 @@ class SystemTemplateImportAPI(generics.GenericAPIView):
         try:
             temp_root, imported_count = _parse_import_zip_to_temp_dir(uploaded)
             source_templates_root = pathlib.Path(temp_root) / 'annotation_templates'
+            source_static_root = pathlib.Path(temp_root) / 'static'
             target_templates_root = pathlib.Path(find_dir('annotation_templates')).resolve()
 
             shutil.rmtree(target_templates_root)
             shutil.copytree(source_templates_root, target_templates_root)
 
+            from projects.template_preview import (
+                apply_imported_static_files,
+                finalize_imported_template_previews,
+                sync_static_previews_to_local,
+                sync_template_previews_to_static,
+            )
+
+            static_copied = apply_imported_static_files(source_static_root)
+            preview_local_restored = sync_static_previews_to_local(target_templates_root)
+            preview_synced = sync_template_previews_to_static(target_templates_root)
+            preview_finalized = finalize_imported_template_previews(target_templates_root)
+
+            from projects.template_prompts import invalidate_template_index_cache
+
+            invalidate_template_index_cache()
+
             return Response(
-                {'message': '系统模板导入成功', 'imported_files': imported_count},
+                {
+                    'message': '系统模板导入成功',
+                    'imported_files': imported_count,
+                    'static_files_copied': static_copied,
+                    'preview_local_restored': preview_local_restored,
+                    'preview_synced': preview_synced,
+                    'preview_finalized': preview_finalized,
+                },
                 status=status.HTTP_200_OK,
             )
         except zipfile.BadZipFile:
@@ -2764,7 +3122,10 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
                     )
             except Exception as e:
                 logger.warning(f"Failed to set project state to CREATED: {e}")
-            
+
+            if _maybe_init_pre_annotate_prompt_for_task(project, template_id, label_config):
+                project.save(update_fields=['pre_annotate_system_prompt'])
+
             return Response({'id': project.id, 'message': '草稿保存成功'}, status=status.HTTP_200_OK)
         else:
             # 创建正式任务（默认状态也是草稿）
@@ -2816,7 +3177,10 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
                     )
             except Exception as e:
                 logger.warning(f"Failed to set project state to CREATED: {e}")
-            
+
+            if _maybe_init_pre_annotate_prompt_for_task(project, template_id, label_config):
+                project.save(update_fields=['pre_annotate_system_prompt'])
+
             return Response({'id': project.id, 'message': '任务创建成功'}, status=status.HTTP_201_CREATED)
 
 
@@ -3057,6 +3421,12 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
         # 更新label_config
         if label_config is not None:
             instance.label_config = label_config
+
+        prompt_initialized = _maybe_init_pre_annotate_prompt_for_task(
+            instance,
+            template_id,
+            label_config if label_config is not None else instance.label_config,
+        )
         
         # 显式指定 update_fields，确保 task_config/task_config_draft 等 JSON 字段被持久化
         # （避免因可变对象引用等导致 ORM 未标记为 dirty 而不写入 DB）
@@ -3068,7 +3438,16 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             update_fields.append('task_config_draft')
         else:
             update_fields.append('task_config')
+        if prompt_initialized:
+            update_fields.append('pre_annotate_system_prompt')
         instance.save(update_fields=update_fields)
+
+        try:
+            from model_services.lifecycle import recheck_auto_stop_for_organization
+
+            recheck_auto_stop_for_organization(request.user.active_organization_id)
+        except Exception:
+            pass
         
         # 如果保存为草稿，确保状态设置为草稿（CREATED）
         if is_draft:
@@ -3284,12 +3663,16 @@ class TaskLabelConfigSmartGeneratePreviewAPI(generics.GenericAPIView):
             # 文本/点云场景即使禁用智能生成，也保留样例用于模板配置预览
             sample_data['preview_task_data'] = _build_preview_task_data(sample_data)
 
+        template_id = request.query_params.get('template_id') or ''
+        from projects.template_prompts import get_smart_generate_prompt_template
+        prompt_template = get_smart_generate_prompt_template(template_id or None)
+
         return Response(
             {
                 'supported': supported,
                 'unsupported_reason': unsupported_reason,
                 'sample_data': sample_data,
-                'prompt_template': LABEL_CODE_GENERATION_PROMPT_TEMPLATE,
+                'prompt_template': prompt_template,
             }
         )
 
@@ -3323,6 +3706,7 @@ class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
         template_description = request.data.get('template_description') or ''
         label_config = request.data.get('label_config') or ''
         prompt_text = request.data.get('prompt_text')
+        template_id = request.data.get('template_id') or ''
 
         if not data_source_id:
             _label_config_smart_generate_log.warning(
@@ -3398,7 +3782,7 @@ class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
         if isinstance(prompt_text, str) and prompt_text.strip():
             prompt_text = prompt_text.strip()
         else:
-            prompt_text = _build_label_code_generation_prompt(payload)
+            prompt_text = _build_label_code_generation_prompt(payload, template_id=template_id or None)
 
         try:
             _label_config_smart_generate_log.info(
@@ -3414,7 +3798,7 @@ class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
                 raise ValueError('模型未返回有效代码')
             root = ET.fromstring(generated_code)
             if str(root.tag).lower() != 'view':
-                raise ValueError('生成结果不是有效的 Label Studio View 配置')
+                raise ValueError('生成结果不是有效的 View 标注配置')
         except Exception as exc:
             elapsed = time.monotonic() - t_request
             _label_config_smart_generate_log.exception(
@@ -3512,7 +3896,15 @@ class TaskPreAnnotatePromptGenerateAPI(generics.GenericAPIView):
             )
 
         try:
-            system_prompt = generate_system_prompt(temp_label_config)
+            from projects.template_prompts import get_pre_annotate_prompt_template
+
+            template_id = temp_task_config.get('template_id') or temp_task_config.get('template_name')
+            shell = get_pre_annotate_prompt_template(template_id)
+            system_prompt = generate_system_prompt(
+                temp_label_config,
+                system_prompt_template=shell,
+                template_id=template_id,
+            )
         except (ValueError, Exception) as e:
             return Response(
                 {'error': f'预标注提示词生成失败: {str(e)}'},
@@ -3863,6 +4255,33 @@ class TaskStartAPI(generics.GenericAPIView):
         # 预标注配置验证：如果开启了预标注，需要在启动时同步验证配置
         # 系统提示词的实际生成延迟到子任务创建完成后（在 _transition_to_pre_annotating 中）
         if normalize_bool(task_config.get('preannotation_enabled'), default=False):
+            small_enabled = normalize_bool(task_config.get('preannotation_small_model_enabled'), default=False)
+            service_id = task_config.get('preannotation_small_model_service_id')
+            if small_enabled and service_id not in (None, ''):
+                try:
+                    from model_services.api import ensure_model_service_running_for_task_start
+
+                    normalized_service_id = int(service_id)
+                    start_error = ensure_model_service_running_for_task_start(
+                        normalized_service_id,
+                        request.user.active_organization_id,
+                    )
+                    if start_error:
+                        return Response(
+                            {'error': f'小模型服务启动失败: {start_error}'},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    task_config = _sync_small_model_api_url(
+                        organization_id=request.user.active_organization_id,
+                        task_config=task_config,
+                        strict=False,
+                    )
+                except (TypeError, ValueError):
+                    return Response(
+                        {'error': '小模型服务 ID 无效'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
             from pre_annotate.prompt_generator import validate_pre_annotate_config
             # 预标注校验必须使用当前生效配置（与本次启动一致）
             original_task_config = project.task_config
@@ -4111,14 +4530,10 @@ class TaskStartAPI(generics.GenericAPIView):
             try:
                 was_draft = bool(project.is_draft)
                 project.is_draft = False
-                # 启动时按当前任务编辑态选择配置来源，避免历史 draft 覆盖最新配置
-                if was_draft and project.task_config_draft:
-                    project.task_config = copy.deepcopy(project.task_config_draft)
-                elif project.task_config:
-                    project.task_config = copy.deepcopy(project.task_config)
-                elif project.task_config_draft:
-                    # 兜底：非草稿但 task_config 为空时，回退使用 draft
-                    project.task_config = copy.deepcopy(project.task_config_draft)
+                # 启动时沿用前面已校验的 task_config（含小模型服务启动后回填的 api_url）
+                project.task_config = copy.deepcopy(task_config)
+                if was_draft:
+                    project.task_config_draft = copy.deepcopy(task_config)
                 
                 # 按 task_config 同步“标注重叠配置”和“任务成员”
                 task_config = project.task_config or {}
@@ -4218,7 +4633,25 @@ class TaskStartAPI(generics.GenericAPIView):
                 status=status.HTTP_200_OK
             )
         
-        return Response({'message': '任务启动中，正在异步同步标注文件...', 'id': project.id}, status=status.HTTP_200_OK)
+        response_payload = {'message': '任务启动中，正在异步同步标注文件...', 'id': project.id}
+        if normalize_bool(task_config.get('preannotation_enabled'), default=False) and normalize_bool(
+            task_config.get('preannotation_small_model_enabled'), default=False
+        ):
+            service_id = task_config.get('preannotation_small_model_service_id')
+            if service_id not in (None, ''):
+                try:
+                    from model_services.models import ModelService
+                    from model_services.startup import build_startup_status_payload
+
+                    service = ModelService.objects.filter(
+                        id=int(service_id),
+                        organization_id=request.user.active_organization_id,
+                    ).first()
+                    if service:
+                        response_payload['model_service_startup'] = build_startup_status_payload(service)
+                except (TypeError, ValueError):
+                    pass
+        return Response(response_payload, status=status.HTTP_200_OK)
 
 
 @extend_schema(
@@ -4918,6 +5351,286 @@ class TaskFileListAPI(generics.ListAPIView):
         return Response(response_data)
 
 
+_DETECTION_LABEL_TAGS = frozenset({
+    'RectangleLabels', 'PolygonLabels', 'BrushLabels', 'KeyPointLabels',
+    'EllipseLabels', 'TimeSeriesLabels', 'VideoRectangle',
+})
+_CLASSIFICATION_LABEL_TAGS = ('Choices', 'Taxonomy')
+_PREANNOTATE_MODEL_VERSIONS = frozenset({'pre_annotate', 'import'})
+
+
+def _parse_classification_control_from_parsed(parsed):
+    """从 project.get_parsed_config() 解析分类控件。"""
+    if not parsed:
+        return None
+    detection_types = {
+        'rectanglelabels', 'polygonlabels', 'brushlabels', 'keypointlabels',
+        'ellipselabels', 'timeserieslabels', 'videorectangle',
+    }
+    for info in parsed.values():
+        if str(info.get('type', '')).lower() in detection_types:
+            return None
+    for from_name, info in parsed.items():
+        t = str(info.get('type', '')).lower()
+        if t not in ('choices', 'taxonomy'):
+            continue
+        labels = info.get('labels') or []
+        if isinstance(labels, dict):
+            labels = list(labels.keys())
+        elif not isinstance(labels, list):
+            labels = []
+        to_name = info.get('to_name') or []
+        if isinstance(to_name, list):
+            to_name = to_name[0] if to_name else ''
+        return {
+            'from_name': from_name,
+            'to_name': str(to_name or ''),
+            'type': t,
+            'labels': [str(x) for x in labels if x],
+            'multiple': False,
+        }
+    return None
+
+
+def _parse_classification_control(label_config, project=None):
+    """解析纯分类任务的 Choices/Taxonomy 控件元数据。"""
+    control = None
+    if label_config and str(label_config).strip():
+        try:
+            root = ET.fromstring(label_config)
+            if not any(root.find(f'.//{tag}') is not None for tag in _DETECTION_LABEL_TAGS):
+                control_el = None
+                control_type = None
+                for tag in _CLASSIFICATION_LABEL_TAGS:
+                    control_el = root.find(f'.//{tag}')
+                    if control_el is not None:
+                        control_type = 'taxonomy' if tag == 'Taxonomy' else 'choices'
+                        break
+                if control_el is not None:
+                    from_name = control_el.get('name') or ''
+                    to_name = control_el.get('toName') or control_el.get('toname') or ''
+                    choice_attr = (control_el.get('choice') or 'single').lower()
+                    labels = []
+                    for child in control_el.findall('Choice') + control_el.findall('Label'):
+                        value = child.get('value')
+                        if value:
+                            labels.append(value)
+                    control = {
+                        'from_name': from_name,
+                        'to_name': to_name,
+                        'type': control_type,
+                        'labels': labels,
+                        'multiple': choice_attr == 'multiple',
+                    }
+        except ET.ParseError:
+            pass
+
+    if control is None and project is not None:
+        try:
+            control = _parse_classification_control_from_parsed(project.get_parsed_config())
+        except Exception:
+            control = None
+
+    if control is None:
+        return None
+
+    if label_config and str(label_config).strip():
+        try:
+            root = ET.fromstring(label_config)
+            for tag in _CLASSIFICATION_LABEL_TAGS:
+                control_el = root.find(f'.//{tag}')
+                if control_el is not None:
+                    choice_attr = (control_el.get('choice') or 'single').lower()
+                    control['multiple'] = choice_attr == 'multiple'
+                    break
+        except ET.ParseError:
+            pass
+
+    if not control.get('labels') and project is not None:
+        task_config = project.task_config or project.task_config_draft or {}
+        raw_labels = task_config.get('labels') or []
+        if isinstance(raw_labels, list):
+            merged = []
+            for item in raw_labels:
+                if isinstance(item, str):
+                    merged.append(item)
+                elif isinstance(item, dict):
+                    val = item.get('value') or item.get('name')
+                    if val:
+                        merged.append(str(val))
+            if merged:
+                control = {**control, 'labels': merged}
+
+    return control
+
+
+def _labels_from_annotation_result(result):
+    if not result:
+        return []
+    items = result if isinstance(result, list) else []
+    labels = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        item_type = str(item.get('type', '')).lower()
+        value = item.get('value') or {}
+        if item_type == 'choices':
+            for choice in value.get('choices') or []:
+                if choice:
+                    labels.append(str(choice))
+        elif item_type == 'taxonomy':
+            for path in value.get('taxonomy') or []:
+                if isinstance(path, list) and path:
+                    labels.append(str(path[-1]))
+                elif path:
+                    labels.append(str(path))
+    return list(dict.fromkeys(labels))
+
+
+def _build_classification_result(control, labels):
+    import uuid
+
+    if not labels:
+        return []
+    result_id = str(uuid.uuid4())[:10]
+    if control['type'] == 'taxonomy':
+        value = {'taxonomy': [[label] for label in labels]}
+    else:
+        value = {'choices': list(labels)}
+    return [{
+        'id': result_id,
+        'from_name': control['from_name'],
+        'to_name': control['to_name'],
+        'type': control['type'],
+        'value': value,
+    }]
+
+
+def _default_labels_for_task(task, user):
+    from tasks.models import Annotation, Prediction
+
+    annotation = (
+        Annotation.objects.filter(task=task, completed_by=user, was_cancelled=False)
+        .order_by('-updated_at', '-id')
+        .first()
+    )
+    if annotation and annotation.result:
+        labels = _labels_from_annotation_result(annotation.result)
+        if labels:
+            return labels
+
+    predictions = list(Prediction.objects.filter(task=task).order_by('id'))
+    predictions.sort(
+        key=lambda p: (
+            0 if str(getattr(p, 'model_version', '') or '').strip() in _PREANNOTATE_MODEL_VERSIONS else 1
+        )
+    )
+    for pred in predictions:
+        labels = _labels_from_annotation_result(pred.result)
+        if labels:
+            return labels
+    return []
+
+
+def _apply_annotation_status_after_submit(task, user, annotation):
+    """与 AnnotationsListAPI.perform_create 对齐的 task_status / annotation_status 更新。"""
+    overlap = task.overlap or 1
+    current_task_status = str(task.task_status).strip()
+    annotating_status_value = '标注中'
+    quality_checking_status_value = '质检中'
+
+    correction_status_value = '整改中'
+
+    if current_task_status in (correction_status_value, 'CORRECTION'):
+        task.task_status = '复检中'
+        task.save(update_fields=['task_status'], skip_fsm=True)
+        return
+
+    if current_task_status not in (annotating_status_value, '标注中'):
+        return
+
+    if overlap <= 1:
+        task.task_status = quality_checking_status_value
+        task.save(update_fields=['task_status'], skip_fsm=True)
+        return
+
+    annotation_status = task.annotation_status or {}
+    user_id_str = str(user.id)
+    annotation_status[user_id_str] = {
+        'status': 'completed',
+        'annotation_id': annotation.id,
+        'submitted_at': annotation.created_at.isoformat() if annotation.created_at else None,
+    }
+    task.annotation_status = annotation_status
+
+    completed_count = sum(
+        1
+        for v in annotation_status.values()
+        if (isinstance(v, dict) and v.get('status') == 'completed') or v == 'completed'
+    )
+    if completed_count >= overlap:
+        task.task_status = quality_checking_status_value
+        task.save(update_fields=['task_status', 'annotation_status'], skip_fsm=True)
+    else:
+        task.save(update_fields=['annotation_status'], skip_fsm=True)
+
+
+def _submit_classification_for_task(task, project, user, labels, control):
+    from tasks.models import Annotation, TaskOperationLog
+    from projects.functions.stream_history import fill_history_annotation
+
+    result = _build_classification_result(control, labels)
+    if not result:
+        raise ValidationError('标签为空')
+
+    current_task_status = str(task.task_status).strip()
+    correction_statuses = ('整改中', 'CORRECTION')
+
+    annotation = (
+        Annotation.objects.filter(task=task, completed_by=user, was_cancelled=False)
+        .order_by('-updated_at', '-id')
+        .first()
+    )
+    is_update = annotation is not None
+    if annotation:
+        annotation.result = result
+        annotation.save(update_fields=['result', 'updated_at'])
+        fill_history_annotation(user, task, annotation)
+    else:
+        annotation = Annotation.objects.create(
+            task=task,
+            project=project,
+            completed_by=user,
+            result=result,
+            was_cancelled=False,
+        )
+        fill_history_annotation(user, task, annotation)
+
+    _apply_annotation_status_after_submit(task, user, annotation)
+    task.refresh_from_db()
+    update_task_label_bitmap(task)
+
+    if current_task_status in correction_statuses:
+        op_action = 'annotation_correction'
+    elif is_update:
+        op_action = 'annotation_updated'
+    else:
+        op_action = 'annotation_submitted'
+    TaskOperationLog.objects.create(
+        task=task,
+        project=project,
+        user=user,
+        action=op_action,
+        extra_data={
+            'annotation_id': annotation.id,
+            'task_status': str(task.task_status),
+            'source': 'grid_batch_submit',
+        },
+    )
+
+    return annotation
+
+
 @extend_schema(
     tags=['Tasks Center'],
     summary='批量标注操作',
@@ -4926,7 +5639,7 @@ class TaskFileListAPI(generics.ListAPIView):
         'application/json': {
             'type': 'object',
             'properties': {
-                'action': {'type': 'string', 'enum': ['annotate_all', 'revoke_all']},
+                'action': {'type': 'string', 'enum': ['annotate_all', 'revoke_all', 'submit_selected']},
                 'task_ids': {'type': 'array', 'items': {'type': 'integer'}},
             },
         },
@@ -4935,6 +5648,105 @@ class TaskFileListAPI(generics.ListAPIView):
         200: OpenApiResponse(description='操作成功'),
     },
 )
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='为分类任务追加任务级标签',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {
+                'label': {'type': 'string', 'description': '新标签名称'},
+            },
+            'required': ['label'],
+        },
+    },
+    responses={
+        200: OpenApiResponse(description='追加成功或标签已存在'),
+        400: OpenApiResponse(description='参数无效或非分类任务'),
+        403: OpenApiResponse(description='无权限'),
+    },
+)
+class ProjectClassificationLabelAddAPI(generics.GenericAPIView):
+    """卡片视图：为纯分类任务追加任务级标签（写入 task_config 与 label_config）。"""
+
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.tasks_change)
+
+    def post(self, request, project_id):
+        label = (request.data.get('label') or '').strip()
+        if not label:
+            return Response({'error': '标签名不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+
+        role = get_user_role(request.user)
+        if role not in ('annotator', 'admin'):
+            return Response(
+                {'error': '当前角色无权添加任务标签'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        project = generics.get_object_or_404(
+            Project.objects.filter(organization=request.user.active_organization),
+            pk=project_id,
+        )
+
+        control = _parse_classification_control(project.label_config, project=project)
+        if not control:
+            return Response(
+                {'error': '当前任务不是纯分类任务，无法添加分类标签'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        task_config = dict(project.task_config or project.task_config_draft or {})
+        labels = _normalize_task_config_labels(task_config.get('labels') or [])
+        existing_names = {item['value'] for item in labels}
+
+        if label in existing_names:
+            return Response(
+                {
+                    'label': label,
+                    'labels': [item['value'] for item in labels],
+                    'created': False,
+                    'message': '标签已存在',
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        new_entry = {'value': label, 'background': _default_label_background(label)}
+        labels.append(new_entry)
+        task_config['labels'] = labels
+
+        label_config = project.label_config or ''
+        if label_config.strip():
+            label_config = append_labels_to_config(label_config, [new_entry])
+        else:
+            template_id = task_config.get('template_id')
+            template_config = get_template_config_by_id(template_id) if template_id else None
+            if template_config:
+                label_config = append_labels_to_config(template_config, labels)
+            else:
+                label_config = project.label_config
+
+        with transaction.atomic():
+            project.task_config = task_config
+            if project.task_config_draft:
+                draft = dict(project.task_config_draft)
+                draft['labels'] = labels
+                project.task_config_draft = draft
+            if label_config:
+                project.label_config = label_config
+            project.save(update_fields=['task_config', 'task_config_draft', 'label_config'])
+
+        return Response(
+            {
+                'label': label,
+                'labels': [item['value'] for item in labels],
+                'created': True,
+                'message': '标签已添加',
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class BatchAnnotateAPI(generics.GenericAPIView):
     """批量标注API - 标注员使用"""
     permission_classes = [IsAuthenticated]
@@ -4950,16 +5762,21 @@ class BatchAnnotateAPI(generics.GenericAPIView):
             pk=project_id
         )
         
-        # 检查用户角色
+        # 检查用户角色（批量标注/撤销仅标注员；批量提交分类结果允许管理员代标注）
         role = get_user_role(request.user)
-        if role != 'annotator':
+        action = request.data.get('action')
+        task_ids = request.data.get('task_ids', [])
+
+        if action in ('annotate_all', 'revoke_all') and role != 'annotator':
             return Response(
                 {'error': '只有标注员可以执行此操作'},
                 status=status.HTTP_403_FORBIDDEN
             )
-        
-        action = request.data.get('action')
-        task_ids = request.data.get('task_ids', [])
+        if action == 'submit_selected' and not (is_annotator_role(request.user) or role in ('admin', 'super_admin')):
+            return Response(
+                {'error': '当前角色无权批量提交标注'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         
         if action == 'annotate_all':
             # 全部标注：为每个任务创建标注
@@ -5049,6 +5866,129 @@ class BatchAnnotateAPI(generics.GenericAPIView):
                     task.save(update_fields=update_fields, skip_fsm=True)
             
             return Response({'message': '全部撤销成功', 'count': len(task_ids)})
+
+        elif action == 'submit_selected':
+            submissions = request.data.get('submissions') or []
+            if not isinstance(submissions, list) or not submissions:
+                return Response(
+                    {'error': 'submissions 不能为空'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            control = _parse_classification_control(project.label_config, project=project)
+            if not control:
+                return Response(
+                    {'error': '当前任务不是纯分类标注模板，无法批量提交'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            from projects.label_config_extend import extend_project_labels
+
+            pending_label_names = set()
+            for item in submissions:
+                if not isinstance(item, dict):
+                    continue
+                raw_task_id = item.get('task_id')
+                try:
+                    task_id = int(raw_task_id)
+                except (TypeError, ValueError):
+                    continue
+                labels = item.get('labels') or []
+                if not isinstance(labels, list):
+                    labels = []
+                labels = [str(x) for x in labels if x]
+                if not labels:
+                    task = Task.objects.filter(project=project, id=task_id).first()
+                    if task:
+                        labels = _default_labels_for_task(task, request.user)
+                pending_label_names.update(labels)
+
+            if pending_label_names:
+                extend_project_labels(project, pending_label_names)
+                project.refresh_from_db()
+                control = _parse_classification_control(project.label_config, project=project)
+                if not control:
+                    return Response(
+                        {'error': '当前任务不是纯分类标注模板，无法批量提交'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            success_count = 0
+            successful_task_ids = []
+            errors = []
+            for item in submissions:
+                if not isinstance(item, dict):
+                    continue
+                task_id = item.get('task_id')
+                try:
+                    task_id = int(task_id)
+                except (TypeError, ValueError):
+                    errors.append({'task_id': task_id, 'error': '无效的任务 ID'})
+                    continue
+
+                task = Task.objects.filter(project=project, id=task_id).first()
+                if not task:
+                    errors.append({'task_id': task_id, 'error': '任务不存在'})
+                    continue
+
+                labels = item.get('labels') or []
+                if not isinstance(labels, list):
+                    labels = []
+                labels = [str(x) for x in labels if x]
+                if not labels:
+                    labels = _default_labels_for_task(task, request.user)
+                if not labels:
+                    errors.append({'task_id': task_id, 'error': '没有可提交的标签'})
+                    continue
+
+                if control.get('labels'):
+                    allowed = set(control['labels'])
+                    labels = [label for label in labels if label in allowed]
+                    if not labels:
+                        errors.append({'task_id': task_id, 'error': '标签不在模板允许范围内'})
+                        continue
+
+                if not control.get('multiple') and len(labels) > 1:
+                    labels = labels[:1]
+
+                try:
+                    with transaction.atomic():
+                        _submit_classification_for_task(
+                            task, project, request.user, labels, control
+                        )
+                    success_count += 1
+                    successful_task_ids.append(task_id)
+                except ValidationError as exc:
+                    detail = exc.detail if hasattr(exc, 'detail') else str(exc)
+                    errors.append({'task_id': task_id, 'error': detail})
+                except Exception as exc:
+                    logger.exception('submit_selected failed for task %s', task_id)
+                    errors.append({'task_id': task_id, 'error': str(exc)})
+
+            if success_count == 0 and errors:
+                return Response(
+                    {
+                        'error': '提交失败',
+                        'success_count': 0,
+                        'errors': errors,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            from data_manager.grid_batch_lock import release_grid_batch_locks
+
+            if success_count > 0:
+                # 提交成功后释放本用户在本项目下的全部批次锁，便于前端重新拉取并锁定新一批
+                release_grid_batch_locks(project, request.user, None)
+
+            message = f'成功提交 {success_count} 个文件'
+            if errors:
+                message += f'，{len(errors)} 个失败'
+            return Response({
+                'message': message,
+                'success_count': success_count,
+                'errors': errors,
+            })
         
         else:
             return Response(
@@ -5056,6 +5996,58 @@ class BatchAnnotateAPI(generics.GenericAPIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='卡片标注视图批次锁定',
+    description='并行标注模式下，标注员在卡片标注视图锁定/释放当前批次任务',
+)
+class GridBatchLockAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.tasks_change)
+
+    def post(self, request, project_id):
+        from data_manager.grid_batch_lock import (
+            acquire_grid_batch_locks,
+            heartbeat_grid_batch_locks,
+            is_parallel_annotation_project,
+            release_grid_batch_locks,
+        )
+
+        project = generics.get_object_or_404(
+            Project.objects.filter(organization=request.user.active_organization),
+            pk=project_id,
+        )
+
+        role = get_user_role(request.user)
+        if role != 'annotator':
+            return Response({'error': '只有标注员可以操作批次锁定'}, status=status.HTTP_403_FORBIDDEN)
+
+        if not is_parallel_annotation_project(project):
+            return Response({'parallel_mode': False, 'message': '当前任务非并行标注模式，无需批次锁定'})
+
+        action = request.data.get('action', 'acquire')
+        task_ids = request.data.get('task_ids') or []
+
+        if action == 'acquire':
+            replace = request.data.get('replace', True)
+            result = acquire_grid_batch_locks(project, request.user, task_ids, replace=bool(replace))
+            return Response(result)
+
+        if action == 'release':
+            result = release_grid_batch_locks(
+                project,
+                request.user,
+                task_ids if task_ids else None,
+            )
+            return Response(result)
+
+        if action == 'heartbeat':
+            result = heartbeat_grid_batch_locks(project, request.user, task_ids)
+            return Response(result)
+
+        return Response({'error': '无效的操作'}, status=status.HTTP_400_BAD_REQUEST)
 
 @extend_schema(
     tags=['Tasks Center'],

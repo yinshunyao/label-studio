@@ -8,6 +8,13 @@ import "./TaskConfigWizard.scss";
 import { TemplateSelectModal } from "../../components/TemplateSelectModal/TemplateSelectModal";
 import { ConfigPage } from "../../pages/CreateProject/Config/Config";
 import ReactMarkdown from "react-markdown";
+import { TaskInlineModelServiceWizard } from "./TaskInlineModelServiceWizard";
+import { ModelServiceLogModal } from "../ModelServices/ModelServiceLogModal";
+import {
+  formatServiceOptionLabel,
+  MODEL_STARTUP_PHASE_LABELS,
+  SERVICE_STATUS_LABELS,
+} from "../ModelServices/modelServiceFormShared";
 
 const STEPS = [
   { id: 1, title: "基本信息", description: "完成任务基础信息录入，明确任务定位（*为必填项）" },
@@ -37,7 +44,8 @@ const QWEN_MODEL_OPTIONS = [
   { value: "qwen-long", label: "千问Long（超长文本处理）", group: "文本生成模型" },
 ];
 const SMALL_MODEL_MANUAL_VALUE = "__manual_input__";
-const LOCAL_SMART_PROMPT_TEMPLATE_FALLBACK = `你将基于以下信息生成 Label Studio XML 标注配置代码。
+const SMALL_MODEL_CREATE_NEW_VALUE = "__create_new_service__";
+const LOCAL_SMART_PROMPT_TEMPLATE_FALLBACK = `你将基于以下信息生成 XML 标注界面配置代码。
 
 【模板类型】
 {template_category}
@@ -67,7 +75,7 @@ const LOCAL_SMART_PROMPT_TEMPLATE_FALLBACK = `你将基于以下信息生成 Lab
 1) 只输出 XML 代码，不输出解释、markdown、注释。
 2) 输出必须以 <View> 开始并可被 XML 解析。
 3) 保持标签语义与当前标签列表一致，不新增无关标签。
-4) 生成代码必须符合 Label Studio 标注配置规范。
+4) 生成代码必须符合本系统标注界面 XML 配置规范。
 5）一定关注"接口数据结构"中的变量名称，需要适配，不然会获取不到数据
 6) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
 7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增 <Paragraphs>，应沿用或选择更匹配的对象标签。
@@ -106,6 +114,7 @@ const filterTaskMemberCandidateUsers = (users) => {
 export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, readOnly: externalReadOnly = false }) => {
   const api = React.useContext(ApiContext);
   const toast = useToast();
+  const [wizardTaskId, setWizardTaskId] = useState(taskId);
   const [currentStep, setCurrentStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [annotators, setAnnotators] = useState([]);
@@ -146,6 +155,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     preannotation_small_model_enabled: false,
     preannotation_small_model_service_id: null,
     preannotation_small_model_api_url: "",
+    preannotation_small_model_service_shared: false,
     confidence_threshold: 50,
     label_system_id: null,
     labels: [], // 标签列表 [{value, background, ...}]
@@ -212,14 +222,14 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
 
   const uploadAnnotationImportFile = async (file) => {
     if (!file) return;
-    if (!taskId) {
+    if (!wizardTaskId) {
       toast?.show({ message: "请先保存草稿后再上传标注文件", type: ToastType.warning });
       return;
     }
     const fd = new FormData();
     fd.append("file", file);
     const res = await api.callApi("tasks-center-annotation-import-upload", {
-      params: { pk: taskId },
+      params: { pk: wizardTaskId },
       body: fd,
     });
     const payload = res?.response ?? res ?? {};
@@ -232,7 +242,11 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     toast?.show({ message: "标注文件上传成功", type: ToastType.success });
   };
 
-  // 加载数据
+  useEffect(() => {
+    setWizardTaskId(taskId);
+  }, [taskId]);
+
+  // 加载数据（仅编辑已有任务时拉取配置；向导内静默建草稿不触发 reload，避免覆盖未保存表单）
   useEffect(() => {
     if (open) {
       loadAnnotators();
@@ -351,7 +365,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     try {
       setLoading(true);
       const response = await api.callApi("tasks-center-config-retrieve", {
-        params: { pk: taskId },
+        params: { pk: wizardTaskId },
       });
       // callApi返回的可能是包装后的响应，数据可能在response.response或直接是response
       const data = response?.response || response || {};
@@ -376,6 +390,7 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         preannotation_small_model_enabled: data.preannotation_small_model_enabled ?? false,
         preannotation_small_model_service_id: data.preannotation_small_model_service_id ?? null,
         preannotation_small_model_api_url: data.preannotation_small_model_api_url || "",
+        preannotation_small_model_service_shared: data.preannotation_small_model_service_shared ?? false,
         confidence_threshold: data.confidence_threshold ?? 50,
         label_system_id: data.label_system_id || null,
         labels: data.labels || [],
@@ -469,21 +484,54 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     };
   };
 
+  const persistDraftConfig = async () => {
+    const payload = buildConfigPayload(true);
+    if (wizardTaskId) {
+      await api.callApi("tasks-center-config-update", {
+        params: { pk: wizardTaskId },
+        body: payload,
+      });
+      return wizardTaskId;
+    }
+    const response = await api.callApi("tasks-center-config-create", {
+      body: payload,
+    });
+    const data = response?.response || response || {};
+    const newId = data.id ?? data.pk ?? null;
+    if (!newId) {
+      throw new Error("保存草稿未返回任务 ID");
+    }
+    setWizardTaskId(newId);
+    return newId;
+  };
+
+  /** 预标注提示词等需 project pk 时，在向导内静默保存草稿（不关闭向导） */
+  const ensureTaskDraftSaved = async () => {
+    if (wizardTaskId) {
+      try {
+        await persistDraftConfig();
+      } catch (error) {
+        console.error("Failed to update draft before prompt action:", error);
+        throw error;
+      }
+      return wizardTaskId;
+    }
+    try {
+      return await persistDraftConfig();
+    } catch (error) {
+      console.error("Failed to create draft before prompt action:", error);
+      toast?.show({
+        message: error?.message || "请先填写任务名称、负责人与数据源后再生成提示词",
+        type: ToastType.warning,
+      });
+      throw error;
+    }
+  };
+
   const handleSaveDraft = async () => {
     try {
       setLoading(true);
-      const payload = buildConfigPayload(true);
-
-      if (taskId) {
-        await api.callApi("tasks-center-config-update", {
-          params: { pk: taskId },
-          body: payload,
-        });
-      } else {
-        await api.callApi("tasks-center-config-create", {
-          body: payload,
-        });
-      }
+      await persistDraftConfig();
 
       onSuccess?.();
       onClose();
@@ -504,15 +552,20 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
       setLoading(true);
       const payload = buildConfigPayload(false);
 
-      if (taskId) {
+      if (wizardTaskId) {
         await api.callApi("tasks-center-config-update", {
-          params: { pk: taskId },
+          params: { pk: wizardTaskId },
           body: payload,
         });
       } else {
-        await api.callApi("tasks-center-config-create", {
+        const response = await api.callApi("tasks-center-config-create", {
           body: payload,
         });
+        const data = response?.response || response || {};
+        const newId = data.id ?? data.pk ?? null;
+        if (newId) {
+          setWizardTaskId(newId);
+        }
       }
 
       onSuccess?.();
@@ -570,9 +623,18 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
           toast?.show({ message: "启用大模型时，必须选择预标注模型", type: ToastType.warning });
           return false;
         }
-        if (smallEnabled && !(formData.preannotation_small_model_api_url || "").trim()) {
-          toast?.show({ message: "启用小模型时，必须配置 API 地址", type: ToastType.warning });
-          return false;
+        if (smallEnabled) {
+          const hasApi = (formData.preannotation_small_model_api_url || "").trim();
+          const hasService = formData.preannotation_small_model_service_id;
+          const isManual = !hasService || String(hasService) === SMALL_MODEL_MANUAL_VALUE;
+          if (isManual && !hasApi) {
+            toast?.show({ message: "手工输入小模型时必须填写 API 地址", type: ToastType.warning });
+            return false;
+          }
+          if (!isManual && !hasService) {
+            toast?.show({ message: "启用小模型时请选择模型服务或手工输入", type: ToastType.warning });
+            return false;
+          }
         }
         const rawThreshold = formData.confidence_threshold;
         const threshold = Number(rawThreshold);
@@ -630,7 +692,8 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
             selectedCategory={selectedTemplateCategory}
             onCategoryChange={setSelectedTemplateCategory}
             readOnly={readOnly}
-            taskId={taskId}
+            taskId={wizardTaskId}
+            ensureTaskDraftSaved={ensureTaskDraftSaved}
           />
         );
       case 4:
@@ -1799,6 +1862,7 @@ const Step3Annotation = ({
   onCategoryChange,
   readOnly = false,
   taskId = null,
+  ensureTaskDraftSaved = null,
 }) => {
   const api = React.useContext(ApiContext);
   const toast = useToast();
@@ -1809,9 +1873,20 @@ const Step3Annotation = ({
   const [templateConfig, setTemplateConfig] = useState("");
   const [promptModalOpen, setPromptModalOpen] = useState(false);
   const [promptLoading, setPromptLoading] = useState(false);
+  const [promptActionLoading, setPromptActionLoading] = useState(false);
   const [preAnnotatePrompt, setPreAnnotatePrompt] = useState("");
-  const [runningModelServices, setRunningModelServices] = useState([]);
+  const [selectableModelServices, setSelectableModelServices] = useState([]);
   const [testingSmallModelApi, setTestingSmallModelApi] = useState(false);
+  const [inlineModelWizardOpen, setInlineModelWizardOpen] = useState(false);
+  const [inlineModelWizardServiceId, setInlineModelWizardServiceId] = useState(null);
+  const [startingModelServiceId, setStartingModelServiceId] = useState(null);
+  const [stoppingModelServiceId, setStoppingModelServiceId] = useState(null);
+  const [logModalService, setLogModalService] = useState(null);
+  const [resolvedTaskId, setResolvedTaskId] = useState(taskId);
+
+  React.useEffect(() => {
+    setResolvedTaskId(taskId);
+  }, [taskId]);
   const annotationImportZipInputRef = useRef(null);
 
   const importFormatOptions = useMemo(
@@ -2282,54 +2357,63 @@ const Step3Annotation = ({
     disabled: false,
   }));
 
-  const loadRunningModelServices = React.useCallback(async () => {
+  const loadSelectableModelServices = React.useCallback(async () => {
     try {
-      const response = await api.callApi("model-services-running", { suppressError: true });
+      const pk = resolvedTaskId ? String(resolvedTaskId) : null;
+      const response = await api.callApi("model-services-selectable", {
+        params: pk ? { project_id: pk } : {},
+        suppressError: true,
+      });
       const data = response?.response || response || [];
-      setRunningModelServices(Array.isArray(data) ? data : []);
+      setSelectableModelServices(Array.isArray(data) ? data : []);
     } catch (error) {
-      console.error("Failed to load running model services:", error);
-      setRunningModelServices([]);
+      console.error("Failed to load selectable model services:", error);
+      setSelectableModelServices([]);
     }
-  }, [api]);
+  }, [api, resolvedTaskId]);
 
   React.useEffect(() => {
     if (formData.preannotation_enabled && formData.preannotation_small_model_enabled) {
-      loadRunningModelServices();
+      loadSelectableModelServices();
     }
-  }, [formData.preannotation_enabled, formData.preannotation_small_model_enabled, loadRunningModelServices]);
+  }, [formData.preannotation_enabled, formData.preannotation_small_model_enabled, loadSelectableModelServices]);
 
   React.useEffect(() => {
     if (!(formData.preannotation_enabled && formData.preannotation_small_model_enabled)) return undefined;
     const timer = window.setInterval(() => {
-      loadRunningModelServices();
+      loadSelectableModelServices();
     }, 10000);
     return () => window.clearInterval(timer);
-  }, [formData.preannotation_enabled, formData.preannotation_small_model_enabled, loadRunningModelServices]);
+  }, [formData.preannotation_enabled, formData.preannotation_small_model_enabled, loadSelectableModelServices]);
 
   React.useEffect(() => {
     if (!formData.preannotation_small_model_enabled) return;
     const serviceId = formData.preannotation_small_model_service_id;
     if (!serviceId) return;
-    const selected = (runningModelServices || []).find((item) => String(item.id) === String(serviceId));
+    const selected = (selectableModelServices || []).find((item) => String(item.id) === String(serviceId));
     const latestApiUrl = (selected?.api_url || "").trim();
     if (!latestApiUrl) return;
     if ((formData.preannotation_small_model_api_url || "").trim() !== latestApiUrl) {
       updateFormData("preannotation_small_model_api_url", latestApiUrl);
     }
+    if (selected && formData.preannotation_small_model_service_shared !== !!selected.is_shared) {
+      updateFormData("preannotation_small_model_service_shared", !!selected.is_shared);
+    }
   }, [
     formData.preannotation_small_model_enabled,
     formData.preannotation_small_model_service_id,
     formData.preannotation_small_model_api_url,
-    runningModelServices,
+    formData.preannotation_small_model_service_shared,
+    selectableModelServices,
   ]);
 
   const smallModelOptions = [
-    ...(runningModelServices || []).map((item) => ({
+    ...(selectableModelServices || []).map((item) => ({
       value: item.id,
-      label: `${item.name}${item.api_url ? ` (${item.api_url})` : ""}`,
+      label: formatServiceOptionLabel(item),
     })),
-    { value: SMALL_MODEL_MANUAL_VALUE, label: "手工输入" },
+    { value: SMALL_MODEL_CREATE_NEW_VALUE, label: "新建预标注模型服务…" },
+    { value: SMALL_MODEL_MANUAL_VALUE, label: "手工输入 API" },
   ];
 
   const isManualSmallModelInput =
@@ -2339,17 +2423,120 @@ const Step3Annotation = ({
     ? SMALL_MODEL_MANUAL_VALUE
     : formData.preannotation_small_model_service_id;
 
-  const handleSelectSmallModelService = (serviceId) => {
+  const handleSelectSmallModelService = async (serviceId) => {
     if (String(serviceId) === SMALL_MODEL_MANUAL_VALUE) {
       updateFormData("preannotation_small_model_service_id", null);
+      updateFormData("preannotation_small_model_service_shared", false);
+      return;
+    }
+    if (String(serviceId) === SMALL_MODEL_CREATE_NEW_VALUE) {
+      let pk = resolvedTaskId;
+      if (!pk && typeof ensureTaskDraftSaved === "function") {
+        try {
+          pk = await ensureTaskDraftSaved();
+          if (pk) setResolvedTaskId(pk);
+        } catch (e) {
+          toast?.show({ message: "请先保存任务草稿后再新建模型服务", type: ToastType.warning });
+          return;
+        }
+      }
+      if (!pk) {
+        toast?.show({ message: "请先保存任务草稿后再新建模型服务", type: ToastType.warning });
+        return;
+      }
+      setInlineModelWizardServiceId(null);
+      setInlineModelWizardOpen(true);
       return;
     }
 
-    const selected = (runningModelServices || []).find((item) => String(item.id) === String(serviceId));
+    const selected = (selectableModelServices || []).find((item) => String(item.id) === String(serviceId));
     updateFormData("preannotation_small_model_service_id", selected?.id ?? serviceId);
+    updateFormData("preannotation_small_model_service_shared", !!selected?.is_shared);
     if (selected?.api_url) {
       updateFormData("preannotation_small_model_api_url", selected.api_url);
     }
+  };
+
+  const handleStartSelectedModelService = async () => {
+    const serviceId = formData.preannotation_small_model_service_id;
+    if (!serviceId) return;
+    setStartingModelServiceId(serviceId);
+    try {
+      const response = await api.callApi("model-services-start", {
+        params: { pk: serviceId },
+        suppressError: true,
+      });
+      const data = response?.response || response || {};
+      if (data.api_url) {
+        updateFormData("preannotation_small_model_api_url", data.api_url);
+      }
+      toast?.show({ message: data.message || "已发起启动", type: ToastType.success });
+      await loadSelectableModelServices();
+    } catch (error) {
+      console.error("Failed to start model service:", error);
+      toast?.show({ message: "启动模型服务失败", type: ToastType.error });
+    } finally {
+      setStartingModelServiceId(null);
+    }
+  };
+
+  const handleInlineModelServiceCreated = (service) => {
+    if (!service?.id) return;
+    updateFormData("preannotation_small_model_service_id", service.id);
+    updateFormData("preannotation_small_model_service_shared", !!service.is_shared);
+    if (service.api_url) {
+      updateFormData("preannotation_small_model_api_url", service.api_url);
+    }
+    loadSelectableModelServices();
+  };
+
+  const selectedSmallModelService = (selectableModelServices || []).find(
+    (item) => String(item.id) === String(formData.preannotation_small_model_service_id),
+  );
+  const selectedServiceNeedsStart = selectedSmallModelService
+    && selectedSmallModelService.service_status !== "running"
+    && selectedSmallModelService.service_status !== "starting"
+    && !isManualSmallModelInput;
+
+  const selectedServiceIsActive = selectedSmallModelService
+    && (selectedSmallModelService.service_status === "running"
+      || selectedSmallModelService.service_status === "starting");
+
+  const canEditSelectedTaskService = Boolean(
+    selectedSmallModelService
+    && resolvedTaskId
+    && !isManualSmallModelInput,
+  );
+
+  const handleStopSelectedModelService = async () => {
+    const serviceId = formData.preannotation_small_model_service_id;
+    if (!serviceId) return;
+    setStoppingModelServiceId(serviceId);
+    try {
+      const response = await api.callApi("model-services-stop", {
+        params: { pk: serviceId },
+        suppressError: true,
+      });
+      const data = response?.response || response || {};
+      toast?.show({ message: data.message || "模型服务已停止", type: ToastType.success });
+      await loadSelectableModelServices();
+    } catch (error) {
+      console.error("Failed to stop model service:", error);
+      toast?.show({ message: "停止模型服务失败", type: ToastType.error });
+    } finally {
+      setStoppingModelServiceId(null);
+    }
+  };
+
+  const handleOpenEditSelectedModelService = () => {
+    if (!canEditSelectedTaskService) return;
+    setInlineModelWizardServiceId(formData.preannotation_small_model_service_id);
+    setInlineModelWizardOpen(true);
+  };
+
+  const handleInlineModelServiceUpdated = (service) => {
+    handleInlineModelServiceCreated(service);
+    setInlineModelWizardServiceId(null);
   };
 
   const handleTestSmallModelApi = async () => {
@@ -2386,17 +2573,33 @@ const Step3Annotation = ({
   };
 
   const canGeneratePrompt = Boolean(
-    taskId &&
-      selectedTemplate &&
+    (selectedTemplate || formData.template_id) &&
       formData.preannotation_enabled &&
       (
         ((formData.preannotation_llm_enabled !== false) && formData.preannotation_model) ||
-        (formData.preannotation_small_model_enabled && (formData.preannotation_small_model_api_url || "").trim())
+        (formData.preannotation_small_model_enabled && (
+          (formData.preannotation_small_model_api_url || "").trim()
+          || formData.preannotation_small_model_service_id
+        ))
       ) &&
       !readOnly,
   );
 
-  const callPreAnnotatePromptApiWithFallback = async ({ action, body = null }) => {
+  const resolveTaskPk = async () => {
+    if (taskId) {
+      return taskId;
+    }
+    if (typeof ensureTaskDraftSaved === "function") {
+      return ensureTaskDraftSaved();
+    }
+    return null;
+  };
+
+  const callPreAnnotatePromptApiWithFallback = async ({ action, body = null, pk }) => {
+    const taskPk = pk ?? taskId;
+    if (!taskPk) {
+      throw new Error("请先保存任务后再生成提示词");
+    }
     const isGenerate = action === "generate";
     const isUpdate = action === "update";
     const methodName = isGenerate
@@ -2408,7 +2611,7 @@ const Step3Annotation = ({
     try {
       // 优先走 API 映射（正常路径）
       return await api.callApi(methodName, {
-        params: { pk: taskId },
+        params: { pk: taskPk },
         ...((isGenerate || isUpdate) ? { body } : {}),
       });
     } catch (error) {
@@ -2419,7 +2622,7 @@ const Step3Annotation = ({
       }
 
       const base = window.APP_SETTINGS?.hostname || "";
-      const url = `${base}/api/tasks-center/config/${taskId}/preannotation-prompt/${isGenerate ? "generate/" : ""}`;
+      const url = `${base}/api/tasks-center/config/${taskPk}/preannotation-prompt/${isGenerate ? "generate/" : ""}`;
       const response = await fetch(url, {
         method: isGenerate ? "POST" : isUpdate ? "PATCH" : "GET",
         headers: (isGenerate || isUpdate) ? { "Content-Type": "application/json" } : undefined,
@@ -2436,32 +2639,39 @@ const Step3Annotation = ({
   };
 
   const handleOpenGeneratePromptModal = async () => {
-    if (!taskId) {
-      toast?.show({ message: "请先保存任务后再生成提示词", type: ToastType.warning });
-      return;
-    }
-    setPromptLoading(true);
-    setPromptModalOpen(true);
+    setPromptActionLoading(true);
     try {
+      const taskPk = await resolveTaskPk();
+      if (!taskPk) {
+        toast?.show({ message: "请先保存任务后再生成提示词", type: ToastType.warning });
+        return;
+      }
+      setPromptLoading(true);
+      setPromptModalOpen(true);
       const response = await callPreAnnotatePromptApiWithFallback({
         action: "retrieve",
+        pk: taskPk,
       });
       const data = response?.response || response || {};
       setPreAnnotatePrompt(data.pre_annotate_system_prompt || "");
     } catch (error) {
       console.error("Failed to load pre-annotate prompt:", error);
       setPreAnnotatePrompt("");
+      setPromptModalOpen(false);
     } finally {
       setPromptLoading(false);
+      setPromptActionLoading(false);
     }
   };
 
   const handleSmartGeneratePreAnnotatePrompt = async () => {
-    if (!taskId) {
+    const taskPk = await resolveTaskPk();
+    if (!taskPk) {
       throw new Error("请先保存任务后再生成提示词");
     }
     const response = await callPreAnnotatePromptApiWithFallback({
       action: "generate",
+      pk: taskPk,
       body: {
         preannotation_enabled: formData.preannotation_enabled,
         preannotation_model: formData.preannotation_model,
@@ -2479,13 +2689,21 @@ const Step3Annotation = ({
   };
 
   const handleSavePreAnnotatePrompt = async (newPromptText) => {
-    if (!taskId) {
+    let taskPk;
+    try {
+      taskPk = await resolveTaskPk();
+    } catch (error) {
+      console.error("Failed to resolve task pk for prompt save:", error);
+      return false;
+    }
+    if (!taskPk) {
       toast?.show({ message: "请先保存任务后再保存提示词", type: ToastType.warning });
       return false;
     }
     try {
       const response = await callPreAnnotatePromptApiWithFallback({
         action: "update",
+        pk: taskPk,
         body: { pre_annotate_system_prompt: newPromptText ?? "" },
       });
       const data = response?.response || response || {};
@@ -2602,9 +2820,9 @@ const Step3Annotation = ({
                     type="button"
                     className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()} ${cn("task-config-wizard").elem("preannotate-inline-action-btn").toClassName()}`}
                     onClick={handleOpenGeneratePromptModal}
-                    disabled={!canGeneratePrompt}
+                    disabled={!canGeneratePrompt || promptActionLoading}
                   >
-                    生成提示词
+                    {promptActionLoading ? "准备中…" : "生成提示词"}
                   </button>
                 </div>
               </div>
@@ -2617,14 +2835,69 @@ const Step3Annotation = ({
                     value={smallModelSelectValue}
                     onChange={handleSelectSmallModelService}
                     options={smallModelOptions}
-                    placeholder="请选择运行中的小模型服务或手工输入"
+                    placeholder="请选择、新建或手工输入"
                     className={cn("task-config-wizard").elem("select-standard").toClassName()}
                     triggerClassName={cn("task-config-wizard").elem("template-select-trigger").toClassName()}
                     disabled={readOnly}
                   />
                   {!isManualSmallModelInput && (
                     <div style={{ color: "#666", marginTop: 6, fontSize: 12 }}>
-                      已选择本地模型服务，API地址将自动同步为该服务最新地址
+                      {formData.preannotation_small_model_service_shared
+                        ? "已选共享服务：无任务需要预标注时将自动停服"
+                        : "已选本任务服务：预标注结束后将自动停服"}
+                      {selectedSmallModelService?.service_status
+                        ? `（${SERVICE_STATUS_LABELS[selectedSmallModelService.service_status] || selectedSmallModelService.service_status}`
+                        : ""}
+                      {selectedSmallModelService?.startup_phase
+                        ? ` / ${MODEL_STARTUP_PHASE_LABELS[selectedSmallModelService.startup_phase] || selectedSmallModelService.startup_phase}`
+                        : ""}
+                      {selectedSmallModelService?.service_status ? "）" : ""}
+                      {!selectedSmallModelService?.api_url && "；任务启动时将自动启动服务，预训练权重在首次推理时按需下载"}
+                    </div>
+                  )}
+                  {!readOnly && !isManualSmallModelInput && (
+                    <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {canEditSelectedTaskService && (
+                        <button
+                          type="button"
+                          className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()}`}
+                          onClick={handleOpenEditSelectedModelService}
+                        >
+                          编辑服务配置
+                        </button>
+                      )}
+                      {selectedServiceNeedsStart && (
+                        <button
+                          type="button"
+                          className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()}`}
+                          onClick={handleStartSelectedModelService}
+                          disabled={startingModelServiceId === formData.preannotation_small_model_service_id}
+                        >
+                          {startingModelServiceId === formData.preannotation_small_model_service_id ? "启动中…" : "启动服务"}
+                        </button>
+                      )}
+                      {selectedServiceIsActive && (
+                        <button
+                          type="button"
+                          className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()}`}
+                          onClick={handleStopSelectedModelService}
+                          disabled={stoppingModelServiceId === formData.preannotation_small_model_service_id}
+                        >
+                          {stoppingModelServiceId === formData.preannotation_small_model_service_id ? "停止中…" : "停止服务"}
+                        </button>
+                      )}
+                      {!isManualSmallModelInput && formData.preannotation_small_model_service_id && (
+                        <button
+                          type="button"
+                          className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()}`}
+                          onClick={() => setLogModalService({
+                            id: formData.preannotation_small_model_service_id,
+                            name: selectedSmallModelService?.name,
+                          })}
+                        >
+                          查看启动日志
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2686,6 +2959,27 @@ const Step3Annotation = ({
           </>
         )}
       </div>
+
+      <TaskInlineModelServiceWizard
+        open={inlineModelWizardOpen}
+        onClose={() => {
+          setInlineModelWizardOpen(false);
+          setInlineModelWizardServiceId(null);
+        }}
+        taskId={resolvedTaskId}
+        serviceId={inlineModelWizardServiceId}
+        templateCategory={formData.template_category || selectedCategory}
+        labelConfig={formData.label_config || ""}
+        onCreated={handleInlineModelServiceCreated}
+        onUpdated={handleInlineModelServiceUpdated}
+      />
+
+      <ModelServiceLogModal
+        open={Boolean(logModalService?.id)}
+        onClose={() => setLogModalService(null)}
+        serviceId={logModalService?.id}
+        serviceName={logModalService?.name}
+      />
 
       {/* 3. 已有标注导入 */}
       <div className={cn("task-config-wizard").elem("section").toClassName()}>
@@ -4626,7 +4920,7 @@ const TemplateConfigModal = ({
       const path = isPreview
         ? `/api/tasks-center/config/label-config-smart-generate/preview/?data_source_id=${encodeURIComponent(
             params?.data_source_id || "",
-          )}`
+          )}${params?.template_id ? `&template_id=${encodeURIComponent(params.template_id)}` : ""}`
         : "/api/tasks-center/config/label-config-smart-generate/";
       const url = `${base}${path}`;
       const response = await fetch(url, {
@@ -4702,9 +4996,13 @@ const TemplateConfigModal = ({
   };
 
   const fetchSmartPreviewData = async () => {
+    const templateId = formData?.template_id || template?.title || template?.name || "";
     const response = await callSmartGenerateApiWithFallback({
       action: "preview",
-      params: { data_source_id: selectedDataSource?.id },
+      params: {
+        data_source_id: selectedDataSource?.id,
+        ...(templateId ? { template_id: templateId } : {}),
+      },
     });
     const data = response?.response || response || {};
     const normalized = {
@@ -4772,6 +5070,7 @@ const TemplateConfigModal = ({
         action: "generate",
         body: {
           data_source_id: selectedDataSource?.id,
+          template_id: formData?.template_id || template?.title || template?.name || "",
           template_category: formData?.template_category || template?.group || "",
           template_name: template?.title || template?.name || "",
           template_description: getTemplateDescription(),

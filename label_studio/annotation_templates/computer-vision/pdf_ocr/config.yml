@@ -3,35 +3,16 @@ type: enterprise
 group: Computer Vision
 order: 10
 image: /static/templates/pdf-ocr.png
-details: |
-  <h1>直接在原生 PDF 上执行区域级 OCR</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>document intelligence, invoice processing, form extraction, contract analysis, receipt digitization, document QA, structured data capture, automated data entry, compliance document review, financial document processing</dd>
-    <dt>相关模型</dt>
-    <dd>OCR text detection, bounding box detection, document classification, text recognition</dd>
-    <dt>领域术语</dt>
-    <dd>PDF text extraction, region-based OCR, bounding boxes, text correction, document parsing, normalized coordinates, multi-page documents</dd>
-  </dl>
-config: |
-  <View>
-    <Style>
-      .htx-pdf { calc(100vh - 250px); }
-    </Style>
-    <Header value="选择要纠正的文本（请先将PDF转为图片页）" size="4"/>
-    <RectangleLabels name="ocr" toName="page" showInline="true">
-      <Label value="拼写错误" />
-      <Label value="金额错误" />
-      <Label value="名称错误" />
-    </RectangleLabels>
-    <Image name="page" value="$image"/>
-  </View>
-
-  <!-- {
-    "data": {
-      "image": "/static/samples/sample.jpg"
-    }
-  } -->
-
-
-
+details: "<h1>直接在原生 PDF 上执行区域级 OCR</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>document intelligence,\
+  \ invoice processing, form extraction, contract analysis, receipt digitization,\
+  \ document QA, structured data capture, automated data entry, compliance document\
+  \ review, financial document processing</dd>\n  <dt>相关模型</dt>\n  <dd>OCR text detection,\
+  \ bounding box detection, document classification, text recognition</dd>\n  <dt>领域术语</dt>\n\
+  \  <dd>PDF text extraction, region-based OCR, bounding boxes, text correction, document\
+  \ parsing, normalized coordinates, multi-page documents</dd>\n</dl>\n"
+config: "<View>\n  <Style>\n    .htx-pdf { calc(100vh - 250px); }\n  </Style>\n  <Header\
+  \ value=\"选择要纠正的文本（请先将PDF转为图片页）\" size=\"4\"/>\n  <RectangleLabels name=\"ocr\"\
+  \ toName=\"page\" showInline=\"true\">\n    <Label value=\"拼写错误\" />\n    <Label\
+  \ value=\"金额错误\" />\n    <Label value=\"名称错误\" />\n  </RectangleLabels>\n  <Image\
+  \ name=\"page\" value=\"$image\"/>\n</View>\n\n<!-- {\n  \"data\": {\n    \"image\"\
+  : \"/static/samples/sample.jpg\"\n  }\n} -->\n"

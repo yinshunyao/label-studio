@@ -121,6 +121,12 @@ def annotation_templates_view(request):
     return render(request, 'base.html', response)
 
 
+def prompt_templates_view(request):
+    """提示词模板管理已合并至标注模板管理，保留旧路径重定向。"""
+    from django.shortcuts import redirect
+    return redirect("/annotation-templates")
+
+
 def data_standards_view(request):
     """数据标准管理页面视图"""
     from core.version import get_short_version
@@ -165,6 +171,7 @@ urlpatterns = [
     re_path(r'^data-sources/preview/$', login_required(data_sources_view), name='data-sources-preview'),
     re_path(r'^business-scenarios/$', login_required(business_scenarios_view), name='business-scenarios'),
     re_path(r'^annotation-templates/?$', login_required(annotation_templates_view), name='annotation-templates'),
+    re_path(r'^prompt-templates/?$', login_required(prompt_templates_view), name='prompt-templates'),
     re_path(r'^data-standards/?$', login_required(data_standards_view), name='data-standards'),
     re_path(r'^datasets/?$', login_required(datasets_view), name='datasets'),
     re_path(r'^hq-dataset/?$', login_required(datasets_view), name='hq-dataset'),

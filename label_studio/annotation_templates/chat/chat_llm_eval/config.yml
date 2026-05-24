@@ -3,97 +3,45 @@ type: enterprise
 group: Chat
 order: 2
 image: /static/templates/chat-llm-eval.png
-details: |
-  <h1>与任何 OpenAI 兼容的 LLM 运行实时交互式对话</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>LLM fine-tuning, agent training, conversation collection, chatbot improvement, task specialization, context handling, behavior evaluation, real-world scenario testing, RLHF data collection, conversational AI development</dd>
-    <dt>相关模型</dt>
-    <dd>OpenAI GPT models, fine-tuned LLMs, conversational agents, multi-turn dialogue systems</dd>
-    <dt>领域术语</dt>
-    <dd>multi-turn conversations, LLM fine-tuning, agent specialization, context shifts, conversation-level evaluation, realistic dialogue</dd>
-  </dl>
-config: |
-  <View>
-  <Style>
-      .chat {
-        border: 1px solid var(--color-neutral-border);
-        padding: var(--spacing-tight);
-        border-radius: var(--corner-radius-medium);
-        background-color: var(--color-neutral-background);
-      }
-
-      <!-- Styling for evaluation panel on the right-->
-      .evaluation {
-          border: 2px solid var(--color-accent-plum-base);
-          background-color: var(--color-accent-plum-subtlest);
-          color: var(--color-accent-plum-bold);
-          padding: var(--spacing-tight);
-          border-radius: var(--corner-radius-medium);
-          margin-bottom: var(--spacing-base);
-      }
-
-      <!-- Styling for the instructions above the chat interface-->
-      .instructions {
-        color: var(--color-accent-plum-bold);
-        background-color: var(--color-accent-plum-subtlest);
-        padding: var(--spacing-tight);
-        border: 1px solid var(--color-accent-plum-subtle);
-        border-radius: var(--corner-radius-medium);
-      }
-      
-      <!-- Allow enlarging the instruction text to better differentiate it-->
-      .lsf-richtext__container.lsf-htx-richtext {
-        font-size: 16px !important;
-        line-height: 1.6;
-      }
-      <!-- Remove excess height from the chat to allow space for instruction text -->
-      .htx-chat { 
-        --excess-height: 300px 
-      }
-    </Style>
-    <View style="display: flex; gap: var(--spacing-wide);">
-      
-      <!-- Left: chat and instructions -->
-      <View className="chat" style="flex: 2;">
-        
-        <View className="instructions">
-          <Text name="instructions" value="$text" />
-        </View>
-              
-        <Chat name="chat" value="$chat" 
-              llm="openai/gpt-4.1-nano" 
-              minMessages="4" 
-              editable="true" />
-      </View>
-
-      <!-- Right: conversation-level evaluation -->
-      <View style="flex: 1;" className="evaluation">
-        <Header value="对话评估" size="2"/>
-
-        <Header value="代理是否回答了用户的问题？"/>
-        <Choices name="answered_rating" toName="chat" choice="single" showInline="true" required="true">
-          <Choice value="5 - 是 - 所有问题都已回答"/>
-          <Choice value="4 - 大部分是 - 大部分问题都已回答"/>
-          <Choice value="3 - 混合 - 有些是，有些不是"/>
-          <Choice value="2 - 大部分不是 - 很少问题被回答"/>
-          <Choice value="1 - 否 - 没有回答任何问题"/>
-        </Choices>
-
-        <Header value="提出了哪些类型的问题？"/>
-        <Choices name="topics" toName="chat" choice="multiple" showInline="true">
-          <Choice value="项目设置"/>
-          <Choice value="计费"/>
-          <Choice value="请求实时支持"/>
-          <Choice value="标注配置"/>
-          <Choice value="集成/SDK"/>
-          <Choice value="错误/问题"/>
-          <Choice value="其他"/>
-        </Choices>
-
-        <Header value="评论（可选）"/>
-        <TextArea name="comments" toName="chat" rows="4" placeholder="添加任何注释或边缘情况..."/>
-      </View>
-    </View>
-  </View>
-
+details: "<h1>与任何 OpenAI 兼容的 LLM 运行实时交互式对话</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>LLM\
+  \ fine-tuning, agent training, conversation collection, chatbot improvement, task\
+  \ specialization, context handling, behavior evaluation, real-world scenario testing,\
+  \ RLHF data collection, conversational AI development</dd>\n  <dt>相关模型</dt>\n  <dd>OpenAI\
+  \ GPT models, fine-tuned LLMs, conversational agents, multi-turn dialogue systems</dd>\n\
+  \  <dt>领域术语</dt>\n  <dd>multi-turn conversations, LLM fine-tuning, agent specialization,\
+  \ context shifts, conversation-level evaluation, realistic dialogue</dd>\n</dl>\n"
+config: "<View>\n<Style>\n    .chat {\n      border: 1px solid var(--color-neutral-border);\n\
+  \      padding: var(--spacing-tight);\n      border-radius: var(--corner-radius-medium);\n\
+  \      background-color: var(--color-neutral-background);\n    }\n\n    <!-- Styling\
+  \ for evaluation panel on the right-->\n    .evaluation {\n        border: 2px solid\
+  \ var(--color-accent-plum-base);\n        background-color: var(--color-accent-plum-subtlest);\n\
+  \        color: var(--color-accent-plum-bold);\n        padding: var(--spacing-tight);\n\
+  \        border-radius: var(--corner-radius-medium);\n        margin-bottom: var(--spacing-base);\n\
+  \    }\n\n    <!-- Styling for the instructions above the chat interface-->\n  \
+  \  .instructions {\n      color: var(--color-accent-plum-bold);\n      background-color:\
+  \ var(--color-accent-plum-subtlest);\n      padding: var(--spacing-tight);\n   \
+  \   border: 1px solid var(--color-accent-plum-subtle);\n      border-radius: var(--corner-radius-medium);\n\
+  \    }\n    \n    <!-- Allow enlarging the instruction text to better differentiate\
+  \ it-->\n    .lsf-richtext__container.lsf-htx-richtext {\n      font-size: 16px\
+  \ !important;\n      line-height: 1.6;\n    }\n    <!-- Remove excess height from\
+  \ the chat to allow space for instruction text -->\n    .htx-chat { \n      --excess-height:\
+  \ 300px \n    }\n  </Style>\n  <View style=\"display: flex; gap: var(--spacing-wide);\"\
+  >\n    \n    <!-- Left: chat and instructions -->\n    <View className=\"chat\"\
+  \ style=\"flex: 2;\">\n      \n      <View className=\"instructions\">\n       \
+  \ <Text name=\"instructions\" value=\"$text\" />\n      </View>\n            \n\
+  \      <Chat name=\"chat\" value=\"$chat\" \n            llm=\"openai/gpt-4.1-nano\"\
+  \ \n            minMessages=\"4\" \n            editable=\"true\" />\n    </View>\n\
+  \n    <!-- Right: conversation-level evaluation -->\n    <View style=\"flex: 1;\"\
+  \ className=\"evaluation\">\n      <Header value=\"对话评估\" size=\"2\"/>\n\n     \
+  \ <Header value=\"代理是否回答了用户的问题？\"/>\n      <Choices name=\"answered_rating\" toName=\"\
+  chat\" choice=\"single\" showInline=\"true\" required=\"true\">\n        <Choice\
+  \ value=\"5 - 是 - 所有问题都已回答\"/>\n        <Choice value=\"4 - 大部分是 - 大部分问题都已回答\"/>\n\
+  \        <Choice value=\"3 - 混合 - 有些是，有些不是\"/>\n        <Choice value=\"2 - 大部分不是\
+  \ - 很少问题被回答\"/>\n        <Choice value=\"1 - 否 - 没有回答任何问题\"/>\n      </Choices>\n\
+  \n      <Header value=\"提出了哪些类型的问题？\"/>\n      <Choices name=\"topics\" toName=\"\
+  chat\" choice=\"multiple\" showInline=\"true\">\n        <Choice value=\"项目设置\"\
+  />\n        <Choice value=\"计费\"/>\n        <Choice value=\"请求实时支持\"/>\n       \
+  \ <Choice value=\"标注配置\"/>\n        <Choice value=\"集成/SDK\"/>\n        <Choice\
+  \ value=\"错误/问题\"/>\n        <Choice value=\"其他\"/>\n      </Choices>\n\n      <Header\
+  \ value=\"评论（可选）\"/>\n      <TextArea name=\"comments\" toName=\"chat\" rows=\"\
+  4\" placeholder=\"添加任何注释或边缘情况...\"/>\n    </View>\n  </View>\n</View>\n"

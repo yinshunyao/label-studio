@@ -12,12 +12,20 @@ import { ActionsButton } from "./ActionsButton";
 import { DensityToggle } from "./DensityToggle";
 import { GridWidthButton } from "./GridWidthButton";
 import { LabelButton } from "./LabelButton";
+import { CardGridAnnotateModeButton } from "./CardGridAnnotateModeButton";
 import { LoadingPossum } from "./LoadingPossum";
 import { OrderButton } from "./OrderButton";
 import { RefreshButton } from "./RefreshButton";
 import { ViewToggle } from "./ViewToggle";
 import { inject, observer } from "mobx-react";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
+import {
+  canUseClassificationQuickLabel,
+  parseClassificationLabelConfig,
+  shouldShowAnnotatorBatchWriteToolbar,
+} from "../../../utils/classificationQuickLabel";
+import { batchSubmitSelectedClassification } from "../../../utils/classificationBatchSubmit";
+import { getSelectedTaskIds } from "../../../utils/getSelectedTaskIds";
 
 const style = {
   minWidth: "80px",
@@ -234,6 +242,11 @@ export const instruments = {
 
     return <ShowAnnotationsToggle />;
   },
+  // 标注员：浏览/标注视图切换（observer 组件，避免视图从 list→grid 后不刷新）
+  "card-grid-mode-toggle": ({ size }) => {
+    const Toggle = inject(({ store }) => <CardGridAnnotateModeButton store={store} size={size} />)(observer(() => null));
+    return <Toggle />;
+  },
   // 全部标注按钮（标注员）；查看模式(view=1)下不展示、不可操作
   "annotate-all-button": ({ size }) => {
     const AnnotateAllButton = inject(({ store }) => {
@@ -246,7 +259,7 @@ export const instruments = {
       const handleAnnotateAll = useCallback(async () => {
         if (!isAnnotator || !store.project?.id) return;
 
-        const selectedTasks = store.currentView?.selected?.map((id) => Number.parseInt(id)) || [];
+        const selectedTasks = getSelectedTaskIds(store);
         if (selectedTasks.length === 0) {
           alert("请先选择要标注的文件");
           return;
@@ -283,7 +296,7 @@ export const instruments = {
         }
       }, [isAnnotator, store]);
 
-      if (isViewMode || !isAnnotator) return null;
+      if (isViewMode || !isAnnotator || !shouldShowAnnotatorBatchWriteToolbar({ store })) return null;
 
       return (
         <Button size={size} onClick={handleAnnotateAll} disabled={loading}>
@@ -293,6 +306,38 @@ export const instruments = {
     })(observer(() => null));
 
     return <AnnotateAllButton />;
+  },
+  // 批量提交（分类任务卡片视图）；位于「标注所有任务」右侧
+  "submit-selected-button": ({ size }) => {
+    const SubmitSelectedButton = inject(({ store }) => {
+      const [loading, setLoading] = useState(false);
+      const canQuickLabel = canUseClassificationQuickLabel();
+      const { isClassificationOnly } = useMemo(
+        () => parseClassificationLabelConfig(store?.project),
+        [store?.project?.label_config, store?.project?.parsed_label_config],
+      );
+
+      const handleSubmitSelected = useCallback(async () => {
+        if (!canQuickLabel || !store.project?.id || !isClassificationOnly) return;
+
+        setLoading(true);
+        try {
+          await batchSubmitSelectedClassification(store);
+        } finally {
+          setLoading(false);
+        }
+      }, [canQuickLabel, isClassificationOnly, store]);
+
+      if (!canQuickLabel || !isClassificationOnly) return null;
+
+      return (
+        <Button size={size} variant="primary" onClick={handleSubmitSelected} disabled={loading}>
+          {loading ? "提交中..." : "提交"}
+        </Button>
+      );
+    })(observer(() => null));
+
+    return <SubmitSelectedButton />;
   },
   // 全部撤销按钮（标注员）；查看模式(view=1)下不展示、不可操作
   "revoke-all-button": ({ size }) => {
@@ -306,7 +351,7 @@ export const instruments = {
       const handleRevokeAll = useCallback(async () => {
         if (!isAnnotator || !store.project?.id) return;
 
-        const selectedTasks = store.currentView?.selected?.map((id) => Number.parseInt(id)) || [];
+        const selectedTasks = getSelectedTaskIds(store);
         if (selectedTasks.length === 0) {
           alert("请先选择要撤销的文件");
           return;
@@ -345,7 +390,7 @@ export const instruments = {
         }
       }, [isAnnotator, store]);
 
-      if (isViewMode || !isAnnotator) return null;
+      if (isViewMode || !isAnnotator || !shouldShowAnnotatorBatchWriteToolbar({ store })) return null;
 
       return (
         <Button size={size} onClick={handleRevokeAll} disabled={loading}>
@@ -370,7 +415,7 @@ export const instruments = {
       const handleApproveAll = useCallback(async () => {
         if (!showButton || !store.project?.id) return;
 
-        const selectedTasks = store.currentView?.selected?.map((id) => Number.parseInt(id)) || [];
+        const selectedTasks = getSelectedTaskIds(store);
         if (selectedTasks.length === 0) {
           alert("请先选择要通过的文件");
           return;
@@ -432,7 +477,7 @@ export const instruments = {
       const handleRejectAll = useCallback(async () => {
         if (!showButton || !store.project?.id) return;
 
-        const selectedTasks = store.currentView?.selected?.map((id) => Number.parseInt(id)) || [];
+        const selectedTasks = getSelectedTaskIds(store);
         if (selectedTasks.length === 0) {
           alert("请先选择要驳回的文件");
           return;

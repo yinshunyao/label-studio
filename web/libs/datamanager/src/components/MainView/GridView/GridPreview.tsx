@@ -1,5 +1,5 @@
 import { CloseOutlined, QuestionCircleOutlined } from "@ant-design/icons";
-import { Button, Checkbox, IconChevronLeft, IconChevronRight } from "@humansignal/ui";
+import { Button, Checkbox, IconChevronLeft, IconChevronRight, cn } from "@humansignal/ui";
 import { observer } from "mobx-react";
 import type { PropsWithChildren } from "react";
 import { createContext, useCallback, useEffect, useRef, useState } from "react";
@@ -93,7 +93,8 @@ const TaskModal = observer(({ view, tasks, imageField, currentTaskId, setCurrent
       <p>Use [arrow keys] to navigate.</p>
       <p>[Escape] to close the modal.</p>
       <p>[Space] to select/unselect the task.</p>
-      <p>Use [scroll] to zoom in/out and [drag] to pan around while image is zoomed in.</p>
+      <p>使用底部 +/- 按钮或滚轮放大/缩小；放大后可拖拽平移，点击「重置」恢复默认视图。</p>
+      <p>Use [scroll] or +/- buttons to zoom; [drag] to pan when zoomed in.</p>
     </div>
   );
 
@@ -110,10 +111,10 @@ const TaskModal = observer(({ view, tasks, imageField, currentTaskId, setCurrent
           <Icon icon={CloseOutlined} onClick={onClose} />
         </div>
       </div>
-      <div className="grid grid-cols-[20px_1fr_20px]">
+      <div className={styles.previewBody}>
         <Button
           type="button"
-          className="h-full [&_span]:aspect-auto !p-0"
+          className={cn(styles.navButton, "[&_span]:aspect-auto !p-0")}
           variant="primary"
           look="string"
           onClick={goToPrev}
@@ -124,7 +125,7 @@ const TaskModal = observer(({ view, tasks, imageField, currentTaskId, setCurrent
         <ImagePreview task={task} field={imageField} />
         <Button
           type="button"
-          className="h-full [&_span]:aspect-auto !p-0"
+          className={cn(styles.navButton, "[&_span]:aspect-auto !p-0")}
           variant="primary"
           look="string"
           onClick={goToNext}
@@ -177,7 +178,7 @@ export const GridViewProvider: React.FC<GridViewProviderProps> = ({ children, da
       modalRef.current = modal({
         bare: true,
         title: "Task Preview",
-        style: { width: 800 },
+        style: { width: "min(92vw, 1600px)", maxWidth: "92vw" },
         children,
         onHidden: onClose,
       });

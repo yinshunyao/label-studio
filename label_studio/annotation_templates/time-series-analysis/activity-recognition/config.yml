@@ -2,46 +2,26 @@ title: 活动识别
 type: community
 group: Time Series Analysis
 image: /static/templates/activity-recognition.png
-details: |
-  <h1>从传感器和IMU设备跟踪和分类活动</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>fitness tracking, health monitoring, elderly care, sports performance, rehabilitation, smartphone applications, wearable devices, smart home systems, assisted living, behavior analysis, clinical research, physical therapy, athlete training, IoT sensor monitoring</dd>
-    <dt>相关模型</dt>
-    <dd>LSTM, CNN-LSTM, Random Forest, SVM, Hidden Markov Models, attention mechanisms</dd>
-    <dt>领域术语</dt>
-    <dd>CSV, Excel, XLS, Sheet, human activity recognition, HAR, IMU sensors, accelerometer, gyroscope, motion sensing</dd>
-  </dl>
-config: |
-  <View>
-      <!-- Control tag for region labels -->
-      <TimeSeriesLabels name="label" toName="ts">
-          <Label value="Run" background="red"/>
-          <Label value="Walk" background="green"/>
-          <Label value="Fly" background="blue"/>
-          <Label value="Swim" background="#f6a"/>
-          <Label value="Ride" background="#351"/>
-      </TimeSeriesLabels>
-
-      <!-- Object tag for time series data source -->
-      <TimeSeries name="ts" valueType="url" value="$timeseriesUrl"
-                  sep=","
-                  timeColumn="time"
-                  timeFormat="%Y-%m-%d %H:%M:%S.%f"
-                  timeDisplayFormat="%Y-%m-%d"
-                  overviewChannels="velocity">
-
-          <Channel column="velocity"
-                   units="miles/h"
-                   displayFormat=",.1f"
-                   strokeColor="#1f77b4"
-                   legend="Velocity"/>
-
-          <Channel column="acceleration"
-                   units="miles/h^2"
-                   displayFormat=",.1f"
-                   strokeColor="#ff7f0e"
-                   legend="Acceleration"/>
-      </TimeSeries>
-  </View>
-
+details: "<h1>从传感器和IMU设备跟踪和分类活动</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>fitness tracking,\
+  \ health monitoring, elderly care, sports performance, rehabilitation, smartphone\
+  \ applications, wearable devices, smart home systems, assisted living, behavior\
+  \ analysis, clinical research, physical therapy, athlete training, IoT sensor monitoring</dd>\n\
+  \  <dt>相关模型</dt>\n  <dd>LSTM, CNN-LSTM, Random Forest, SVM, Hidden Markov Models,\
+  \ attention mechanisms</dd>\n  <dt>领域术语</dt>\n  <dd>CSV, Excel, XLS, Sheet, human\
+  \ activity recognition, HAR, IMU sensors, accelerometer, gyroscope, motion sensing</dd>\n\
+  </dl>\n"
+config: "<View>\n    <!-- Control tag for region labels -->\n    <TimeSeriesLabels\
+  \ name=\"label\" toName=\"ts\">\n        <Label value=\"Run\" background=\"red\"\
+  />\n        <Label value=\"Walk\" background=\"green\"/>\n        <Label value=\"\
+  Fly\" background=\"blue\"/>\n        <Label value=\"Swim\" background=\"#f6a\"/>\n\
+  \        <Label value=\"Ride\" background=\"#351\"/>\n    </TimeSeriesLabels>\n\n\
+  \    <!-- Object tag for time series data source -->\n    <TimeSeries name=\"ts\"\
+  \ valueType=\"url\" value=\"$timeseriesUrl\"\n                sep=\",\"\n      \
+  \          timeColumn=\"time\"\n                timeFormat=\"%Y-%m-%d %H:%M:%S.%f\"\
+  \n                timeDisplayFormat=\"%Y-%m-%d\"\n                overviewChannels=\"\
+  velocity\">\n\n        <Channel column=\"velocity\"\n                 units=\"miles/h\"\
+  \n                 displayFormat=\",.1f\"\n                 strokeColor=\"#1f77b4\"\
+  \n                 legend=\"Velocity\"/>\n\n        <Channel column=\"acceleration\"\
+  \n                 units=\"miles/h^2\"\n                 displayFormat=\",.1f\"\n\
+  \                 strokeColor=\"#ff7f0e\"\n                 legend=\"Acceleration\"\
+  />\n    </TimeSeries>\n</View>\n"

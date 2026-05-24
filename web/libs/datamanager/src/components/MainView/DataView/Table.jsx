@@ -373,7 +373,6 @@ export const DataView = injector(
           view={view}
           data={data}
           fields={columns}
-          loadMore={loadMore}
           onChange={(id) => view.toggleSelected(id)}
           hiddenFields={hiddenColumns}
           stopInteractions={isLocked}

@@ -802,6 +802,8 @@ def read_templates_and_groups():
     configs = []
     for config_file in pathlib.Path(annotation_templates_dir).glob('**/*.yml'):
         config = read_yaml(config_file)
+        # 稳定标识：模板目录名，不随 title 汉化变化；供提示词/配置 API 使用
+        config['template_key'] = config_file.parent.name
 
         if settings.VERSION_EDITION != 'Community':
             if config.get('group', '').lower() == 'community contributions':

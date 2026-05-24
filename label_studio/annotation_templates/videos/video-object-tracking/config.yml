@@ -2,29 +2,17 @@ title: 视频目标跟踪
 type: community
 group: Videos
 image: /static/templates/video-object-tracking.png
-details: |
-  <h1>使用边界框在视频中进行目标跟踪</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>autonomous driving, surveillance systems, sports analytics, robotics, augmented reality, traffic monitoring, security cameras, wildlife tracking, retail analytics, medical imaging, motion analysis, behavior analysis, industrial automation, drone surveillance</dd>
-    <dt>相关模型</dt>
-    <dd>SORT, DeepSORT, ByteTrack, FairMOT, CenterTrack, Kalman filter</dd>
-    <dt>领域术语</dt>
-    <dd>multi-object tracking, MOT, object detection, temporal consistency, trajectory analysis</dd>
-  </dl>
-config: |
-  <View>
-     <Labels name="videoLabels" toName="video" allowEmpty="true">
-       <Label value="男性" background="blue"/>
-       <Label value="女性" background="red"/>
-       <Label value="其他" background="green"/>
-     </Labels>
-     
-     <!-- Please specify FPS carefully, it will be used for all project videos -->
-     <Video name="video" value="$video" framerate="25.0"/>
-     <VideoRectangle name="box" toName="video" />
-  </View>
-
-  <!--{
-   "video": "/static/samples/opossum_snow.mp4"
-  }-->
+details: "<h1>使用边界框在视频中进行目标跟踪</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>autonomous driving,\
+  \ surveillance systems, sports analytics, robotics, augmented reality, traffic monitoring,\
+  \ security cameras, wildlife tracking, retail analytics, medical imaging, motion\
+  \ analysis, behavior analysis, industrial automation, drone surveillance</dd>\n\
+  \  <dt>相关模型</dt>\n  <dd>SORT, DeepSORT, ByteTrack, FairMOT, CenterTrack, Kalman\
+  \ filter</dd>\n  <dt>领域术语</dt>\n  <dd>multi-object tracking, MOT, object detection,\
+  \ temporal consistency, trajectory analysis</dd>\n</dl>\n"
+config: "<View>\n   <Labels name=\"videoLabels\" toName=\"video\" allowEmpty=\"true\"\
+  >\n     <Label value=\"男性\" background=\"blue\"/>\n     <Label value=\"女性\" background=\"\
+  red\"/>\n     <Label value=\"其他\" background=\"green\"/>\n   </Labels>\n   \n  \
+  \ <!-- Please specify FPS carefully, it will be used for all project videos -->\n\
+  \   <Video name=\"video\" value=\"$video\" framerate=\"25.0\"/>\n   <VideoRectangle\
+  \ name=\"box\" toName=\"video\" />\n</View>\n\n<!--{\n \"video\": \"/static/samples/opossum_snow.mp4\"\
+  \n}-->\n"

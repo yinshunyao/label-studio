@@ -1,6 +1,11 @@
 import { inject } from "mobx-react";
 import { IconRefresh } from "@humansignal/icons";
 import { Button } from "@humansignal/ui";
+import { getCardGridAnnotateMode } from "../../../utils/classificationQuickLabel";
+import {
+  refreshAnnotatorGridAfterSubmit,
+  reloadCurrentViewTaskList,
+} from "../../../utils/classificationBatchSubmit";
 
 const injector = inject(({ store }) => {
   return {
@@ -19,8 +24,12 @@ export const RefreshButton = injector(({ store, needsDataFetch, projectFetch, si
       waiting={projectFetch}
       aria-label="刷新数据"
       onClick={async () => {
-        await store.fetchProject({ force: true, interaction: "refresh" });
-        await store.currentView?.reload();
+        if (getCardGridAnnotateMode() === "annotate") {
+          await refreshAnnotatorGridAfterSubmit(store);
+        } else {
+          await store.fetchProject({ force: true, interaction: "refresh" });
+          await reloadCurrentViewTaskList(store.currentView, "refresh");
+        }
       }}
     >
       <IconRefresh />

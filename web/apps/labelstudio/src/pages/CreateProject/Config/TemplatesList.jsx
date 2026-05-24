@@ -17,7 +17,7 @@ const Arrow = () => (
   </svg>
 );
 
-const TemplatesInGroup = ({ templates, group, onSelectRecipe }) => {
+const TemplatesInGroup = ({ templates, group, onSelectRecipe, onDeleteRecipe, onCloneRecipe }) => {
   const picked = templates
     .filter((recipe) => recipe.group === group)
     // templates without `order` go to the end of the list
@@ -27,13 +27,42 @@ const TemplatesInGroup = ({ templates, group, onSelectRecipe }) => {
     <ul>
       {picked.map((recipe) => (
         <li
-          key={recipe.title}
+          key={recipe.title ?? recipe.name ?? recipe.id ?? recipe.template_id ?? recipe.slug ?? recipe.path}
           onClick={() => onSelectRecipe(recipe)}
-          className={listClass.elem("template")}
+          className={listClass.elem("template").mod({
+            deletable: Boolean(onDeleteRecipe),
+            clonable: Boolean(onCloneRecipe),
+          })}
         >
           <img src={recipe.image} alt={""} />
           <div className="flex w-full relative">
-            <h3 className="flex flex-1 justify-center text-center">{recipe.title}</h3>
+            <h3 className="flex flex-1 justify-center text-center">{recipe.title ?? recipe.name}</h3>
+            {onCloneRecipe ? (
+              <button
+                type="button"
+                className={listClass.elem("template-clone").toClassName()}
+                title="克隆模板"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCloneRecipe(recipe);
+                }}
+              >
+                克隆
+              </button>
+            ) : null}
+            {onDeleteRecipe ? (
+              <button
+                type="button"
+                className={listClass.elem("template-delete").toClassName()}
+                title="删除模板"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteRecipe(recipe);
+                }}
+              >
+                删除
+              </button>
+            ) : null}
           </div>
         </li>
       ))}
@@ -41,13 +70,25 @@ const TemplatesInGroup = ({ templates, group, onSelectRecipe }) => {
   );
 };
 
-export const TemplatesList = ({ selectedGroup, selectedRecipe, onSelectGroup, onSelectRecipe }) => {
-  const [groups, setGroups] = React.useState([]);
-  const [groupsLabels, setGroupsLabels] = React.useState([]);
-  const [templates, setTemplates] = React.useState();
+export const TemplatesList = ({
+  selectedGroup,
+  selectedRecipe,
+  onSelectGroup,
+  onSelectRecipe,
+  onDeleteRecipe,
+  onCloneRecipe,
+  templates: externalTemplates,
+  groups: externalGroups,
+  groupsLabels: externalGroupsLabels,
+  hideFooter = false,
+}) => {
+  const [groups, setGroups] = React.useState(externalGroups ?? []);
+  const [groupsLabels, setGroupsLabels] = React.useState(externalGroupsLabels ?? []);
+  const [templates, setTemplates] = React.useState(externalTemplates);
   const api = useAPI();
 
   React.useEffect(() => {
+    if (externalTemplates || externalGroups || externalGroupsLabels) return;
     const fetchData = async () => {
       const res = await api.callApi("configTemplates");
 
@@ -59,7 +100,7 @@ export const TemplatesList = ({ selectedGroup, selectedRecipe, onSelectGroup, on
       setGroupsLabels(groups_labels || []);
     };
     fetchData();
-  }, []);
+  }, [api, externalTemplates, externalGroups, externalGroupsLabels]);
 
   const { visibleGroups, visibleLabels } = React.useMemo(() => {
     const g = groups || [];
@@ -101,18 +142,22 @@ export const TemplatesList = ({ selectedGroup, selectedRecipe, onSelectGroup, on
           templates={templates || []}
           group={activeGroup}
           onSelectRecipe={onSelectRecipe}
+          onDeleteRecipe={onDeleteRecipe}
+          onCloneRecipe={onCloneRecipe}
         />
       </main>
-      <footer className="flex items-center justify-center gap-1">
-        <IconInfo className={listClass.elem("info-icon")} width="20" height="20" />
-        <span>
-          查看文档以{" "}
-          <a href="https://labelstud.io/guide" target="_blank" rel="noreferrer">
-            贡献模板
-          </a>
-          。
-        </span>
-      </footer>
+      {!hideFooter && (
+        <footer className="flex items-center justify-center gap-1">
+          <IconInfo className={listClass.elem("info-icon")} width="20" height="20" />
+          <span>
+            查看文档以{" "}
+            <a href="https://labelstud.io/guide" target="_blank" rel="noreferrer">
+              贡献模板
+            </a>
+            。
+          </span>
+        </footer>
+      )}
     </div>
   );
 };

@@ -115,6 +115,27 @@ jest.mock("react-window-infinite-loader", () => ({
   }) => children({ onItemsRendered: jest.fn(), ref: jest.fn() }),
 }));
 
+jest.mock("../../../../hooks/useCardGridAnnotateShortcuts", () => ({
+  useCardGridAnnotateShortcuts: jest.fn(),
+}));
+
+jest.mock("../../../../hooks/useGridBatchLock", () => ({
+  useGridBatchLock: jest.fn(),
+}));
+
+jest.mock("../../../../utils/gridPagination", () => ({
+  getGridPageSize: jest.fn((view) => Math.max(1, (view?.gridHeight ?? 1) * (view?.gridWidth ?? 1))),
+  fetchGridPage: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock("../../../Common/Pagination/Pagination", () => ({
+  Pagination: ({ page, totalPages, label }: { page: number; totalPages: number; label?: string }) => (
+    <div data-testid="grid-pagination" data-page={page} data-total-pages={totalPages}>
+      {label}
+    </div>
+  ),
+}));
+
 // Mock data for testing
 const mockData: MockDataItem[] = [
   {
@@ -179,7 +200,12 @@ const mockFields = [
 ];
 
 const mockView = {
+  type: "grid",
   gridWidth: 2,
+  gridHeight: 1,
+  gridPage: 1,
+  setGridPage: jest.fn(),
+  toggleSelected: jest.fn(),
   selected: {
     isSelected: jest.fn(),
     list: [],
@@ -188,8 +214,11 @@ const mockView = {
   dataStore: {
     hasNextPage: true,
     pageSize: 10,
+    total: 100,
+    loading: false,
   },
   gridFitImagesToWidth: false,
+  root: null,
 };
 
 // Wrap components with BEM context for testing
@@ -205,20 +234,21 @@ describe("GridView", () => {
   describe("Main GridView Component", () => {
     it("renders grid view with correct number of columns", () => {
       renderWithBEM(
-        <GridView data={mockData} view={mockView} fields={mockFields} loadMore={() => {}} onChange={() => {}} />,
+        <GridView data={mockData} view={mockView} fields={mockFields} onChange={() => {}} />,
       );
 
       const grid = screen.getByTestId("fixed-size-grid");
       expect(grid).toBeInTheDocument();
     });
 
-    it("handles infinite loading correctly", () => {
-      const loadMore = jest.fn();
+    it("fetches grid page on mount", () => {
+      const { fetchGridPage } = require("../../../../utils/gridPagination");
 
       renderWithBEM(
-        <GridView data={mockData} view={mockView} fields={mockFields} loadMore={loadMore} onChange={() => {}} />,
+        <GridView data={mockData} view={mockView} fields={mockFields} onChange={() => {}} />,
       );
 
+      expect(fetchGridPage).toHaveBeenCalled();
       expect(screen.getByTestId("fixed-size-grid")).toBeInTheDocument();
     });
 
@@ -226,7 +256,7 @@ describe("GridView", () => {
       const customView = { ...mockView, gridWidth: 3 };
 
       renderWithBEM(
-        <GridView data={mockData} view={customView} fields={mockFields} loadMore={() => {}} onChange={() => {}} />,
+        <GridView data={mockData} view={customView} fields={mockFields} onChange={() => {}} />,
       );
 
       const grid = screen.getByTestId("fixed-size-grid");
@@ -263,16 +293,16 @@ describe("GridView", () => {
 
     it("handles row selection through checkbox", () => {
       const row = mockData[0];
+      const onSelect = jest.fn();
       const selected = {
         isSelected: jest.fn().mockReturnValue(false),
-        toggleSelected: jest.fn(),
       };
 
-      renderWithBEM(<GridHeader row={row} selected={selected} onSelect={selected.toggleSelected} />);
+      renderWithBEM(<GridHeader row={row} selected={selected} onSelect={onSelect} />);
 
       const checkbox = screen.getByRole("checkbox");
       fireEvent.click(checkbox);
-      expect(selected.toggleSelected).toHaveBeenCalledWith(row.id);
+      expect(onSelect).toHaveBeenCalledWith(row.id);
     });
   });
 
@@ -380,19 +410,36 @@ describe("GridView", () => {
   });
 
   describe("Grid Selection Interactions", () => {
-    it("handles row selection through checkbox", () => {
+    it("wires checkbox to view.toggleSelected", () => {
       const row = mockData[0];
-      const selected = { isSelected: jest.fn().mockReturnValue(false) };
-      const onSelect = jest.fn();
+      const toggleSelected = jest.fn();
+      const view = {
+        ...mockView,
+        toggleSelected,
+        selected: {
+          isSelected: jest.fn().mockReturnValue(false),
+        },
+      };
+      const selected = view.selected;
 
-      renderWithBEM(<GridHeader row={row} selected={selected} onSelect={onSelect} />);
+      renderWithBEM(
+        <GridCell
+          view={view}
+          row={row}
+          fields={mockFields}
+          selected={selected}
+          columnCount={2}
+          selectionEnabled={true}
+          onClick={() => toggleSelected(row.id)}
+        />,
+      );
 
-      const checkbox = screen.getByRole("checkbox");
-      fireEvent.click(checkbox);
-      expect(onSelect).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("checkbox"));
+      expect(toggleSelected).toHaveBeenCalledWith(row.id);
     });
 
     it("handles multiple row selection", () => {
+      const toggleSelected = jest.fn();
       const selected = {
         isSelected: jest.fn().mockReturnValue(false),
         list: [],
@@ -402,10 +449,9 @@ describe("GridView", () => {
       renderWithBEM(
         <GridView
           data={mockData}
-          view={{ ...mockView, selected }}
+          view={{ ...mockView, selected, toggleSelected }}
           fields={mockFields}
-          loadMore={() => {}}
-          onChange={() => {}}
+          onChange={toggleSelected}
         />,
       );
 
@@ -414,7 +460,7 @@ describe("GridView", () => {
         fireEvent.click(checkbox);
       });
 
-      expect(selected.isSelected).toHaveBeenCalledTimes(mockData.length);
+      expect(toggleSelected).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -451,7 +497,6 @@ describe("GridView", () => {
             data={mockData}
             view={{ ...mockView, gridWidth: count }}
             fields={mockFields}
-            loadMore={() => {}}
             onChange={() => {}}
           />,
         );

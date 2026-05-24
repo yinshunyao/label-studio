@@ -130,6 +130,23 @@ def _ensure_variant(original_path: Path, variant_path: Path, scale: float) -> Pa
     return variant_path
 
 
+def read_image_pixel_size(path: Path) -> tuple[int, int] | None:
+    """Return (width, height) in pixels for an image file, or None if unreadable."""
+    if not path.exists() or not path.is_file() or not is_image_file(path):
+        return None
+    try:
+        from PIL import Image
+
+        with Image.open(path) as img:
+            width = int(getattr(img, "width", 0) or 0)
+            height = int(getattr(img, "height", 0) or 0)
+        if width > 0 and height > 0:
+            return width, height
+    except Exception:
+        logger.debug("Failed to read image pixel size: %s", path, exc_info=True)
+    return None
+
+
 def resolve_image_path_for_mode(path: Path, image_mode: str) -> Path:
     mode = normalize_image_mode(image_mode)
     if mode == IMAGE_MODE_ORIGINAL:

@@ -240,6 +240,10 @@ def test_storage_connection(data_source) -> Dict[str, Any]:
             return {'success': True, 'message': '客户端上传无需连接测试'}
         elif storage_type == 'governance_platform':
             return test_governance_platform(config)
+        elif storage_type == 'api_interface':
+            from .api_interface import test_api_interface_connection
+
+            return test_api_interface_connection(config)
         else:
             return {'success': False, 'error': f'不支持的存储类型: {storage_type}'}
     except Exception as e:
@@ -692,6 +696,21 @@ def list_storage_files(
                 'files': files[:limit],
                 'total': result.get('total') or len(files),
             }
+        elif storage_type == 'api_interface':
+            from .models import DataSourceFile
+
+            rows = DataSourceFile.objects.filter(data_source=data_source).order_by('-created_at')[:limit]
+            files = [
+                {
+                    'name': os.path.basename(row.relative_path),
+                    'file_type': row.file_type or 'json',
+                    'relative_path': row.relative_path,
+                    'isDirectory': False,
+                }
+                for row in rows
+            ]
+            total = DataSourceFile.objects.filter(data_source=data_source).count()
+            return {'success': True, 'files': files, 'total': total}
         else:
             return {'success': False, 'error': f'不支持的存储类型: {storage_type}', 'files': []}
     except Exception as e:
@@ -2202,7 +2221,7 @@ def scan_data_source_files(data_source) -> Dict[str, Any]:
                 f'file_filter: {config.get("file_filter", "")}')
     
     # Check if storage type is supported
-    if storage_type not in ['local', 'minio', 'sftp', 'ftp', 'client', 'governance_platform']:
+    if storage_type not in ['local', 'minio', 'sftp', 'ftp', 'client', 'governance_platform', 'api_interface']:
         return {
             'success': False,
             'error': f'不支持的存储类型: {storage_type}',
@@ -2250,6 +2269,14 @@ def scan_data_source_files(data_source) -> Dict[str, Any]:
                         'relative_path': relative_path,
                     })
                 page += 1
+        elif storage_type == 'api_interface':
+            files = [
+                {
+                    'file_type': row.file_type or 'json',
+                    'relative_path': row.relative_path,
+                }
+                for row in data_source.files.all().order_by('relative_path')
+            ]
         else:
             return {
                 'success': False,

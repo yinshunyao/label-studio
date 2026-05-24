@@ -22,6 +22,11 @@ interface DetailsPanelProps extends PanelProps {
 
 const normalizeTagName = (name?: string) => (name ? String(name).replace(/@.*$/, "") : "");
 
+const formatClassificationDisplay = (value: string, score: unknown) => {
+  if (typeof score !== "number" || Number.isNaN(score)) return value;
+  return `${value} ${score.toFixed(2)}`;
+};
+
 const getClassificationInfo = (store: any) => {
   const selected = store?.annotationStore?.selectedHistory ?? store?.annotationStore?.selected;
   const rawResults = selected?._initialAnnotationObj;
@@ -74,7 +79,8 @@ const getClassificationInfo = (store: any) => {
 
     const target = grouped.get(normalizedFromName)!;
 
-    values.forEach((value: string) => target.values.add(value));
+    const score = result.score;
+    values.forEach((value: string) => target.values.add(formatClassificationDisplay(value, score)));
   });
 
   return Array.from(grouped.values()).map((item) => ({

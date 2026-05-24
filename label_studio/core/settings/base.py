@@ -467,8 +467,24 @@ STATIC_URL = '/static/'
 #    STATIC_URL = FORCE_SCRIPT_NAME + STATIC_URL
 logger.info(f'=> Static URL is set to: {STATIC_URL}')
 
-STATIC_ROOT = os.path.join(BASE_DIR, 'static_build')
-STATICFILES_DIRS = [os.path.join(BASE_DIR, 'static')]
+# Static source (frontend build / runtime assets) and collectstatic output directories.
+# Override via env STATIC_DIR / STATIC_BUILD_DIR (also LABEL_STUDIO_STATIC_DIR / LABEL_STUDIO_STATIC_BUILD_DIR).
+_default_static_dir = os.path.join(BASE_DIR, 'static')
+_default_static_build_dir = os.path.join(BASE_DIR, 'static_build')
+STATIC_DIR = get_env('STATIC_DIR', _default_static_dir)
+STATIC_BUILD_DIR = get_env('STATIC_BUILD_DIR', _default_static_build_dir)
+if os.path.abspath(STATIC_DIR) == os.path.abspath(STATIC_BUILD_DIR):
+    raise ImproperlyConfigured(
+        'STATIC_DIR and STATIC_BUILD_DIR must not be the same path '
+        f'(STATIC_DIR={STATIC_DIR}, STATIC_BUILD_DIR={STATIC_BUILD_DIR})'
+    )
+os.makedirs(STATIC_DIR, exist_ok=True)
+os.makedirs(STATIC_BUILD_DIR, exist_ok=True)
+logger.info('=> Static files source directory: %s', STATIC_DIR)
+logger.info('=> Static files collect directory: %s', STATIC_BUILD_DIR)
+
+STATIC_ROOT = STATIC_BUILD_DIR
+STATICFILES_DIRS = [STATIC_DIR]
 STATICFILES_FINDERS = (
     'django.contrib.staticfiles.finders.FileSystemFinder',
     'django.contrib.staticfiles.finders.AppDirectoriesFinder',
@@ -579,6 +595,8 @@ TASKS_MAX_NUMBER = 1000000
 TASKS_MAX_FILE_SIZE = DATA_UPLOAD_MAX_MEMORY_SIZE
 
 TASK_LOCK_TTL = int(get_env('TASK_LOCK_TTL', default=86400))
+# 卡片标注视图批次锁默认 5 分钟（并行标注模式）
+GRID_ANNOTATE_LOCK_TTL = int(get_env('GRID_ANNOTATE_LOCK_TTL', default=300))
 
 LABEL_STREAM_HISTORY_LIMIT = int(get_env('LABEL_STREAM_HISTORY_LIMIT', default=100))
 

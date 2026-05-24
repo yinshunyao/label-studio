@@ -113,6 +113,33 @@ def resolve_local_storage_path(local_storage_path: str) -> Path:
     return full_path
 
 
+def ensure_data_source_scoped_relative_path(data_source_id: int, relative_path: str) -> str:
+    """Ensure a file path is under ``data-sources/{id}/`` (relative to DATA_ROOT).
+
+    Used by client upload and api_interface ingest images stored as
+    ``ingest/images/...`` without the data source prefix in DataSourceFile rows.
+    """
+    normalized = str(relative_path or '').strip().replace('\\', '/')
+    if not normalized:
+        return ''
+    if is_local_storage_path(normalized):
+        normalized = extract_relative_path(normalized)
+    normalized = normalized.lstrip('/')
+    if not normalized:
+        return ''
+    if normalized.startswith('data-sources/'):
+        return normalized
+    return f'data-sources/{int(data_source_id)}/{normalized}'
+
+
+def format_data_source_local_uri(data_source_id: int, relative_path: str) -> str:
+    """Format a data-source file path as ``local-storage://data-sources/{id}/...``."""
+    scoped = ensure_data_source_scoped_relative_path(data_source_id, relative_path)
+    if not scoped:
+        return 'local-storage://'
+    return format_local_storage_path(scoped)
+
+
 def format_local_storage_path(relative_path: str) -> str:
     """Format a relative path to local-storage:// format
     

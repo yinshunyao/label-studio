@@ -363,6 +363,12 @@ def get_prepare_params(request, project):
         req_data = getattr(request, 'data', None)
         _qc = int_from_request(request.GET, 'quality_check', 0) or (isinstance(req_data, dict) and req_data.get('quality_check'))
         prepare_params.quality_check = _qc in (1, '1', True)
+        _gam = int_from_request(request.GET, 'grid_annotate_mode', 0) or (
+            isinstance(req_data, dict) and req_data.get('grid_annotate_mode')
+        )
+        prepare_params = prepare_params.model_copy(
+            update={'grid_annotate_mode': _gam in (1, '1', True)},
+        )
 
     # use filters and selected items from request if it's specified
     else:
@@ -402,6 +408,10 @@ def get_prepare_params(request, project):
         # 质检模式：从 request 读取 quality_check（GET 或 data），兼容 1 / "1" / True
         _qc = int_from_request(request.GET, 'quality_check', 0) or (isinstance(data, dict) and data.get('quality_check'))
         quality_check = _qc in (1, '1', True)
+        _gam = int_from_request(request.GET, 'grid_annotate_mode', 0) or (
+            isinstance(data, dict) and data.get('grid_annotate_mode')
+        )
+        grid_annotate_mode = _gam in (1, '1', True)
         prepare_params = PrepareParams(
             project=project.id,
             selectedItems=selected,
@@ -410,6 +420,7 @@ def get_prepare_params(request, project):
             ordering=ordering,
             request=request,
             quality_check=quality_check,
+            grid_annotate_mode=grid_annotate_mode,
         )
     return prepare_params
 
@@ -425,6 +436,57 @@ def _task_sort_method_to_ordering(task_sort_method):
     return ['id']
 
 
+def is_grid_annotate_mode(request, prepare_params) -> bool:
+    """标注员卡片「标注视图」请求标志（prepare_params 或 GET 参数）。"""
+    if getattr(prepare_params, 'grid_annotate_mode', False):
+        return True
+    if request is None:
+        return False
+    try:
+        _gam = int_from_request(request.GET, 'grid_annotate_mode', 0)
+    except Exception:
+        _gam = 0
+    return _gam in (1, '1', True)
+
+
+def filter_annotator_grid_annotate_tasks(queryset, user):
+    """
+    标注员「标注视图」：仅展示本人待处理的「标注中」「整改中」子任务。
+    - 排除质检中/已完成等已提交后状态；
+    - 「标注中」下排除当前用户已有有效标注（含多人 overlap 下本人已提交）；
+    - 「整改中」下仅保留含当前用户有效标注的子任务（本人待整改）。
+    """
+    from django.db.models import Exists, OuterRef, Q
+    from tasks.choices import TaskStatusChoices
+    from tasks.models import Annotation
+
+    user_id = getattr(user, 'id', None)
+    if not user_id:
+        return queryset.none()
+
+    # 仅允许标注中/整改中（兼容历史英文状态值）
+    annotatable_statuses = [
+        TaskStatusChoices.ANNOTATING,
+        TaskStatusChoices.CORRECTION,
+        'IN_PROGRESS',
+        'ANNOTATING',
+        'ANNOTATION_IN_PROGRESS',
+        'CORRECTION',
+    ]
+    queryset = queryset.filter(task_status__in=annotatable_statuses)
+
+    my_valid_annotation = Annotation.objects.filter(
+        task_id=OuterRef('pk'),
+        completed_by_id=user_id,
+        was_cancelled=False,
+    )
+
+    pending_annotating = Q(task_status__in=[TaskStatusChoices.ANNOTATING, 'IN_PROGRESS', 'ANNOTATING', 'ANNOTATION_IN_PROGRESS']) & ~Exists(my_valid_annotation)
+    my_correction = Q(task_status__in=[TaskStatusChoices.CORRECTION, 'CORRECTION']) & Exists(my_valid_annotation)
+
+    return queryset.filter(pending_annotating | my_correction)
+
+
 def get_prepared_queryset(request, project):
     prepare_params = get_prepare_params(request, project)
     queryset = Task.prepared.only_filtered(prepare_params=prepare_params)
@@ -433,6 +495,15 @@ def get_prepared_queryset(request, project):
         from projects.quality_check_policy import qc_distribution_task_statuses
 
         queryset = queryset.filter(task_status__in=qc_distribution_task_statuses(project))
+    if is_grid_annotate_mode(request, prepare_params):
+        from projects.tasks_center_api import is_annotator_role
+
+        if is_annotator_role(request.user):
+            queryset = filter_annotator_grid_annotate_tasks(queryset, request.user)
+            from data_manager.grid_batch_lock import filter_exclude_others_grid_locks, prioritize_self_grid_locks
+
+            queryset = filter_exclude_others_grid_locks(queryset, request.user, project)
+            queryset = prioritize_self_grid_locks(queryset, request.user, project)
     return queryset
 
 

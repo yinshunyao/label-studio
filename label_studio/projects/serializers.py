@@ -809,8 +809,13 @@ class TaskConfigSerializer(serializers.Serializer):
             if llm_enabled and not data.get('preannotation_model'):
                 raise serializers.ValidationError({'preannotation_model': '启用大模型时必须选择预标注模型'})
 
-            if small_enabled and not (data.get('preannotation_small_model_api_url') or '').strip():
-                raise serializers.ValidationError({'preannotation_small_model_api_url': '启用小模型时必须配置 API 地址'})
+            if small_enabled:
+                has_api = bool((data.get('preannotation_small_model_api_url') or '').strip())
+                has_service = data.get('preannotation_small_model_service_id') not in (None, '')
+                if not has_api and not has_service:
+                    raise serializers.ValidationError(
+                        {'preannotation_small_model_service_id': '启用小模型时必须选择模型服务或填写 API 地址'}
+                    )
 
             if data.get('confidence_threshold') is None:
                 raise serializers.ValidationError({'confidence_threshold': '开启预标注时必须配置置信度阈值（0-100）'})

@@ -1,6 +1,6 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
-from django.urls import include, path
+from django.urls import include, path, re_path
 
 from . import api, tasks_center_api, views
 
@@ -61,9 +61,29 @@ _api_urlpatterns_tasks_center = [
     path('', tasks_center_api.TasksCenterListAPI.as_view(), name='tasks-center-list'),
     path('system-templates/', tasks_center_api.SystemTemplateListAPI.as_view(), name='system-template-list'),
     path(
+        'system-templates/delete/',
+        tasks_center_api.SystemTemplateDeleteAPI.as_view(),
+        name='system-template-delete',
+    ),
+    path(
+        'system-templates/clone/',
+        tasks_center_api.SystemTemplateCloneAPI.as_view(),
+        name='system-template-clone',
+    ),
+    path(
         'system-templates/config/',
         tasks_center_api.SystemTemplateConfigUpdateAPI.as_view(),
         name='system-template-config-update',
+    ),
+    re_path(
+        r'^system-templates/prompts/?$',
+        tasks_center_api.SystemTemplatePromptsAPI.as_view(),
+        name='system-template-prompts',
+    ),
+    path(
+        'system-templates/preview/',
+        tasks_center_api.SystemTemplatePreviewUploadAPI.as_view(),
+        name='system-template-preview-upload',
     ),
     path('system-templates/export/', tasks_center_api.SystemTemplateExportAPI.as_view(), name='system-template-export'),
     path('system-templates/import/', tasks_center_api.SystemTemplateImportAPI.as_view(), name='system-template-import'),
@@ -107,7 +127,13 @@ _api_urlpatterns_tasks_center = [
     path('recommend-members/', tasks_center_api.RecommendMembersAPI.as_view(), name='recommend-members'),
     # 文件列表视图API
     path('<int:project_id>/files/', tasks_center_api.TaskFileListAPI.as_view(), name='task-file-list'),
+    path(
+        '<int:project_id>/classification-labels/',
+        tasks_center_api.ProjectClassificationLabelAddAPI.as_view(),
+        name='project-classification-label-add',
+    ),
     path('<int:project_id>/files/batch-annotate/', tasks_center_api.BatchAnnotateAPI.as_view(), name='batch-annotate'),
+    path('<int:project_id>/grid-batch-lock/', tasks_center_api.GridBatchLockAPI.as_view(), name='grid-batch-lock'),
     path('<int:project_id>/files/batch-quality-check/', tasks_center_api.BatchQualityCheckAPI.as_view(), name='batch-quality-check'),
     path('<int:project_id>/files/<int:task_id>/quality-check/', tasks_center_api.TaskQualityCheckAPI.as_view(), name='task-quality-check'),
     path('<int:project_id>/files/<int:task_id>/operation-logs/', tasks_center_api.TaskOperationLogAPI.as_view(), name='task-operation-logs'),

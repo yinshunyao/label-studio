@@ -1,101 +1,53 @@
-title: "RLHF人类偏好收集"
+title: RLHF人类偏好收集
 type: community
 group: Generative AI
 order: 2
 image: /static/templates/generative-pairwise-human-preference.png
-details: |
-  <h1>收集比较数据以建立人类对模型生成响应的偏好</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>AI alignment, chatbot optimization, conversational AI improvement, content generation fine-tuning, customer service AI, educational AI tutoring, creative writing AI, code assistant optimization, AI safety research, responsible AI development, LLM evaluation, human-AI collaboration</dd>
-    <dt>相关模型</dt>
-    <dd>RLHF, reward modeling, preference learning, pairwise comparison, constitutional AI</dd>
-    <dt>领域术语</dt>
-    <dd>gen AI, human feedback, preference elicitation, reward signal, alignment research, value learning</dd>
-  </dl>
-config: |
-  <View className="root">
-    <Style>
-      .root {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-        font-family: 'Roboto',
-          sans-serif;
-        line-height: 1.6;
-        background-color: #f0f0f0;
-      }
-
-      .container {
-        margin: 0 auto;
-        padding: 20px;
-        background-color: #ffffff;
-        border-radius: 5px;
-        box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.1), 0 6px 20px 0 rgba(0, 0, 0, 0.1);
-      }
-
-      .prompt {
-        padding: 20px;
-        background-color: #0084ff;
-        color: #ffffff;
-        border-radius: 5px;
-        margin-bottom: 20px;
-        box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.1), 0 3px 10px 0 rgba(0, 0, 0, 0.1);
-      }
-
-      .answers {
-        display: flex;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 20px;
-      }
-
-      .answer-box {
-        flex-basis: 49%;
-        padding: 20px;
-        background-color: rgba(44, 62, 80, 0.9);
-        color: #ffffff;
-        border-radius: 5px;
-        box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.1), 0 3px 10px 0 rgba(0, 0, 0, 0.1);
-      }
-
-      .answer-box p {
-        word-wrap: break-word;
-      }
-
-      .answer-box:hover {
-        background-color: rgba(52, 73, 94, 0.9);
-        cursor: pointer;
-        transition: all 0.3s ease;
-      }
-
-      .lsf-richtext__line:hover {
-        background: unset;
-      }
-
-      .answer-box .lsf-object {
-        padding: 20px
-      }
-    </Style>
-    <View className="container">
-      <View className="prompt">
-        <Text name="prompt" value="$prompt" />
-      </View>
-      <View className="answers">
-        <Pairwise name="comparison" toName="answer1,answer2"
-                  selectionStyle="background-color: #27ae60; box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.2), 0 6px 20px 0 rgba(0, 0, 0, 0.2); border: 2px solid #2ecc71; cursor: pointer; transition: all 0.3s ease;" />
-        <View className="answer-box">
-          <Text name="answer1" value="$answer1" />
-        </View>
-        <View className="answer-box">
-          <Text name="answer2" value="$answer2" />
-        </View>
-      </View>
-    </View>
-  </View>
-  <!--{ "data" : {
-    "prompt": "What are the key benefits of using Reinforcement Learning from Human Feedback (RLHF) for dataset collection in the context of Large Language Model (LLM) generation?",
-    "answer1": "Reinforcement Learning from Human Feedback (RLHF) for dataset collection in Large Language Model (LLM) generation provides key benefits such as improved model performance through direct optimization, better alignment with human values by incorporating human feedback, and the ability to iteratively refine the model based on user interactions, resulting in a more user-friendly and efficient language model.",
-    "answer2": "Using Reinforcement Learning from Human Feedback (RLHF) for dataset collection in Large Language Model (LLM) generation offers advantages such as enhanced model capabilities by optimizing for desired outcomes, greater adaptability to human preferences through the inclusion of human feedback, and the opportunity to continuously improve the model based on user experiences, ultimately leading to a more effective and responsive language model."
-  }}
-  -->
+details: "<h1>收集比较数据以建立人类对模型生成响应的偏好</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>AI alignment,\
+  \ chatbot optimization, conversational AI improvement, content generation fine-tuning,\
+  \ customer service AI, educational AI tutoring, creative writing AI, code assistant\
+  \ optimization, AI safety research, responsible AI development, LLM evaluation,\
+  \ human-AI collaboration</dd>\n  <dt>相关模型</dt>\n  <dd>RLHF, reward modeling, preference\
+  \ learning, pairwise comparison, constitutional AI</dd>\n  <dt>领域术语</dt>\n  <dd>gen\
+  \ AI, human feedback, preference elicitation, reward signal, alignment research,\
+  \ value learning</dd>\n</dl>\n"
+config: "<View className=\"root\">\n  <Style>\n    .root {\n      box-sizing: border-box;\n\
+  \      margin: 0;\n      padding: 0;\n      font-family: 'Roboto',\n        sans-serif;\n\
+  \      line-height: 1.6;\n      background-color: #f0f0f0;\n    }\n\n    .container\
+  \ {\n      margin: 0 auto;\n      padding: 20px;\n      background-color: #ffffff;\n\
+  \      border-radius: 5px;\n      box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.1), 0\
+  \ 6px 20px 0 rgba(0, 0, 0, 0.1);\n    }\n\n    .prompt {\n      padding: 20px;\n\
+  \      background-color: #0084ff;\n      color: #ffffff;\n      border-radius: 5px;\n\
+  \      margin-bottom: 20px;\n      box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.1), 0\
+  \ 3px 10px 0 rgba(0, 0, 0, 0.1);\n    }\n\n    .answers {\n      display: flex;\n\
+  \      justify-content: space-between;\n      flex-wrap: wrap;\n      gap: 20px;\n\
+  \    }\n\n    .answer-box {\n      flex-basis: 49%;\n      padding: 20px;\n    \
+  \  background-color: rgba(44, 62, 80, 0.9);\n      color: #ffffff;\n      border-radius:\
+  \ 5px;\n      box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.1), 0 3px 10px 0 rgba(0, 0,\
+  \ 0, 0.1);\n    }\n\n    .answer-box p {\n      word-wrap: break-word;\n    }\n\n\
+  \    .answer-box:hover {\n      background-color: rgba(52, 73, 94, 0.9);\n     \
+  \ cursor: pointer;\n      transition: all 0.3s ease;\n    }\n\n    .lsf-richtext__line:hover\
+  \ {\n      background: unset;\n    }\n\n    .answer-box .lsf-object {\n      padding:\
+  \ 20px\n    }\n  </Style>\n  <View className=\"container\">\n    <View className=\"\
+  prompt\">\n      <Text name=\"prompt\" value=\"$prompt\" />\n    </View>\n    <View\
+  \ className=\"answers\">\n      <Pairwise name=\"comparison\" toName=\"answer1,answer2\"\
+  \n                selectionStyle=\"background-color: #27ae60; box-shadow: 0 4px\
+  \ 8px 0 rgba(0, 0, 0, 0.2), 0 6px 20px 0 rgba(0, 0, 0, 0.2); border: 2px solid #2ecc71;\
+  \ cursor: pointer; transition: all 0.3s ease;\" />\n      <View className=\"answer-box\"\
+  >\n        <Text name=\"answer1\" value=\"$answer1\" />\n      </View>\n      <View\
+  \ className=\"answer-box\">\n        <Text name=\"answer2\" value=\"$answer2\" />\n\
+  \      </View>\n    </View>\n  </View>\n</View>\n<!--{ \"data\" : {\n  \"prompt\"\
+  : \"What are the key benefits of using Reinforcement Learning from Human Feedback\
+  \ (RLHF) for dataset collection in the context of Large Language Model (LLM) generation?\"\
+  ,\n  \"answer1\": \"Reinforcement Learning from Human Feedback (RLHF) for dataset\
+  \ collection in Large Language Model (LLM) generation provides key benefits such\
+  \ as improved model performance through direct optimization, better alignment with\
+  \ human values by incorporating human feedback, and the ability to iteratively refine\
+  \ the model based on user interactions, resulting in a more user-friendly and efficient\
+  \ language model.\",\n  \"answer2\": \"Using Reinforcement Learning from Human Feedback\
+  \ (RLHF) for dataset collection in Large Language Model (LLM) generation offers\
+  \ advantages such as enhanced model capabilities by optimizing for desired outcomes,\
+  \ greater adaptability to human preferences through the inclusion of human feedback,\
+  \ and the opportunity to continuously improve the model based on user experiences,\
+  \ ultimately leading to a more effective and responsive language model.\"\n}}\n\
+  -->\n"

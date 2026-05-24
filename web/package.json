@@ -90,6 +90,7 @@
     "nanoid": "^3.3.8",
     "pako": "^2.1.0",
     "papaparse": "^5.4.1",
+    "pinyin-pro": "^3.26.0",
     "pleasejs": "^0.4.2",
     "potree-core": "^2.0.12",
     "rc-tree": "^5.7.8",

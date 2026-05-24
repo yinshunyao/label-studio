@@ -1,6 +1,7 @@
 .annotation-template-management {
   height: calc(100vh - var(--header-height, 60px));
-  padding: 16px;
+  padding: 12px 16px;
+  box-sizing: border-box;
 
   &__layout {
     display: flex;
@@ -11,46 +12,116 @@
   &__right-panel {
     flex: 1;
     background: #fff;
-    border: 1px solid #edf0f7;
+    border: 1px solid #e8ebf0;
     border-radius: 8px;
-    padding: 12px;
+    padding: 0;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    overflow: hidden;
   }
 
-  &__toolbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 12px;
-    flex-wrap: wrap;
-  }
-
-  &__toolbar-divider {
-    width: 1px;
-    height: 24px;
-    background: #edf0f7;
-    margin: 0 4px;
-  }
-
-  &__category-select {
-    min-width: 220px;
-  }
-
-  &__right-header {
+  &__page-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
+    gap: 16px;
+    padding: 10px 14px;
+    border-bottom: 1px solid #eef1f6;
+    flex-shrink: 0;
+  }
+
+  &__page-header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+
+    button {
+      min-height: 28px;
+      height: 28px;
+      padding: 0 10px;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+  }
+
+  &__template-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: #1f2937;
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__page-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+
+    button {
+      min-height: 28px;
+      height: 28px;
+      padding: 0 10px;
+      font-size: 12px;
+    }
+  }
+
+  &__panel-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 14px;
+    border-bottom: 1px solid #eef1f6;
+    flex-shrink: 0;
+  }
+
+  &__panel-tab {
+    border: none;
+    background: transparent;
+    border-radius: 0;
+    padding: 10px 12px;
+    cursor: pointer;
+    font-size: 13px;
+    color: #6b7280;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    transition: color 0.15s ease, border-color 0.15s ease;
+
+    &:hover:not(:disabled) {
+      color: #1f6feb;
+    }
+
+    &_active {
+      color: #1f6feb;
+      border-bottom-color: #1f6feb;
+      font-weight: 500;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
   }
 
   &__editor {
     flex: 1;
     min-height: 0;
     overflow: auto;
+    padding: 10px 14px 14px;
+
+    &_prompts {
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      padding-top: 8px;
+    }
   }
 
   &__empty {
@@ -79,10 +150,11 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    box-shadow: 0 12px 40px rgb(15 23 42 / 18%);
   }
 
   &__modal-header {
-    padding: 14px 16px;
+    padding: 12px 16px;
     border-bottom: 1px solid #eef1f6;
     display: flex;
     align-items: center;
@@ -95,11 +167,57 @@
     overflow: auto;
   }
 
+  &__modal-close {
+    border: none;
+    background: transparent;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    color: #8a8f99;
+    padding: 0 4px;
+  }
+
+  &__modal_wide {
+    width: min(1100px, calc(100vw - 24px));
+  }
+
+  &__modal-body_list {
+    min-height: 420px;
+  }
+
   &__modal-footer {
     padding: 12px 16px;
     border-top: 1px solid #eef1f6;
     display: flex;
     justify-content: flex-end;
+    gap: 8px;
+  }
+
+  &__clone-hint {
+    margin: 0 0 12px;
+    color: #6b7280;
+  }
+
+  &__clone-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 13px;
+    color: #374151;
+  }
+
+  &__clone-input {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 14px;
+
+    &:focus {
+      outline: none;
+      border-color: #1f6feb;
+      box-shadow: 0 0 0 2px rgb(31 111 235 / 15%);
+    }
   }
 
   &__template-cards {

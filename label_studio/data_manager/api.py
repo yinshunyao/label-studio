@@ -362,24 +362,44 @@ class TaskListAPI(generics.ListCreateAPIView):
             quality_check_mode
         )
 
+        from data_manager.grid_batch_lock import get_grid_lock_info_map
+
+        task_ids = []
+        if queryset is not None:
+            if hasattr(queryset, 'values_list'):
+                task_ids = list(queryset.values_list('id', flat=True))
+            else:
+                task_ids = [getattr(t, 'id', t) for t in queryset]
+
         return {
             'resolve_uri': bool_from_request(request.GET, 'resolve_uri', True),
             'request': request,
             'project': project,
             'drafts': all_fields,
-            'predictions': all_fields,
+            # 卡片/列表预标注预览需 predictions，与角色无关；annotations 仍按标注/质检场景下发
+            'predictions': True,
             'annotations': needs_annotations,
+            'grid_lock_map': get_grid_lock_info_map(task_ids, project, request.user),
         }
 
-    def get_task_queryset(self, request, prepare_params):
+    def get_task_queryset(self, request, prepare_params, project):
         queryset = Task.prepared.only_filtered(prepare_params=prepare_params)
         # 专家进入数据管理时，仅展示其需要质检的标签对应的任务（按 label_bitmap 过滤）
         from projects.tasks_center_api import get_user_role, get_expert_tag_bitmask
-        project = getattr(prepare_params, 'project', None)
         if project and get_user_role(request.user) == 'expert':
             bitmask = get_expert_tag_bitmask(project, request.user)
             if bitmask is not None:
                 queryset = queryset.extra(where=['(label_bitmap & %s) != 0'], params=[bitmask])
+        from data_manager.functions import filter_annotator_grid_annotate_tasks, is_grid_annotate_mode
+        from data_manager.grid_batch_lock import filter_exclude_others_grid_locks
+        from projects.tasks_center_api import is_annotator_role
+
+        if is_grid_annotate_mode(request, prepare_params) and is_annotator_role(request.user):
+            queryset = filter_annotator_grid_annotate_tasks(queryset, request.user)
+            queryset = filter_exclude_others_grid_locks(queryset, request.user, project)
+            from data_manager.grid_batch_lock import prioritize_self_grid_locks
+
+            queryset = prioritize_self_grid_locks(queryset, request.user, project)
         return queryset
 
     @staticmethod
@@ -412,7 +432,7 @@ class TaskListAPI(generics.ListCreateAPIView):
             return Response({'detail': 'Neither project nor view id specified'}, status=404)
         # get prepare params (from view or from payload directly)
         prepare_params = get_prepare_params(request, project)
-        queryset = self.get_task_queryset(request, prepare_params)
+        queryset = self.get_task_queryset(request, prepare_params, project)
 
         # paginated tasks
         page = self.paginate_queryset(queryset)

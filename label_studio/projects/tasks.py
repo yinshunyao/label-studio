@@ -10,7 +10,7 @@ import zipfile
 import tempfile
 import uuid
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import xml.etree.ElementTree as ET
 
 from PIL import Image
@@ -926,21 +926,14 @@ def get_file_url_from_data_source(data_source, relative_path: str) -> str:
         # 服务器文件存储：统一使用 local-storage:// 前缀，后续由 Task.resolve_uri 转换为可访问URL
         from data_sources.local_storage_access import format_local_storage_path
         return format_local_storage_path(str(relative_path or ''))
-    elif storage_type == 'client':
-        # 客户端上传文件同样走本地文件协议，确保标注组件拿到 URL-like 值而不是裸相对路径
-        from data_sources.local_storage_access import format_local_storage_path
+    elif storage_type in {'client', 'api_interface'}:
+        from data_sources.local_storage_access import format_data_source_local_uri
 
-        normalized = str(relative_path or '').strip()
-        if normalized.startswith('local-storage://'):
-            return normalized
-
-        normalized = normalized.lstrip('/')
         data_source_id = getattr(data_source, 'id', None)
-        client_prefix = f'data-sources/{data_source_id}/' if data_source_id else 'data-sources/'
-        if normalized and not normalized.startswith('data-sources/'):
-            normalized = f'{client_prefix}{normalized}'
-
-        return format_local_storage_path(normalized)
+        if not data_source_id:
+            logger.warning('data source id missing for %s storage', storage_type)
+            return str(relative_path or '')
+        return format_data_source_local_uri(data_source_id, relative_path)
     elif storage_type == 'minio':
         # MinIO存储：统一转为内部协议，后续由 Task.resolve_uri 代理到 Django 接口
         from data_sources.utils import format_minio_storage_path
@@ -1070,17 +1063,66 @@ def build_task_data_from_file(project: Project, file_info: Dict[str, Any], data_
 
 
 def _build_task_data_batch_from_file(project: Project, file_info: Dict[str, Any], data_source) -> List[Dict[str, Any]]:
-    """Return one or many task.data records from one file entry."""
+    """Return one or many task drafts: ``{'data': task.data, 'predictions': [...]}``."""
+    storage_type = getattr(data_source, 'storage_type', '')
+    if storage_type == 'api_interface':
+        from data_sources.api_interface import expand_ingest_batch_for_project, is_ingest_batch_relative_path
+
+        rel = str(file_info.get('relative_path') or '')
+        if file_info.get('ingest_batch') or is_ingest_batch_relative_path(rel):
+            return expand_ingest_batch_for_project(data_source, file_info)
+        return []
+
     if str(getattr(data_source, 'data_structure', 'media') or 'media') == 'structured':
         parsed = parse_structured_task_data(
             file_info,
             data_source,
-            storage_type=getattr(data_source, 'storage_type', ''),
+            storage_type=storage_type,
         )
         if parsed:
-            return parsed
+            return [{'data': item, 'predictions': []} for item in parsed]
         return []
-    return [build_task_data_from_file(project, file_info, data_source)]
+    return [{'data': build_task_data_from_file(project, file_info, data_source), 'predictions': []}]
+
+
+def _create_project_task_with_predictions(
+    project: Project,
+    task_data: Dict[str, Any],
+    predictions: List[Dict[str, Any]],
+    overlap_value: int,
+) -> Task:
+    """Create one Task and optional import predictions (api_interface ingest batches)."""
+    from tasks.models import Prediction
+
+    task = Task.objects.create(
+        data=task_data,
+        project=project,
+        overlap=overlap_value,
+        is_labeled=False,
+        total_predictions=0,
+        total_annotations=0,
+        cancelled_annotations=0,
+        allow_skip=project.show_skip_button,
+    )
+    created = 0
+    for pred in predictions or []:
+        if not isinstance(pred, dict):
+            continue
+        result = pred.get('result')
+        if not isinstance(result, list) or not result:
+            continue
+        Prediction.objects.create(
+            task=task,
+            project=project,
+            result=result,
+            score=pred.get('score'),
+            model_version='import',
+        )
+        created += 1
+    if created:
+        task.total_predictions = created
+        task.save(update_fields=['total_predictions'])
+    return task
 
 
 def get_files_from_dataset(dataset: Dataset) -> List[Dict[str, Any]]:
@@ -1142,8 +1184,10 @@ def get_files_from_dataset(dataset: Dataset) -> List[Dict[str, Any]]:
                         storage_type = data_source.storage_type
                         if storage_type == 'local':
                             formatted_path = f"local-storage://{formatted_path}"
-                        elif storage_type == 'client':
-                            formatted_path = f"local-storage://data-sources/{data_source.id}/{formatted_path}"
+                        elif storage_type in {'client', 'api_interface'}:
+                            from data_sources.local_storage_access import format_data_source_local_uri
+
+                            formatted_path = format_data_source_local_uri(data_source.id, formatted_path)
                     
                     files.append({
                         'relative_path': formatted_path,
@@ -1169,8 +1213,10 @@ def get_files_from_dataset(dataset: Dataset) -> List[Dict[str, Any]]:
                     
                     if storage_type == 'local':
                         formatted_dir_path = f"local-storage://{dir_path}/"
-                    elif storage_type == 'client':
-                        formatted_dir_path = f"local-storage://data-sources/{data_source.id}/{dir_path}/"
+                    elif storage_type in {'client', 'api_interface'}:
+                        from data_sources.local_storage_access import format_data_source_local_uri
+
+                        formatted_dir_path = format_data_source_local_uri(data_source.id, f'{dir_path}/')
                     else:
                         formatted_dir_path = f"{dir_path}/"
                     
@@ -1197,8 +1243,10 @@ def get_files_from_dataset(dataset: Dataset) -> List[Dict[str, Any]]:
                         storage_type = data_source.storage_type
                         if storage_type == 'local':
                             formatted_path = f"local-storage://{formatted_path}"
-                        elif storage_type == 'client':
-                            formatted_path = f"local-storage://data-sources/{data_source.id}/{formatted_path}"
+                        elif storage_type in {'client', 'api_interface'}:
+                            from data_sources.local_storage_access import format_data_source_local_uri
+
+                            formatted_path = format_data_source_local_uri(data_source.id, formatted_path)
                     
                     files.append({
                         'relative_path': formatted_path,
@@ -1223,9 +1271,10 @@ def get_files_from_dataset(dataset: Dataset) -> List[Dict[str, Any]]:
                     # For local storage, relative_path is already the full path from server_path
                     # Format: local-storage://{relative_path}
                     formatted_path = f"local-storage://{relative_path}"
-                elif storage_type == 'client':
-                    # For client upload, format: local-storage://data-sources/{id}/{relative_path}
-                    formatted_path = f"local-storage://data-sources/{data_source.id}/{relative_path}"
+                elif storage_type in {'client', 'api_interface'}:
+                    from data_sources.local_storage_access import format_data_source_local_uri
+
+                    formatted_path = format_data_source_local_uri(data_source.id, relative_path)
                 else:
                     # For other storage types, keep original path
                     formatted_path = relative_path
@@ -1252,6 +1301,23 @@ def get_files_from_data_source(data_source) -> List[Dict[str, Any]]:
 
     files = []
     storage_type = data_source.storage_type
+    if storage_type == 'api_interface':
+        from data_sources.api_interface import is_ingest_batch_relative_path
+
+        for file_record in DataSourceFile.objects.filter(data_source=data_source).order_by('relative_path'):
+            rel = file_record.relative_path or ''
+            if not is_ingest_batch_relative_path(rel):
+                continue
+            files.append(
+                {
+                    'relative_path': rel,
+                    'file_type': 'json',
+                    'type': 'file',
+                    'ingest_batch': True,
+                }
+            )
+        return files
+
     _NETWORK_PREFIXES = {'sftp-storage://', 'ftp-storage://', 'minio-storage://'}
     file_records = DataSourceFile.objects.filter(data_source=data_source).order_by('relative_path')
     for file_record in file_records:
@@ -1263,8 +1329,10 @@ def get_files_from_data_source(data_source) -> List[Dict[str, Any]]:
         if not already_prefixed:
             if storage_type == 'local':
                 formatted_path = f"local-storage://{formatted_path}"
-            elif storage_type == 'client':
-                formatted_path = f"local-storage://data-sources/{data_source.id}/{formatted_path}"
+            elif storage_type in {'client', 'api_interface'}:
+                from data_sources.local_storage_access import format_data_source_local_uri
+
+                formatted_path = format_data_source_local_uri(data_source.id, formatted_path)
             elif storage_type == 'minio':
                 from data_sources.utils import format_minio_storage_path
                 formatted_path = format_minio_storage_path(data_source.id, formatted_path)
@@ -1399,27 +1467,39 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
                 if not task_data_batch:
                     continue
 
-                for task_data in task_data_batch:
-                    # 创建Task对象（不保存，先收集）
-                    task = Task(
-                        data=task_data,
-                        project=project,
-                        overlap=overlap_value,
-                        is_labeled=False,
-                        total_predictions=0,
-                        total_annotations=0,
-                        cancelled_annotations=0,
-                        allow_skip=project.show_skip_button,
+                for draft in task_data_batch:
+                    task_data = draft.get('data') if isinstance(draft, dict) else draft
+                    predictions = draft.get('predictions') if isinstance(draft, dict) else []
+                    if predictions:
+                        _create_project_task_with_predictions(
+                            project,
+                            task_data,
+                            predictions,
+                            overlap_value,
+                        )
+                        created_task_total += 1
+                        continue
+
+                    tasks_to_create.append(
+                        Task(
+                            data=task_data,
+                            project=project,
+                            overlap=overlap_value,
+                            is_labeled=False,
+                            total_predictions=0,
+                            total_annotations=0,
+                            cancelled_annotations=0,
+                            allow_skip=project.show_skip_button,
+                        )
                     )
-                    tasks_to_create.append(task)
                     created_task_total += 1
-                
+
                 # 批量创建
                 if len(tasks_to_create) >= batch_size:
                     Task.objects.bulk_create(tasks_to_create, ignore_conflicts=True)
                     logger.info(f"Created {len(tasks_to_create)} tasks for project {project_id}")
                     tasks_to_create = []
-                    
+
             except Exception as e:
                 logger.error(f"Failed to create task for file {file_info.get('relative_path', '')}: {e}", exc_info=True)
                 continue
@@ -1440,9 +1520,18 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
         except Exception:
             logger.exception(f"Import existing annotations failed for project {project_id}")
         
-        # 检查是否开启预标注
+        # 检查是否开启预标注（小模型需等待服务就绪，仅真正失败时跳过预标注）
         if _should_pre_annotate(project):
-            _transition_to_pre_annotating(project, user)
+            small_model_error = _wait_small_model_service_for_preannotate(project)
+            if small_model_error:
+                logger.error(
+                    '[预标注] 项目 %s 小模型服务未就绪，跳过预标注: %s',
+                    project_id,
+                    small_model_error,
+                )
+                _transition_to_annotating(project, user)
+            else:
+                _transition_to_pre_annotating(project, user)
         else:
             # 未开启预标注，直接转换状态为ANNOTATING
             _transition_to_annotating(project, user)
@@ -1515,6 +1604,44 @@ def _should_pre_annotate(project: Project) -> bool:
     """判断项目是否需要进行预标注"""
     task_config = project.task_config or {}
     return normalize_bool(task_config.get('preannotation_enabled'), default=False)
+
+
+def _wait_small_model_service_for_preannotate(project: Project) -> Optional[str]:
+    """
+    文件迁移完成后、进入预标注前：轮询等待小模型服务 /health 就绪。
+    返回 None 表示可继续预标注；返回错误文案表示应跳过预标注。
+    """
+    task_config = project.task_config or {}
+    if not normalize_bool(task_config.get('preannotation_small_model_enabled'), default=False):
+        return None
+    service_id = task_config.get('preannotation_small_model_service_id')
+    if service_id in (None, ''):
+        return None
+    try:
+        normalized_id = int(service_id)
+    except (TypeError, ValueError):
+        return '小模型服务 ID 无效'
+
+    try:
+        from model_services.models import ModelService
+        from model_services.startup import kickoff_model_service_start, wait_for_model_service_ready
+    except Exception as exc:
+        logger.warning('[预标注] 无法加载 model_services 等待逻辑: %s', exc)
+        return None
+
+    service = ModelService.objects.filter(
+        id=normalized_id,
+        organization_id=project.organization_id,
+    ).first()
+    if not service:
+        return '已选择的小模型服务不存在或不属于当前组织'
+
+    kickoff_model_service_start(service, skip_preload=True)
+    return wait_for_model_service_ready(
+        normalized_id,
+        project.organization_id,
+        kickoff_if_stopped=False,
+    )
 
 
 def _transition_to_pre_annotating(project: Project, user: User):

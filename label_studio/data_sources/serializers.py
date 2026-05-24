@@ -3,6 +3,12 @@
 import re
 from rest_framework import serializers
 from .models import DataSource, BusinessScenario
+from .api_interface import (
+    ANNOTATION_TEMPLATES,
+    PREANNOTATION_FORMATS,
+    _coerce_has_preannotation,
+    ensure_ingest_token,
+)
 
 # Import utils functions at module level to avoid circular imports
 def _get_default_file_filter_for_data_structure(data_structure: str) -> str:
@@ -94,6 +100,32 @@ class DataSourceSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(f'业务场景不存在或不是二级场景: {", ".join(missing)}')
         return normalized
     
+    def validate(self, attrs):
+        storage_type = attrs.get('storage_type')
+        if self.instance and not storage_type:
+            storage_type = self.instance.storage_type
+        if storage_type == DataSource.StorageType.API_INTERFACE:
+            config = dict(attrs.get('connection_config') or {})
+            if self.instance and not attrs.get('connection_config'):
+                config = dict(self.instance.connection_config or {})
+            has_pre = _coerce_has_preannotation(config)
+            if has_pre:
+                fmt = str(config.get('preannotation_format') or 'native_json').strip()
+                if fmt not in PREANNOTATION_FORMATS:
+                    raise serializers.ValidationError(
+                        {'connection_config': f'不支持的预标注格式: {fmt}'}
+                    )
+                if fmt == 'native_json':
+                    template = str(config.get('annotation_template') or '').strip()
+                    if template not in ANNOTATION_TEMPLATES:
+                        raise serializers.ValidationError(
+                            {'connection_config': '启用预标注时请选择标注模板类型'}
+                        )
+            attrs['connection_config'] = ensure_ingest_token(config)
+            if not attrs.get('connection_status'):
+                attrs['connection_status'] = DataSource.ConnectionStatus.SUCCESS
+        return attrs
+
     def validate_code(self, value):
         """Validate that code is unique"""
         # Allow empty code for creation - it will be auto-generated in save()

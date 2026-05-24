@@ -555,7 +555,11 @@ class DataManagerTaskSerializer(TaskSerializer):
             logger = logging.getLogger(__name__)
             logger.warning(f"Failed to get quality inspector for task {obj.id}: {e}")
             ret['quality_inspector'] = []
-        
+
+        lock_map = self.context.get('grid_lock_map') or {}
+        lock_info = lock_map.get(obj.id)
+        ret['grid_lock'] = lock_info if lock_info else {'locked': False}
+
         return ret
 
     def _pretty_results(self, task, field, unique=False):

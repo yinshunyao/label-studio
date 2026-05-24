@@ -164,10 +164,6 @@ def process_pre_annotation_for_project(project_id: int):
     # 获取小模型配置
     small_model_api_url = (task_config.get('preannotation_small_model_api_url') or '').strip()
     small_model_service = None
-    if small_model_enabled and not small_model_api_url:
-        logger.error(f"[预标注] 项目 {project_id} 启用了小模型但未配置 API 地址")
-        transition_project_to_annotating(project)
-        return
     if small_model_enabled:
         try:
             from model_services.models import ModelService
@@ -181,8 +177,53 @@ def process_pre_annotation_for_project(project_id: int):
                     small_model_api_url = (small_model_service.api_url or '').strip()
         except Exception:
             small_model_service = None
-    if small_model_enabled and not small_model_api_url:
-        logger.error(f"[预标注] 项目 {project_id} 启用了小模型但未获取到可用 API 地址")
+    if small_model_enabled and not small_model_service and not small_model_api_url:
+        logger.error(f"[预标注] 项目 {project_id} 启用了小模型但未选择服务或 API 地址")
+        transition_project_to_annotating(project)
+        return
+
+    if small_model_enabled and small_model_service:
+        try:
+            from model_services.startup import wait_for_model_service_ready
+
+            wait_error = wait_for_model_service_ready(
+                int(small_model_service.id),
+                project.organization_id,
+                kickoff_if_stopped=True,
+            )
+            if wait_error:
+                logger.error(
+                    "[预标注] 项目 %s 小模型服务未就绪，终止预标注: %s",
+                    project_id,
+                    wait_error,
+                )
+                transition_project_to_annotating(project)
+                return
+            small_model_service.refresh_from_db()
+            small_model_api_url = (small_model_service.api_url or small_model_api_url or '').strip()
+            try:
+                from projects.label_config_extend import sync_small_model_class_names_into_project
+
+                added_labels = sync_small_model_class_names_into_project(project, small_model_service)
+                if added_labels:
+                    logger.info(
+                        "[预标注] 项目 %s 已按小模型 class_name 扩展任务标签: +%d",
+                        project_id,
+                        len(added_labels),
+                    )
+            except Exception as exc:
+                logger.warning(
+                    "[预标注] 项目 %s 同步小模型标签到任务失败（继续预标注）: %s",
+                    project_id,
+                    exc,
+                    exc_info=True,
+                )
+        except Exception as exc:
+            logger.error("[预标注] 项目 %s 等待小模型服务异常: %s", project_id, exc, exc_info=True)
+            transition_project_to_annotating(project)
+            return
+    elif small_model_enabled and not small_model_api_url:
+        logger.error(f"[预标注] 项目 {project_id} 小模型服务等待后仍无 API 地址")
         transition_project_to_annotating(project)
         return
 
@@ -450,6 +491,19 @@ def _process_single_task(
                             len(small_result) if isinstance(small_result, list) else 'n/a',
                         )
                     if isinstance(small_result, list):
+                        try:
+                            from projects.label_config_extend import (
+                                extend_project_labels_from_prediction_results,
+                            )
+
+                            extend_project_labels_from_prediction_results(project, small_result)
+                        except Exception as label_exc:
+                            logger.warning(
+                                "[预标注] 小模型结果标签并入任务失败: project_id=%s, task_id=%s, %s",
+                                project.id,
+                                task.id,
+                                label_exc,
+                            )
                         result.extend(small_result)
                 except Exception as e:
                     errors.append(f"小模型调用失败: {e}")
@@ -457,6 +511,9 @@ def _process_single_task(
             if not result and errors:
                 raise RuntimeError("; ".join(errors))
 
+            from pre_annotate.result_utils import normalize_prediction_result_scores
+
+            result = normalize_prediction_result_scores(result)
             result = _sanitize_prediction_results(
                 result=result,
                 image_input=image_input,
@@ -990,11 +1047,9 @@ def _should_treat_small_model_error_as_empty(status_code, body_text: str) -> boo
     if not body_text:
         return False
     text = str(body_text)
+    # 仅对「标注界面缺少可匹配控制标签」降级；标签名不匹配应通过动态扩展任务标签解决，不再吞掉错误。
     patterns = [
         'No suitable control tags',
-        'No label map built for the',
-        'do not match the model\'s labels',
-        'labels do not match the model',
     ]
     if not any(p in text for p in patterns):
         return False
@@ -1624,6 +1679,13 @@ def transition_project_to_annotating(project):
             logger.error(f"[预标注] 项目 {project.id} FSM 状态转换失败: {e}", exc_info=True)
 
         logger.info(f"[预标注] 项目 {project.id} 状态已切换为标注中")
+
+        try:
+            from model_services.lifecycle import maybe_auto_stop_after_preannotate
+
+            maybe_auto_stop_after_preannotate(project)
+        except Exception as exc:
+            logger.warning('[预标注] 自动停服检查失败: project_id=%s, error=%s', project.id, exc)
 
     except Exception as e:
         logger.error(f"[预标注] 项目 {project.id} 切换标注中状态失败: {e}", exc_info=True)

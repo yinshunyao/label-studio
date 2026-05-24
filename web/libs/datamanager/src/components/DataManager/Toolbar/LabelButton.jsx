@@ -1,10 +1,17 @@
-import { inject } from "mobx-react";
+import { inject, observer } from "mobx-react";
 import { Button, ButtonGroup } from "@humansignal/ui";
 import { Interface } from "../../Common/Interface";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconChevronDown } from "@humansignal/icons";
 import { Dropdown } from "@humansignal/ui";
 import { Menu } from "../../Common/Menu/Menu";
+import {
+  canUseClassificationQuickLabel,
+  parseClassificationLabelConfig,
+} from "../../../utils/classificationQuickLabel";
+import { batchSubmitSelectedClassification } from "../../../utils/classificationBatchSubmit";
+import { CardGridAnnotateModeButton } from "./CardGridAnnotateModeButton";
+import { isAnnotatorRole } from "../../../utils/userRole";
 
 const injector = inject(({ store }) => {
   const { dataStore, currentView } = store;
@@ -20,10 +27,14 @@ const injector = inject(({ store }) => {
   };
 });
 
-export const LabelButton = injector(({ store, canLabel, size, target, selectedCount }) => {
+export const LabelButton = injector(
+  observer(({ store, canLabel, size, target, selectedCount }) => {
   const disabled = target === "annotations";
   const triggerRef = useRef();
   const [isOpen, setIsOpen] = useState(false);
+  const [submitLoading, setSubmitLoading] = useState(false);
+  const { isClassificationOnly } = parseClassificationLabelConfig(store?.project);
+  const showBatchSubmit = canUseClassificationQuickLabel() && isClassificationOnly;
 
   // 检查是否是质检模式、查看模式
   const urlParams =
@@ -62,6 +73,15 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
     store.startLabelStream();
   };
 
+  const onBatchSubmit = useCallback(async () => {
+    setSubmitLoading(true);
+    try {
+      await batchSubmitSelectedClassification(store);
+    } finally {
+      setSubmitLoading(false);
+    }
+  }, [store]);
+
   const triggerStyle = {
     width: 24,
     padding: 0,
@@ -98,16 +118,27 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
   // 质检模式：隐藏「质检显示的任务」，仅保留「质检所有任务」按钮（设计文档 二、质检模式页面设计 第 6 点）
   const hideLabelVisibleOption = true;
 
+  const showAnnotatorModeToggle = isAnnotatorRole({ store }) && !isQualityCheckMode;
+
   return canLabel ? (
     <Interface name="labelButton">
-      <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        {showAnnotatorModeToggle && <CardGridAnnotateModeButton store={store} size={size} />}
         <ButtonGroup>
           <Button
             size={size ?? "small"}
             variant="primary"
             look="outlined"
             disabled={disabled}
-            style={hideLabelVisibleOption ? { ...primaryStyle, borderTopRightRadius: 4, borderBottomRightRadius: 4 } : primaryStyle}
+            style={
+              hideLabelVisibleOption && !showBatchSubmit
+                ? { ...primaryStyle, borderTopRightRadius: 4, borderBottomRightRadius: 4 }
+                : showBatchSubmit
+                  ? primaryStyle
+                  : hideLabelVisibleOption
+                    ? { ...primaryStyle, borderTopRightRadius: 4, borderBottomRightRadius: 4 }
+                    : primaryStyle
+            }
             onClick={onLabelAll}
           >
             {selectedCount
@@ -118,6 +149,23 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
                 ? "质检所有任务"
                 : "标注所有任务"}
           </Button>
+          {showBatchSubmit && (
+            <Button
+              size={size ?? "small"}
+              variant="primary"
+              disabled={disabled || submitLoading}
+              style={{
+                padding: "0 12px",
+                borderTopLeftRadius: 0,
+                borderBottomLeftRadius: 0,
+                borderTopRightRadius: 4,
+                borderBottomRightRadius: 4,
+              }}
+              onClick={onBatchSubmit}
+            >
+              {submitLoading ? "提交中..." : "提交"}
+            </Button>
+          )}
           {!hideLabelVisibleOption && (
             <Dropdown.Trigger
               align="bottom-right"
@@ -136,4 +184,5 @@ export const LabelButton = injector(({ store, canLabel, size, target, selectedCo
       </div>
     </Interface>
   ) : null;
-});
+  }),
+);

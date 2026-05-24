@@ -69,6 +69,7 @@ def _protocol_label_by_storage(storage_type):
         'postgresql': 'PostgreSQL',
         'client': 'HTTP',
         'governance_platform': 'HTTP',
+        'api_interface': 'HTTP',
     }
     return mapping.get(storage_type, str(storage_type or '').upper() or 'UNKNOWN')
 

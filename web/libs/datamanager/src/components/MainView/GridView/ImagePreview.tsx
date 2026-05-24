@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect, type CSSProperties, useCallback } from "react";
 import { observer } from "mobx-react";
+import { IconZoomIn, IconZoomOut } from "@humansignal/icons";
+import { Button, cn } from "@humansignal/ui";
 import styles from "./GridPreview.module.scss";
-import { cn } from "@humansignal/ui";
 import { resolveImagePreviewURLWithMode } from "../../../utils/helpers";
 
-const MAX_ZOOM = 20;
-const ZOOM_FACTOR = 0.01;
+const MAX_ZOOM = 12;
+const ZOOM_STEP = 1.15;
 
 type Task = {
   id: number;
@@ -17,7 +18,13 @@ type ImagePreviewProps = {
   field: string;
 };
 
-// @todo constrain the position of the image to the container
+type Point = { x: number; y: number };
+type Size = { width: number; height: number };
+
+const clampScale = (value: number) => Math.min(Math.max(value, 1), MAX_ZOOM);
+
+const formatScalePercent = (scale: number) => `${Math.round(scale * 100)}%`;
+
 const ImagePreview = observer(({ task, field }: ImagePreviewProps) => {
   const rawSrc = task.data?.[field] || task.data?.data_file || "";
   const src = resolveImagePreviewURLWithMode(rawSrc, { imageMode: "preview" }) ?? rawSrc;
@@ -26,194 +33,282 @@ const ImagePreview = observer(({ task, field }: ImagePreviewProps) => {
   const imageRef = useRef<HTMLImageElement>(null);
 
   const [imageLoaded, setImageLoaded] = useState(false);
-  // visible container size
-  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
-  // scaled image size
-  const [imageSize, setImageSize] = useState({ width: 0, height: 0 });
+  const [containerSize, setContainerSize] = useState<Size>({ width: 0, height: 0 });
+  const [imageSize, setImageSize] = useState<Size>({ width: 0, height: 0 });
 
-  // Zoom and position state
   const [scale, setScale] = useState(1);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-
+  const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+
+  const scaleRef = useRef(scale);
+  const offsetRef = useRef(offset);
+  const naturalSizeRef = useRef<Size>({ width: 0, height: 0 });
+  const initialOffsetRef = useRef<Point>({ x: 0, y: 0 });
 
   const dragParams = useRef({
     dragAnchor: { x: 0, y: 0 },
     startOffset: { x: 0, y: 0 },
   });
 
+  useEffect(() => {
+    scaleRef.current = scale;
+  }, [scale]);
+
+  useEffect(() => {
+    offsetRef.current = offset;
+  }, [offset]);
+
+  const computeFitLayout = useCallback((container: Size, natural: Size): { imageSize: Size; offset: Point } => {
+    if (!container.width || !container.height || !natural.width || !natural.height) {
+      return { imageSize: { width: 0, height: 0 }, offset: { x: 0, y: 0 } };
+    }
+
+    const fitScale = Math.min(container.width / natural.width, container.height / natural.height);
+    const fittedWidth = natural.width * fitScale;
+    const fittedHeight = natural.height * fitScale;
+
+    return {
+      imageSize: { width: fittedWidth, height: fittedHeight },
+      offset: {
+        x: (container.width - fittedWidth) / 2,
+        y: (container.height - fittedHeight) / 2,
+      },
+    };
+  }, []);
+
+  const constrainOffset = useCallback(
+    (newOffset: Point, nextScale = scaleRef.current) => {
+      const { width, height } = imageSize;
+      const { width: containerWidth, height: containerHeight } = containerSize;
+
+      if (!width || !height || !containerWidth || !containerHeight) {
+        return newOffset;
+      }
+
+      const scaledWidth = width * nextScale;
+      const scaledHeight = height * nextScale;
+
+      let x = newOffset.x;
+      let y = newOffset.y;
+
+      if (scaledWidth <= containerWidth) {
+        x = (containerWidth - scaledWidth) / 2;
+      } else {
+        const minX = containerWidth - scaledWidth;
+        x = Math.min(Math.max(x, minX), 0);
+      }
+
+      if (scaledHeight <= containerHeight) {
+        y = (containerHeight - scaledHeight) / 2;
+      } else {
+        const minY = containerHeight - scaledHeight;
+        y = Math.min(Math.max(y, minY), 0);
+      }
+
+      return { x, y };
+    },
+    [imageSize, containerSize],
+  );
+
+  const getCenteredOffset = useCallback(
+    (nextScale: number): Point => {
+      const { width, height } = imageSize;
+      const { width: containerWidth, height: containerHeight } = containerSize;
+
+      return {
+        x: (containerWidth - width * nextScale) / 2,
+        y: (containerHeight - height * nextScale) / 2,
+      };
+    },
+    [imageSize, containerSize],
+  );
+
+  const applyZoom = useCallback(
+    (nextScale: number) => {
+      const clampedScale = clampScale(nextScale);
+      if (clampedScale === scaleRef.current) return;
+
+      setScale(clampedScale);
+      setOffset(constrainOffset(getCenteredOffset(clampedScale), clampedScale));
+    },
+    [constrainOffset, getCenteredOffset],
+  );
+
+  const syncContainerSize = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return null;
+
+    const rect = container.getBoundingClientRect();
+    const nextSize = {
+      width: rect.width,
+      height: rect.height,
+    };
+
+    setContainerSize(nextSize);
+    return nextSize;
+  }, []);
+
+  const resetView = useCallback(() => {
+    setScale(1);
+    setOffset(initialOffsetRef.current);
+    setIsDragging(false);
+  }, []);
+
   // Reset on task change
   // biome-ignore lint/correctness/useExhaustiveDependencies: those are setStates, not values
   useEffect(() => {
     setScale(1);
     setIsDragging(false);
+    setImageLoaded(false);
+    setImageSize({ width: 0, height: 0 });
+    setOffset({ x: 0, y: 0 });
   }, [task, src]);
 
-  const constrainOffset = useCallback(
-    (newOffset: { x: number; y: number }) => {
-      const { x, y } = newOffset;
-      const { width, height } = imageSize;
-      const { width: containerWidth, height: containerHeight } = containerSize;
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
 
-      // to preserve paddings and make it less weird
-      const minX = (containerWidth - width) / 2;
-      const minY = (containerHeight - height) / 2;
-      // the far edges should be behind container edges
-      const maxX = Math.max(width * scale - containerWidth, 0);
-      const maxY = Math.max(height * scale - containerHeight, 0);
+    const updateSize = () => {
+      const nextSize = syncContainerSize();
+      if (!nextSize || !naturalSizeRef.current.width) return;
 
-      return {
-        x: Math.min(Math.max(x, -maxX), minX),
-        y: Math.min(Math.max(y, -maxY), minY),
-      };
-    },
-    [imageSize, containerSize, scale],
-  );
+      if (scaleRef.current <= 1) {
+        const layout = computeFitLayout(nextSize, naturalSizeRef.current);
+        if (layout.imageSize.width) {
+          setImageSize(layout.imageSize);
+          initialOffsetRef.current = layout.offset;
+          setOffset(layout.offset);
+        }
+      } else {
+        setOffset(constrainOffset(getCenteredOffset(scaleRef.current), scaleRef.current));
+      }
+    };
 
-  const handleImageLoad = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
-    if (containerRef.current) {
+    updateSize();
+
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [syncContainerSize, computeFitLayout, constrainOffset, getCenteredOffset, imageLoaded]);
+
+  const handleImageLoad = useCallback(
+    (e: React.SyntheticEvent<HTMLImageElement>) => {
       const img = e.currentTarget;
-      const containerRect = containerRef.current.getBoundingClientRect();
+      naturalSizeRef.current = {
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+      };
 
-      setContainerSize({
-        width: containerRect.width,
-        height: containerRect.height,
-      });
+      const container = syncContainerSize() ?? containerSize;
+      const layout = computeFitLayout(container, naturalSizeRef.current);
 
-      const coverScaleX = containerRect.width / img.naturalWidth;
-      const coverScaleY = containerRect.height / img.naturalHeight;
-      // image is scaled by html, but we need to know this scale level
-      // how much is image zoomed out to fit into container
-      const imageScale = Math.min(coverScaleX, coverScaleY);
-
-      const scaledWidth = img.naturalWidth * imageScale;
-      const scaledHeight = img.naturalHeight * imageScale;
-      // how much should we zoom image in to cover container
-      // const coverScale = Math.max(containerRect.width / scaledWidth, containerRect.height / scaledHeight);
-
-      setImageSize({
-        width: scaledWidth,
-        height: scaledHeight,
-      });
-
-      // Center the image initially
-      const initialX = (containerRect.width - scaledWidth) / 2;
-      const initialY = (containerRect.height - scaledHeight) / 2;
-
-      setOffset({ x: initialX, y: initialY });
+      setImageSize(layout.imageSize);
+      initialOffsetRef.current = layout.offset;
+      setOffset(layout.offset);
+      setScale(1);
       setImageLoaded(true);
-    }
-  }, []);
+    },
+    [syncContainerSize, containerSize, computeFitLayout],
+  );
 
   const handleWheel = useCallback(
-    (e: React.WheelEvent) => {
+    (e: WheelEvent) => {
       if (!containerRef.current || !imageLoaded) return;
 
-      const container = containerRef.current;
-      const rect = container.getBoundingClientRect();
-      const img = imageRef.current;
-      if (!img) return;
+      e.preventDefault();
 
-      // Calculate cursor position relative to center
-      const cursorX = e.clientX - rect.left;
-      const cursorY = e.clientY - rect.top;
-
-      // Zoom calculation
-      const newScale =
-        e.deltaY < 0
-          ? Math.min(scale * (1 + ZOOM_FACTOR), MAX_ZOOM) // Max zoom
-          : Math.max(scale * (1 - ZOOM_FACTOR), 1); // Min zoom
-
-      // Calculate zoom translation
-      const scaleDelta = newScale / scale;
-      // cursor - offset = cursor position relative to image; and that's the value being scaled.
-      // cursor position on a screen should stay the same, so we need to calculate new offset
-      // by scaling the distance to image edges and subtracting it from cursor position
-      const newX = cursorX - (cursorX - offset.x) * scaleDelta;
-      const newY = cursorY - (cursorY - offset.y) * scaleDelta;
-
-      setScale(newScale);
-      setOffset(constrainOffset({ x: newX, y: newY }));
+      const zoomFactor = Math.pow(ZOOM_STEP, -e.deltaY / 100);
+      applyZoom(scaleRef.current * zoomFactor);
     },
-    [imageLoaded, offset, scale, constrainOffset],
+    [applyZoom, imageLoaded],
   );
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !imageLoaded) return;
+
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => container.removeEventListener("wheel", handleWheel);
+  }, [handleWheel, imageLoaded]);
+
+  const handleZoomIn = useCallback(() => {
+    applyZoom(scaleRef.current * ZOOM_STEP);
+  }, [applyZoom]);
+
+  const handleZoomOut = useCallback(() => {
+    applyZoom(scaleRef.current / ZOOM_STEP);
+  }, [applyZoom]);
+
+  const canPan = useCallback(() => {
+    const { width, height } = imageSize;
+    const { width: containerWidth, height: containerHeight } = containerSize;
+    const currentScale = scaleRef.current;
+
+    return (
+      width * currentScale > containerWidth + 1 || height * currentScale > containerHeight + 1
+    );
+  }, [imageSize, containerSize]);
 
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
-      if (!containerRef.current || !imageRef.current) return;
-
       const { x: oldX, y: oldY } = dragParams.current.dragAnchor;
       const { x: offsetX, y: offsetY } = dragParams.current.startOffset;
-      const newX = e.clientX - oldX;
-      const newY = e.clientY - oldY;
 
-      setOffset(constrainOffset({ x: offsetX + newX, y: offsetY + newY }));
+      setOffset(
+        constrainOffset({
+          x: offsetX + (e.clientX - oldX),
+          y: offsetY + (e.clientY - oldY),
+        }),
+      );
     },
     [constrainOffset],
   );
 
-  const handleMouseUp = useCallback(
-    (e: MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-
-      setIsDragging(false);
-
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-    },
-    [handleMouseMove],
-  );
+  const handleMouseUp = useCallback(() => {
+    setIsDragging(false);
+    window.removeEventListener("mousemove", handleMouseMove);
+    window.removeEventListener("mouseup", handleMouseUp);
+  }, [handleMouseMove]);
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
-      if (!containerRef.current || scale <= 1) return;
+      if (e.button !== 0 || !containerRef.current || !canPan()) return;
 
+      e.preventDefault();
       setIsDragging(true);
       dragParams.current.dragAnchor = { x: e.clientX, y: e.clientY };
-      dragParams.current.startOffset = { ...offset };
+      dragParams.current.startOffset = { ...offsetRef.current };
 
       window.addEventListener("mousemove", handleMouseMove);
-      // this event would be fired even if we release the mouse outside the window
-      // we catch `click` and use `capture: true` to block the click outside of the modal
-      /** @see ModalPopup#onClickOutside() */
-      window.addEventListener("click", handleMouseUp, { capture: true, once: true });
+      window.addEventListener("mouseup", handleMouseUp);
     },
-    [scale, offset, handleMouseMove, handleMouseUp],
+    [canPan, handleMouseMove, handleMouseUp],
   );
 
-  // Container styles
-  const containerStyle: CSSProperties = {
-    minHeight: "200px",
-    maxHeight: "calc(90vh - 120px)",
-    width: "100%",
-    position: "relative",
-    overflow: "hidden",
-    cursor: scale > 1 ? (isDragging ? "grabbing" : "grab") : "default",
-    userSelect: "none",
-  };
+  const panEnabled = canPan();
 
-  // Image styles
   const imageStyle: CSSProperties = imageLoaded
     ? {
-        maxWidth: "100%",
-        maxHeight: "100%",
+        width: imageSize.width,
+        height: imageSize.height,
         transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
         transformOrigin: "0 0",
       }
     : {
-        width: "100%",
-        height: "100%",
-        objectFit: "contain",
+        visibility: "hidden",
+        width: 0,
+        height: 0,
       };
 
   return (
     <div
       ref={containerRef}
-      style={containerStyle}
-      className={cn(styles.imageContainer, "px-tight")}
-      onWheel={handleWheel}
+      className={styles.imageContainer}
       onMouseDown={handleMouseDown}
+      style={{
+        cursor: panEnabled ? (isDragging ? "grabbing" : "grab") : "default",
+        userSelect: "none",
+      }}
     >
       {src && (
         <img
@@ -221,9 +316,52 @@ const ImagePreview = observer(({ task, field }: ImagePreviewProps) => {
           src={src}
           alt="Task Preview"
           style={imageStyle}
-          className={styles.image}
+          className={cn(styles.image, imageLoaded && styles.imageLoaded)}
           onLoad={handleImageLoad}
+          draggable={false}
         />
+      )}
+      {imageLoaded && (
+        <div className={styles.zoomControls} onMouseDown={(e) => e.stopPropagation()}>
+          <Button
+            type="button"
+            variant="primary"
+            look="string"
+            className={styles.zoomButton}
+            onClick={handleZoomOut}
+            disabled={scale <= 1}
+            aria-label="缩小"
+            title="缩小"
+          >
+            <IconZoomOut />
+          </Button>
+          <span className={styles.zoomLabel}>{formatScalePercent(scale)}</span>
+          <Button
+            type="button"
+            variant="primary"
+            look="string"
+            className={styles.zoomButton}
+            onClick={handleZoomIn}
+            disabled={scale >= MAX_ZOOM}
+            aria-label="放大"
+            title="放大"
+          >
+            <IconZoomIn />
+          </Button>
+          {scale > 1 && (
+            <Button
+              type="button"
+              variant="neutral"
+              look="string"
+              className={styles.zoomReset}
+              onClick={resetView}
+              aria-label="重置缩放"
+              title="重置缩放"
+            >
+              重置
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );

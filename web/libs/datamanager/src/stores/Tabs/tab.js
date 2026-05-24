@@ -35,6 +35,8 @@ export const Tab = types
     columnsWidth: types.map(types.maybeNull(types.number)),
     columnsDisplayType: types.map(types.maybeNull(types.string)),
     gridWidth: 4,
+    gridHeight: 2,
+    gridPage: 1,
     gridFitImagesToWidth: false,
 
     enableFilters: false,
@@ -302,6 +304,8 @@ export const Tab = types
         columnsWidth: self.columnsWidth.toPOJO(),
         columnsDisplayType: self.columnsDisplayType.toPOJO(),
         gridWidth: self.gridWidth,
+        gridHeight: self.gridHeight,
+        gridPage: self.gridPage,
         gridFitImagesToWidth: self.gridFitImagesToWidth,
         semantic_search: self.semantic_search?.toJSON() ?? [],
         threshold: self.threshold?.toJSON(),
@@ -336,8 +340,16 @@ export const Tab = types
     },
 
     setType(type) {
+      const prevType = self.type;
       self.type = type;
       self.root.SDK.invoke("tabTypeChanged", { tab: self.id, type });
+      if (type === "grid" && prevType !== "grid") {
+        self.gridPage = 1;
+        const pageSize = Math.max(1, (self.gridHeight ?? 1) * (self.gridWidth ?? 1));
+        self.dataStore.fetch({ pageNumber: 1, pageSize, interaction: "grid-page" });
+      } else if (type === "list" && prevType === "grid") {
+        self.dataStore.reload({ interaction: "view-type" });
+      }
       self.save({ reload: false });
     },
 
@@ -385,7 +397,28 @@ export const Tab = types
 
     setGridWidth(width) {
       self.gridWidth = width;
+      self.gridPage = 1;
       self.save();
+    },
+
+    setGridHeight(height) {
+      self.gridHeight = height;
+      self.gridPage = 1;
+      self.save();
+    },
+
+    setGridLayout(rows, cols) {
+      self.gridHeight = rows;
+      self.gridWidth = cols;
+      self.gridPage = 1;
+      self.save();
+    },
+
+    setGridPage(page) {
+      const pageSize = Math.max(1, (self.gridHeight ?? 1) * (self.gridWidth ?? 1));
+      const total = self.root?.dataStore?.total ?? 0;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      self.gridPage = clamp(page, 1, totalPages);
     },
 
     setFitImagesToWidth(responsive) {
@@ -433,6 +466,13 @@ export const Tab = types
 
     toggleSelected(id) {
       self.selected.toggleItem(id);
+    },
+
+    /** 勾选子任务（已选则保持），用于卡片快速标注选标签后批量提交 */
+    selectItem(id) {
+      if (!self.selected.isSelected(id)) {
+        self.selected.addItem(id);
+      }
     },
 
     setColumnWidth(columnID, width) {

@@ -2,22 +2,14 @@ title: 声音事件检测
 type: community
 group: Audio/Speech Processing
 image: /static/templates/sound-event-detection.png
-details: |
-  <h1>选择音频片段并分类声音事件</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>security surveillance, smart cities, environmental monitoring, industrial monitoring, wildlife monitoring, urban soundscape, home automation, assistive technology, automotive safety, machine condition monitoring, healthcare monitoring, emergency detection</dd>
-    <dt>相关模型</dt>
-    <dd>acoustic scene classification, audio event classification, environmental sound recognition, CRNN models</dd>
-    <dt>领域术语</dt>
-    <dd>acoustic event detection, polyphonic sound detection, audio tagging, soundscape analysis</dd>
-  </dl>
-config: |
-  <View>
-    <Labels name="label" toName="audio" zoom="true" hotkey="ctrl+enter">
-      <Label value="事件 A" background="red"/>
-      <Label value="事件 B" background="green"/>
-    </Labels>
-    <Audio name="audio" value="$audio"/>
-  </View>
-
+details: "<h1>选择音频片段并分类声音事件</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>security surveillance,\
+  \ smart cities, environmental monitoring, industrial monitoring, wildlife monitoring,\
+  \ urban soundscape, home automation, assistive technology, automotive safety, machine\
+  \ condition monitoring, healthcare monitoring, emergency detection</dd>\n  <dt>相关模型</dt>\n\
+  \  <dd>acoustic scene classification, audio event classification, environmental\
+  \ sound recognition, CRNN models</dd>\n  <dt>领域术语</dt>\n  <dd>acoustic event detection,\
+  \ polyphonic sound detection, audio tagging, soundscape analysis</dd>\n</dl>\n"
+config: "<View>\n  <Labels name=\"label\" toName=\"audio\" zoom=\"true\" hotkey=\"\
+  ctrl+enter\">\n    <Label value=\"事件 A\" background=\"red\"/>\n    <Label value=\"\
+  事件 B\" background=\"green\"/>\n  </Labels>\n  <Audio name=\"audio\" value=\"$audio\"\
+  />\n</View>\n"

@@ -158,6 +158,7 @@ class DataSource(models.Model):
         FTP = 'ftp', _('FTP')
         CLIENT = 'client', _('客户端上传')
         GOVERNANCE_PLATFORM = 'governance_platform', _('数据治理平台')
+        API_INTERFACE = 'api_interface', _('数据接口接入')
     
     class DataCategory(models.TextChoices):
         IMAGE = 'image', _('图像')

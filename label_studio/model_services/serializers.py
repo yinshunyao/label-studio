@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from data_sources.models import DataSource
+from .lifecycle import MAX_TASK_CREATED_SERVICES, sanitize_runtime_env
 from .models import ModelService
 from pathlib import Path
 
@@ -68,6 +69,15 @@ MODEL_TYPE_DEFAULT_MODEL_NAME = {
     'custom': 'custom_default',
 }
 
+# 合并内置示例目录的推理任务 / 默认模型名 / 数据类型（见 builtin_metadata.py）
+from .builtin_metadata import BUILTIN_TYPE_METADATA
+
+for _model_type, _meta in BUILTIN_TYPE_METADATA.items():
+    MODEL_TYPE_INFERENCE_TASKS[_model_type] = _meta.get('inference_tasks') or ['custom']
+    MODEL_TYPE_DEFAULT_MODEL_NAME[_model_type] = _meta.get('default_model_name') or 'default'
+    if _meta.get('data_types'):
+        MODEL_TYPE_ALLOWED_DATA_TYPES[_model_type] = _meta['data_types']
+
 
 def discover_builtin_model_types():
     current = Path(__file__).resolve()
@@ -83,6 +93,15 @@ def discover_builtin_model_types():
 
 class ModelServiceSerializer(serializers.ModelSerializer):
     remove_model_file = serializers.BooleanField(write_only=True, required=False, default=False)
+    source_project_id = serializers.IntegerField(required=False, allow_null=True)
+    is_shared = serializers.BooleanField(required=False, default=False)
+    auto_stop_enabled = serializers.BooleanField(required=False)
+    runtime_env = serializers.JSONField(required=False, default=dict)
+    runtime_mode = serializers.ChoiceField(
+        choices=[('local', 'local'), ('docker', 'docker')],
+        required=False,
+        default='local',
+    )
 
     class Meta:
         model = ModelService
@@ -95,6 +114,13 @@ class ModelServiceSerializer(serializers.ModelSerializer):
             'data_types',
             'model_file',
             'remove_model_file',
+            'source_project_id',
+            'is_shared',
+            'auto_stop_enabled',
+            'runtime_env',
+            'runtime_mode',
+            'docker_container_id',
+            'docker_compose_project',
             'service_dir',
             'api_url',
             'service_status',
@@ -102,6 +128,8 @@ class ModelServiceSerializer(serializers.ModelSerializer):
             'process_port',
             'last_error',
             'last_started_at',
+            'startup_phase',
+            'startup_message',
             'created_at',
             'updated_at',
         ]
@@ -111,11 +139,38 @@ class ModelServiceSerializer(serializers.ModelSerializer):
             'service_status',
             'process_pid',
             'process_port',
+            'docker_container_id',
+            'docker_compose_project',
             'last_error',
             'last_started_at',
+            'startup_phase',
+            'startup_message',
             'created_at',
             'updated_at',
         ]
+
+    def validate_runtime_mode(self, value):
+        mode = (value or 'local').strip().lower()
+        if mode not in {'local', 'docker'}:
+            raise serializers.ValidationError('runtime_mode 仅支持 local 或 docker')
+        return mode
+
+    def validate_runtime_env(self, value):
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return {}
+            try:
+                import json
+
+                value = json.loads(text)
+            except Exception as exc:
+                raise serializers.ValidationError(f'runtime_env 必须是 JSON 对象: {exc}')
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('runtime_env 必须是对象')
+        return value
 
     def validate_model_type(self, value):
         model_type = (value or '').strip().lower()
@@ -201,6 +256,24 @@ class ModelServiceSerializer(serializers.ModelSerializer):
             )
         attrs['inference_task'] = inference_task
 
+        runtime_mode = attrs.get('runtime_mode')
+        if runtime_mode is None and self.instance is not None:
+            runtime_mode = getattr(self.instance, 'runtime_mode', None)
+        runtime_mode = (runtime_mode or 'local').strip().lower()
+        if runtime_mode == 'docker':
+            from .docker_runtime import supports_docker_compose
+
+            if not supports_docker_compose(model_type):
+                raise serializers.ValidationError(
+                    {
+                        'runtime_mode': (
+                            f'{model_type} 无官方 docker-compose.yml，请使用本地进程模式 '
+                            '或在对应 example 目录按官方文档构建镜像'
+                        )
+                    }
+                )
+        attrs['runtime_mode'] = runtime_mode
+
         model_name = attrs.get('model_name')
         if model_name is None and self.instance is not None:
             model_name = getattr(self.instance, 'model_name', None)
@@ -216,11 +289,63 @@ class ModelServiceSerializer(serializers.ModelSerializer):
                 effective_model_file = getattr(self.instance, 'model_file', None)
             if selected_model_name == 'custom' and not effective_model_file:
                 raise serializers.ValidationError({'model_file': 'YOLO 选择自定义模型时，必须上传模型文件'})
+            if selected_model_name not in {'all', '*', 'custom'} and not effective_model_file:
+                import re
+
+                if not re.match(r'^[a-zA-Z0-9][a-zA-Z0-9._\-]*$', model_name):
+                    raise serializers.ValidationError(
+                        {'model_name': '模型名称格式无效，请使用 Ultralytics 支持的预训练名（如 yolo11m-cls）'}
+                    )
+
+        runtime_env = attrs.get('runtime_env')
+        if runtime_env is None and self.instance is not None:
+            runtime_env = getattr(self.instance, 'runtime_env', None)
+        attrs['runtime_env'] = sanitize_runtime_env(model_type, runtime_env)
+
+        if self.instance is not None:
+            if 'is_shared' in attrs and attrs['is_shared'] != self.instance.is_shared:
+                raise serializers.ValidationError({'is_shared': '共享属性创建后不可修改'})
+            if 'auto_stop_enabled' in attrs and attrs['auto_stop_enabled'] != self.instance.auto_stop_enabled:
+                raise serializers.ValidationError({'auto_stop_enabled': '自动停服策略创建后不可修改'})
 
         return attrs
 
+    def validate_source_project_id(self, value):
+        if value in (None, ''):
+            return None
+        request = self.context.get('request')
+        organization_id = getattr(getattr(request, 'user', None), 'active_organization_id', None)
+        if not organization_id:
+            return value
+        from projects.models import Project
+
+        project = Project.objects.filter(id=value, organization_id=organization_id).first()
+        if not project:
+            raise serializers.ValidationError('来源任务不存在或不属于当前组织')
+        existing_count = ModelService.objects.filter(
+            organization_id=organization_id,
+            source_project_id=value,
+        ).count()
+        if self.instance is None and existing_count >= MAX_TASK_CREATED_SERVICES:
+            raise serializers.ValidationError(
+                f'每个任务最多创建 {MAX_TASK_CREATED_SERVICES} 个预标注模型服务'
+            )
+        return value
+
     def create(self, validated_data):
         validated_data.pop('remove_model_file', None)
+        source_project_id = validated_data.pop('source_project_id', None)
+        is_shared = bool(validated_data.pop('is_shared', False))
+        auto_stop_enabled = validated_data.pop('auto_stop_enabled', None)
+
+        if source_project_id:
+            validated_data['source_project_id'] = source_project_id
+            validated_data['is_shared'] = is_shared
+            validated_data['auto_stop_enabled'] = True if auto_stop_enabled is None else bool(auto_stop_enabled)
+        else:
+            validated_data['is_shared'] = is_shared
+            validated_data['auto_stop_enabled'] = False if auto_stop_enabled is None else bool(auto_stop_enabled)
+
         return super().create(validated_data)
 
     def update(self, instance, validated_data):

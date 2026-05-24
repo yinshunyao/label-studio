@@ -2,29 +2,20 @@ title: 内容审核
 type: community
 group: Natural Language Processing
 image: /static/templates/content-moderation.png
-details: |
-  <h1>内容审核</h1>
-  <dl>
-    <dt>行业应用</dt>
-    <dd>social media platforms, online communities, forum moderation, chat moderation, user-generated content, comment filtering, gaming chat, livestream chat, trust and safety, content policy, community guidelines, child safety, hate speech detection, harassment detection, cyberbullying, disinformation, automated moderation, human-in-the-loop</dd>
-    <dt>领域术语</dt>
-    <dd>NLP, toxic content detection, profanity filtering</dd>
-  </dl>
-config: |
-  <View>
-    <Text name="text" value="$text"/>
-
-    <Choices name="content_moderation" toName="text" choice="multiple" showInline="false">
-      <Choice value="有毒" background="red"/>
-      <Choice value="严重有毒" background="brown"/>
-      <Choice value="淫秽" background="green"/>
-      <Choice value="威胁" background="blue"/>
-      <Choice value="侮辱" background="orange"/>
-      <Choice value="仇恨" background="grey"/>
-    </Choices>
-
-    <View style="margin: var(--spacing-tight); box-shadow: 0 4px 8px rgba(var(--color-neutral-shadow-raw) / 10%); padding: var(--spacing-tight) var(--spacing-base); border-radius: var(--corner-radius-small); background-color: var(--color-neutral-background); border: 1px solid var(--color-neutral-border);">
-      <Header value="请提供额外评论"/>
-      <TextArea name="comments" toName="text" required="false"/>
-    </View>
-  </View>
+details: "<h1>内容审核</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>social media platforms, online\
+  \ communities, forum moderation, chat moderation, user-generated content, comment\
+  \ filtering, gaming chat, livestream chat, trust and safety, content policy, community\
+  \ guidelines, child safety, hate speech detection, harassment detection, cyberbullying,\
+  \ disinformation, automated moderation, human-in-the-loop</dd>\n  <dt>领域术语</dt>\n\
+  \  <dd>NLP, toxic content detection, profanity filtering</dd>\n</dl>\n"
+config: "<View>\n  <Text name=\"text\" value=\"$text\"/>\n\n  <Choices name=\"content_moderation\"\
+  \ toName=\"text\" choice=\"multiple\" showInline=\"false\">\n    <Choice value=\"\
+  有毒\" background=\"red\"/>\n    <Choice value=\"严重有毒\" background=\"brown\"/>\n \
+  \   <Choice value=\"淫秽\" background=\"green\"/>\n    <Choice value=\"威胁\" background=\"\
+  blue\"/>\n    <Choice value=\"侮辱\" background=\"orange\"/>\n    <Choice value=\"\
+  仇恨\" background=\"grey\"/>\n  </Choices>\n\n  <View style=\"margin: var(--spacing-tight);\
+  \ box-shadow: 0 4px 8px rgba(var(--color-neutral-shadow-raw) / 10%); padding: var(--spacing-tight)\
+  \ var(--spacing-base); border-radius: var(--corner-radius-small); background-color:\
+  \ var(--color-neutral-background); border: 1px solid var(--color-neutral-border);\"\
+  >\n    <Header value=\"请提供额外评论\"/>\n    <TextArea name=\"comments\" toName=\"text\"\
+  \ required=\"false\"/>\n  </View>\n</View>"
