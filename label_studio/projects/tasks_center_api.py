@@ -1279,19 +1279,29 @@ def get_template_config_by_id(template_id):
     根据模板ID获取模板配置XML
     
     Args:
-        template_id: 模板ID（通常是模板的title）
+        template_id: 模板 template_key、title、name 或历史别名
     
     Returns:
         str: 模板的XML配置，如果找不到则返回None
     """
+    if not template_id or not str(template_id).strip():
+        return None
     try:
+        from projects.template_prompts import find_system_template_yaml
+
+        _, config = find_system_template_yaml(str(template_id).strip())
+        if config:
+            template_config = config.get('config')
+            if isinstance(template_config, str) and template_config.strip():
+                return template_config
+
         templates_data = read_templates_and_groups()
         templates = templates_data.get('templates', [])
-        
+        lookup = str(template_id).strip()
         for template in templates:
-            if template.get('title') == template_id or template.get('name') == template_id:
+            if template.get('title') == lookup or template.get('name') == lookup:
                 return template.get('config', '')
-        
+
         logger.warning(f"Template {template_id} not found")
         return None
     except Exception as e:
@@ -2980,6 +2990,8 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
         
         # 处理label_config：优先使用前端提供的完整配置，否则从模板生成（有标签则合并，无标签则用模板默认）
         label_config = data.get('label_config') or (request.data.get('label_config') or None)
+        if isinstance(label_config, str) and not label_config.strip():
+            label_config = None
         if not label_config and template_id:
             # 仅选择模板、未自定义标签时，也使用模板的默认配置，确保 config_has_control_tags 为 True
             template_config = get_template_config_by_id(template_id)
@@ -3941,6 +3953,22 @@ class TaskPreAnnotatePromptRetrieveAPI(generics.GenericAPIView):
     def get(self, request, pk):
         project = self.get_object()
         prompt = project.pre_annotate_system_prompt or ''
+        if not prompt.strip():
+            task_config = (
+                project.task_config_draft
+                if project.is_draft
+                else (project.task_config or project.task_config_draft or {})
+            )
+            template_id = None
+            if isinstance(task_config, dict):
+                template_id = task_config.get('template_id') or task_config.get('template_name')
+            if _maybe_init_pre_annotate_prompt_for_task(
+                project,
+                template_id,
+                project.label_config or '',
+            ):
+                project.save(update_fields=['pre_annotate_system_prompt'])
+                prompt = project.pre_annotate_system_prompt or ''
         return Response({
             'pre_annotate_system_prompt': prompt,
             'generated': bool(prompt.strip()),
@@ -3986,6 +4014,28 @@ class AnnotatorsListAPI(generics.ListAPIView):
         ).values('id', 'username', 'first_name', 'last_name')
         
         return Response(list(users))
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='获取预标注可选千问大模型列表',
+    description='从 DashScope OpenAI 兼容接口在线拉取当前账号可用模型，供任务配置选择',
+    responses={
+        200: OpenApiResponse(description='模型列表'),
+    },
+)
+class PreannotationLlmModelsListAPI(generics.GenericAPIView):
+    """预标注大模型下拉选项（DashScope /v1/models）"""
+
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def get(self, request, *args, **kwargs):
+        from pre_annotate.dashscope_models import list_preannotation_llm_models
+
+        force_refresh = str(request.query_params.get('refresh', '')).lower() in ('1', 'true', 'yes')
+        payload = list_preannotation_llm_models(force_refresh=force_refresh)
+        return Response(payload)
 
 
 @extend_schema(

@@ -46,6 +46,7 @@ export const API_CONFIG = {
     "tasks-center-system-templates-export": "GET:/tasks-center/system-templates/export",
     "tasks-center-system-templates-import": "POST:/tasks-center/system-templates/import",
     "tasks-center-annotators": "/tasks-center/annotators",
+    "tasks-center-preannotation-llm-models": "/tasks-center/preannotation-llm-models",
     "tasks-center-reviewers": "/tasks-center/reviewers",
     "tasks-center-quality-checkers": "/tasks-center/quality-checkers",
     "tasks-center-all-users-for-members": "/tasks-center/all-users-for-members",

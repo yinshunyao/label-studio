@@ -23,25 +23,16 @@ const STEPS = [
   { id: 4, title: "质量配置", description: "配置质检规则与审核流程，确保标注成果质量合规（*为必填项）" },
 ];
 
-// 阿里千问大模型选项列表（参考 https://help.aliyun.com/zh/model-studio/models）
-// 分为视觉理解模型（VL，适用于图像/视频预标注）和文本生成模型（适用于文本预标注）
-const QWEN_MODEL_OPTIONS = [
-  // 视觉理解模型（千问VL系列）
-  { value: "qwen-vl-max", label: "千问VL-Max（视觉理解，效果最强）", group: "视觉理解模型" },
-  { value: "qwen-vl-max-latest", label: "千问VL-Max（最新版）", group: "视觉理解模型" },
-  { value: "qwen-vl-plus", label: "千问VL-Plus（视觉理解，均衡）", group: "视觉理解模型" },
-  { value: "qwen-vl-plus-latest", label: "千问VL-Plus（最新版）", group: "视觉理解模型" },
-  { value: "qwen2.5-vl-72b-instruct", label: "千问2.5-VL-72B（开源版）", group: "视觉理解模型" },
-  { value: "qwen2.5-vl-32b-instruct", label: "千问2.5-VL-32B（开源版）", group: "视觉理解模型" },
-  { value: "qwen2.5-vl-7b-instruct", label: "千问2.5-VL-7B（开源版）", group: "视觉理解模型" },
-  // 文本生成模型（千问系列）
-  { value: "qwen-max", label: "千问Max（复杂任务，能力最强）", group: "文本生成模型" },
-  { value: "qwen-max-latest", label: "千问Max（最新版）", group: "文本生成模型" },
-  { value: "qwen-plus", label: "千问Plus（效果、速度、成本均衡）", group: "文本生成模型" },
-  { value: "qwen-plus-latest", label: "千问Plus（最新版）", group: "文本生成模型" },
-  { value: "qwen-turbo", label: "千问Turbo（简单任务，速度快）", group: "文本生成模型" },
-  { value: "qwen-turbo-latest", label: "千问Turbo（最新版）", group: "文本生成模型" },
-  { value: "qwen-long", label: "千问Long（超长文本处理）", group: "文本生成模型" },
+// 千问大模型兜底列表（DashScope 在线拉取失败时使用）
+const FALLBACK_QWEN_MODEL_OPTIONS = [
+  { value: "qwen-vl-max", label: "qwen-vl-max", group: "视觉理解模型" },
+  { value: "qwen-vl-plus", label: "qwen-vl-plus", group: "视觉理解模型" },
+  { value: "qwen3-vl-plus", label: "qwen3-vl-plus", group: "视觉理解模型" },
+  { value: "qwen-max", label: "qwen-max", group: "文本生成模型" },
+  { value: "qwen-plus", label: "qwen-plus", group: "文本生成模型" },
+  { value: "qwen-turbo", label: "qwen-turbo", group: "文本生成模型" },
+  { value: "qwen-long", label: "qwen-long", group: "文本生成模型" },
+  { value: "qwen-flash", label: "qwen-flash", group: "文本生成模型" },
 ];
 const SMALL_MODEL_MANUAL_VALUE = "__manual_input__";
 const SMALL_MODEL_CREATE_NEW_VALUE = "__create_new_service__";
@@ -1876,6 +1867,9 @@ const Step3Annotation = ({
   const [promptActionLoading, setPromptActionLoading] = useState(false);
   const [preAnnotatePrompt, setPreAnnotatePrompt] = useState("");
   const [selectableModelServices, setSelectableModelServices] = useState([]);
+  const [llmModelOptions, setLlmModelOptions] = useState(FALLBACK_QWEN_MODEL_OPTIONS);
+  const [llmModelsLoading, setLlmModelsLoading] = useState(false);
+  const [llmModelsMeta, setLlmModelsMeta] = useState({ source: "fallback", error: null });
   const [testingSmallModelApi, setTestingSmallModelApi] = useState(false);
   const [inlineModelWizardOpen, setInlineModelWizardOpen] = useState(false);
   const [inlineModelWizardServiceId, setInlineModelWizardServiceId] = useState(null);
@@ -2372,6 +2366,39 @@ const Step3Annotation = ({
     }
   }, [api, resolvedTaskId]);
 
+  const loadPreannotationLlmModels = React.useCallback(async (refresh = false) => {
+    setLlmModelsLoading(true);
+    try {
+      const response = await api.callApi("tasks-center-preannotation-llm-models", {
+        params: refresh ? { refresh: "1" } : {},
+        suppressError: true,
+      });
+      const payload = response?.response || response || {};
+      const models = Array.isArray(payload.models) ? payload.models : [];
+      if (models.length) {
+        setLlmModelOptions(models);
+      } else {
+        setLlmModelOptions(FALLBACK_QWEN_MODEL_OPTIONS);
+      }
+      setLlmModelsMeta({
+        source: payload.source || "fallback",
+        error: payload.error || null,
+      });
+    } catch (error) {
+      console.error("Failed to load DashScope LLM models:", error);
+      setLlmModelOptions(FALLBACK_QWEN_MODEL_OPTIONS);
+      setLlmModelsMeta({ source: "fallback", error: "拉取模型列表失败，已使用内置兜底列表" });
+    } finally {
+      setLlmModelsLoading(false);
+    }
+  }, [api]);
+
+  React.useEffect(() => {
+    if (formData.preannotation_enabled && formData.preannotation_llm_enabled !== false) {
+      loadPreannotationLlmModels(false);
+    }
+  }, [formData.preannotation_enabled, formData.preannotation_llm_enabled, loadPreannotationLlmModels]);
+
   React.useEffect(() => {
     if (formData.preannotation_enabled && formData.preannotation_small_model_enabled) {
       loadSelectableModelServices();
@@ -2415,6 +2442,19 @@ const Step3Annotation = ({
     { value: SMALL_MODEL_CREATE_NEW_VALUE, label: "新建预标注模型服务…" },
     { value: SMALL_MODEL_MANUAL_VALUE, label: "手工输入 API" },
   ];
+
+  const llmModelOptionsWithSelection = useMemo(() => {
+    const options = [...(llmModelOptions || [])];
+    const current = formData.preannotation_model;
+    if (current && !options.some((item) => item.value === current)) {
+      options.unshift({
+        value: current,
+        label: `${current}（不在最新列表）`,
+        group: "当前已选",
+      });
+    }
+    return options;
+  }, [llmModelOptions, formData.preannotation_model]);
 
   const isManualSmallModelInput =
     !formData.preannotation_small_model_service_id ||
@@ -2809,13 +2849,22 @@ const Step3Annotation = ({
                     <Select
                       value={formData.preannotation_model}
                       onChange={(value) => updateFormData("preannotation_model", value)}
-                      options={QWEN_MODEL_OPTIONS}
-                      placeholder="请选择预标注模型"
+                      options={llmModelOptionsWithSelection}
+                      placeholder={llmModelsLoading ? "正在拉取可用模型…" : "请选择预标注模型"}
                       className={cn("task-config-wizard").elem("select-standard").toClassName()}
                       triggerClassName={cn("task-config-wizard").elem("template-select-trigger").toClassName()}
-                      disabled={readOnly}
+                      disabled={readOnly || llmModelsLoading}
                     />
                   </div>
+                  <button
+                    type="button"
+                    className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()} ${cn("task-config-wizard").elem("preannotate-inline-action-btn").toClassName()}`}
+                    onClick={() => loadPreannotationLlmModels(true)}
+                    disabled={readOnly || llmModelsLoading}
+                    title="从 DashScope 重新拉取当前账号可用模型"
+                  >
+                    {llmModelsLoading ? "刷新中…" : "刷新模型"}
+                  </button>
                   <button
                     type="button"
                     className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()} ${cn("task-config-wizard").elem("preannotate-inline-action-btn").toClassName()}`}
@@ -2824,6 +2873,15 @@ const Step3Annotation = ({
                   >
                     {promptActionLoading ? "准备中…" : "生成提示词"}
                   </button>
+                </div>
+                <div style={{ color: "#666", marginTop: 6, fontSize: 12 }}>
+                  {llmModelsMeta.source === "dashscope_api"
+                    ? "模型列表来自 DashScope 在线查询（已过滤预标注相关千问模型）"
+                    : "模型列表为内置兜底；请配置 DASHSCOPE_API_KEY 后点击「刷新模型」"}
+                  {llmModelsMeta.error ? `；${llmModelsMeta.error}` : ""}
+                  {formData.preannotation_model
+                    && !llmModelOptions.some((item) => item.value === formData.preannotation_model)
+                    && `；当前选中「${formData.preannotation_model}」不在最新列表中，建议重新选择`}
                 </div>
               </div>
             )}

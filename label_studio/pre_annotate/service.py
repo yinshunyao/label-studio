@@ -61,6 +61,8 @@ def start_service():
     else:
         logger.info("[预标注服务] 当前为非主线程，跳过 signal 注册")
 
+    _recover_stale_processing_on_service_start()
+
     while not _stop_event.is_set():
         try:
             _poll_and_process()
@@ -85,6 +87,28 @@ def _signal_handler(signum, frame):
     """信号处理函数"""
     logger.info(f"[预标注服务] 收到信号 {signum}，准备停止...")
     stop_service()
+
+
+def _recover_stale_processing_on_service_start():
+    """
+    服务进程/线程启动时一次性恢复遗留 processing 子任务。
+    不在每个项目 worker 启动时重复执行，避免并发 worker 互相重置状态。
+    """
+    from projects.models import Project
+    from projects.choices import ProjectStatusChoices
+    from pre_annotate.worker import recover_stale_processing_tasks
+
+    project_ids = Project.objects.filter(
+        project_status=ProjectStatusChoices.PRE_ANNOTATING,
+    ).values_list('id', flat=True)
+    total = 0
+    for project_id in project_ids:
+        total += recover_stale_processing_tasks(project_id)
+    if total:
+        logger.warning(
+            "[预标注服务] 启动恢复：共 %s 个遗留 processing 子任务已回退为 pending",
+            total,
+        )
 
 
 def _poll_and_process():
@@ -302,7 +326,22 @@ def notify_new_project(project_id: int):
 
     当项目进入预标注状态时，可以调用此函数立即触发处理，
     而不需要等待下一次轮询。
+
+    若预标注由独立子进程负责（spawn 模式），Web 进程内不得再启动 worker，
+    否则与子进程轮询重复，导致同一子任务被调用两次大模型。
     """
+    try:
+        from pre_annotate.startup import is_subprocess_service_running
+
+        if is_subprocess_service_running():
+            logger.info(
+                "[预标注服务] notify 项目 %s：独立服务进程已运行，由子进程轮询处理（跳过 Web 内线程）",
+                project_id,
+            )
+            return
+    except Exception as exc:
+        logger.debug("[预标注服务] notify 子进程检测失败，继续本进程内调度: %s", exc)
+
     # 新项目通知时，清除之前可能存在的失败记录和放弃标记
     with _thread_lock:
         _thread_fail_counts.pop(project_id, None)

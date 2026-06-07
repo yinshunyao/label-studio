@@ -4,6 +4,9 @@ node_modules
 __pycache__
 .local/
 
+# macOS AppleDouble resource fork sidecars (e.g. ._config.yml on external volumes)
+._*
+
 # docs
 __generated__
 \#$

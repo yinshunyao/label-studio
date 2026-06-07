@@ -500,6 +500,10 @@ def collect_versions(force=False):
 
     result.update(settings.COLLECT_VERSIONS(result=result))
 
+    from core.utils.deploy_version import apply_deploy_version_overrides
+
+    apply_deploy_version_overrides(result)
+
     for key in result:
         if 'message' in result[key] and len(result[key]['message']) > 70:
             result[key]['message'] = result[key]['message'][0:70] + ' ...'

@@ -1357,9 +1357,7 @@ class DatasetViewSet(viewsets.ModelViewSet):
         fmt_slug = DataExport._normalize_export_format_for_filename(export_type)
         ts = datetime.now().strftime('%Y-%m-%d-%H-%M')
         base = _sanitize_dataset_export_basename(dataset.name)
-        _root, ext = os.path.splitext(filename or '')
-        if not ext:
-            ext = '.zip' if 'zip' in (content_type or '') else '.json'
+        ext = DataExport.resolve_download_extension(export_type, content_type=content_type, generated_filename=filename)
         new_filename = f'{base}_{fmt_slug}_{ts}{ext}'
 
         r = FileResponse(export_file, as_attachment=True, content_type=content_type, filename=new_filename)

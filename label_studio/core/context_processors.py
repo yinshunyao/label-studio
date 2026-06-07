@@ -2,6 +2,7 @@
 """
 from core.feature_flags import all_flags
 from core.utils.common import collect_versions
+from core.utils.deploy_version import backend_commit_for_template
 from django.conf import settings as django_settings
 
 
@@ -23,10 +24,7 @@ def settings(request):
     versions['dm2']['commit'] = versions['dm2'].get('commit', os_release)[0:6]
 
     versions['backend'] = {}
-    if 'label-studio-os-backend' in versions:
-        versions['backend']['commit'] = versions['label-studio-os-backend'].get('commit', 'none')[0:6]
-    if 'label-studio-enterprise-backend' in versions:
-        versions['backend']['commit'] = versions['label-studio-enterprise-backend'].get('commit', 'none')[0:6]
+    versions['backend']['commit'] = backend_commit_for_template(versions)
 
     feature_flags = {}
     if hasattr(request, 'user'):

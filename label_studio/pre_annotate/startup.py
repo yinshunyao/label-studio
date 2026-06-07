@@ -159,3 +159,12 @@ def _cleanup_service():
 def is_service_running() -> bool:
     """检查预标注服务是否在运行"""
     return _is_service_alive()
+
+
+def is_subprocess_service_running() -> bool:
+    """预标注是否由独立子进程负责（Web 进程不应再启动 worker 线程）。"""
+    return _service_mode == 'process' and _service_process is not None and _service_process.is_alive()
+
+
+def get_service_mode() -> Optional[str]:
+    return _service_mode

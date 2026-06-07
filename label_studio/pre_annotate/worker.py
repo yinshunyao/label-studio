@@ -15,6 +15,7 @@
 """
 
 import copy
+import json
 import random
 import logging
 import os
@@ -241,6 +242,12 @@ def process_pre_annotation_for_project(project_id: int):
     # 获取 API Key
     import os
     api_key = task_config.get('preannotation_api_key') or os.environ.get('DASHSCOPE_API_KEY') or os.environ.get('OPENAI_API_KEY')
+    api_base = (
+        task_config.get('preannotation_api_base')
+        or task_config.get('preannotation_base_url')
+        or os.environ.get('PREANNOTATION_API_BASE')
+        or ''
+    ).strip() or None
 
     predictor = None
     model_name = ''
@@ -257,6 +264,7 @@ def process_pre_annotation_for_project(project_id: int):
             host_url=host_url,
             model=model_name,
             api_key=api_key,
+            base_url=api_base,
             data_root_dir=data_root_dir,
         )
 
@@ -272,8 +280,7 @@ def process_pre_annotation_for_project(project_id: int):
         f"llm_model={model_name or '-'}, small_api={small_model_api_url or '-'}"
     )
 
-    # 服务重启恢复：将遗留的 processing 子任务回退为 pending，避免重启后无法继续。
-    _recover_stale_processing_tasks(project_id)
+    # 遗留 processing 子任务仅在预标注服务进程启动时统一恢复（见 service.start_service）
 
     # 分批处理
     total_processed = 0
@@ -302,6 +309,18 @@ def process_pre_annotation_for_project(project_id: int):
 
             pending_list = list(pending_tasks)
             if not pending_list:
+                processing_left = Task.objects.filter(
+                    project_id=project_id,
+                    pre_annotate_status=PreAnnotateStatusChoices.PROCESSING,
+                ).count()
+                if processing_left:
+                    logger.warning(
+                        "[预标注] 项目 %s 无 pending 子任务但仍有 %s 个 processing，"
+                        "可能与其他 worker 并发，本线程退出且不切换项目状态",
+                        project_id,
+                        processing_left,
+                    )
+                    return
                 logger.info(f"[预标注] 项目 {project_id} 没有更多待处理子任务")
                 break
 
@@ -433,14 +452,14 @@ def _process_single_task(
         )
         return False
 
-    # 提取图片路径
-    image_input = _extract_image_from_task(task)
-    if not image_input:
-        logger.warning(f"[预标注] 任务 {task.id} 无法提取图片路径")
+    # 提取待标注输入（图片或文本）
+    task_input, input_kind = _extract_task_input(task)
+    if not task_input:
+        logger.warning(f"[预标注] 任务 {task.id} 无法提取待标注输入")
         with _sqlite_write_context():
             Task.objects.filter(pk=task.pk).update(
                 pre_annotate_status=PreAnnotateStatusChoices.FAILED,
-                pre_annotate_error="无法从任务数据中提取图片路径",
+                pre_annotate_error="无法从任务数据中提取待标注内容（图片或文本）",
             )
         return False
 
@@ -459,7 +478,7 @@ def _process_single_task(
             errors = []
             if llm_enabled and predictor is not None:
                 try:
-                    llm_result = predictor.predict(image_input)
+                    llm_result = predictor.predict(task_input, input_kind=input_kind)
                     if isinstance(llm_result, list):
                         result.extend(llm_result)
                 except Exception as e:
@@ -508,25 +527,43 @@ def _process_single_task(
                 except Exception as e:
                     errors.append(f"小模型调用失败: {e}")
 
+            if errors and result:
+                logger.warning(
+                    "[预标注] 任务 %s 部分模型失败但已有结果: %s",
+                    task.id,
+                    "; ".join(errors),
+                )
             if not result and errors:
                 raise RuntimeError("; ".join(errors))
 
-            from pre_annotate.result_utils import normalize_prediction_result_scores
+            from pre_annotate.result_utils import (
+                normalize_prediction_result_scores,
+                normalize_text_span_offsets,
+            )
 
             result = normalize_prediction_result_scores(result)
+            if input_kind == 'text':
+                result = normalize_text_span_offsets(
+                    result,
+                    label_config=getattr(project, 'label_config', '') or '',
+                    task_data=task.data or {},
+                    fallback_text=task_input or '',
+                )
+            image_input = task_input if input_kind == "image" else None
             result = _sanitize_prediction_results(
                 result=result,
                 image_input=image_input,
                 host_url=host_url,
                 data_root_dir=data_root_dir,
             )
-            result = _restore_prediction_to_original_image_coords(
-                result=result,
-                image_input=image_input,
-                host_url=host_url,
-                data_root_dir=data_root_dir,
-                inference_image_mode=PRE_ANNOTATE_IMAGE_MODE,
-            )
+            if input_kind == "image":
+                result = _restore_prediction_to_original_image_coords(
+                    result=result,
+                    image_input=image_input,
+                    host_url=host_url,
+                    data_root_dir=data_root_dir,
+                    inference_image_mode=PRE_ANNOTATE_IMAGE_MODE,
+                )
 
             # 推理后、回写前再次检查，防止重置后继续落库
             if not _is_project_pre_annotating(project):
@@ -596,10 +633,9 @@ def _process_single_task(
     return False
 
 
-def _recover_stale_processing_tasks(project_id: int) -> int:
+def recover_stale_processing_tasks(project_id: int) -> int:
     """
-    重启恢复：将“处理中”状态回退到“待处理”。
-    场景：服务进程异常退出/重启后，遗留 processing 任务不会被当前查询条件抓取。
+    将遗留的 processing 子任务回退为 pending（仅应在预标注服务启动时调用）。
     """
     from tasks.models import Task
     from tasks.choices import PreAnnotateStatusChoices
@@ -613,52 +649,214 @@ def _recover_stale_processing_tasks(project_id: int) -> int:
 
     if updated:
         logger.warning(
-            "[预标注] 项目 %s 检测到 %s 个遗留 processing 任务，已回退为 pending 并继续处理",
+            "[预标注] 项目 %s 检测到 %s 个遗留 processing 任务，已回退为 pending",
             project_id,
             updated,
         )
     return updated
 
 
-def _extract_image_from_task(task) -> Optional[str]:
-    """
-    从子任务的 data 字段中提取图片路径。
+def _recover_stale_processing_tasks(project_id: int) -> int:
+    """兼容旧调用名。"""
+    return recover_stale_processing_tasks(project_id)
 
-    task.data 格式可能为：
-    - {"image": "local-storage://..."}
-    - {"image": "http://..."}
-    - {"data_file": "local-storage://..."}
-    等
+
+# 与 core.label_config.extract_data_types / 数据列表 project.data_types 对齐的对象标签分类
+_MEDIA_OBJECT_TAGS = frozenset({'Image', 'Video', 'Audio', 'AudioPlus'})
+_TEXT_OBJECT_TAGS = frozenset({'Text', 'HyperText', 'Paragraphs', 'List', 'Chat', 'Table', 'PDF'})
+# 任务构建时写入的元数据字段，非标注界面绑定字段，不参与预标注输入提取
+_TASK_DATA_META_KEYS = frozenset({
+    'data_file',
+    'file_suffix',
+    'text_render_type',
+    'data_file_content',
+    'markdown_text',
+    'code_text',
+    'code_language',
+})
+_LEGACY_IMAGE_FIELD_KEYS = ('image', 'img', 'photo', 'picture')
+
+
+def _get_labeled_data_types(label_config: str) -> dict[str, str]:
+    """与 project.data_types、数据列表列定义同源：从 label_config 解析字段→对象标签类型。"""
+    if not label_config or not str(label_config).strip():
+        return {}
+    try:
+        from core.label_config import extract_data_types
+
+        return extract_data_types(label_config) or {}
+    except Exception as exc:
+        logger.debug('[预标注] 解析 label_config data_types 失败: %s', exc)
+        return {}
+
+
+def _classify_object_tag(tag_type: str) -> str:
+    """返回 ``media``、``text`` 或 ``other``。"""
+    normalized = str(tag_type or '').strip()
+    if normalized in _MEDIA_OBJECT_TAGS:
+        return 'media'
+    if normalized in _TEXT_OBJECT_TAGS:
+        return 'text'
+    return 'other'
+
+
+def _extract_task_input(task) -> tuple[Optional[str], str]:
+    """
+    从子任务 data 与标注界面定义中提取待标注输入。
+    字段解析与数据列表、标注页一致，复用 ``extract_data_types(label_config)``。
+
+    :return: (input_value, input_kind)，input_kind 为 ``image``、``text`` 或空字符串
     """
     data = task.data or {}
-
-    # 优先查找 image 字段
-    for key in ['image', 'img', 'photo', 'picture', 'data_file']:
-        value = data.get(key)
-        if value and isinstance(value, str):
-            return value
-
-    # 如果没有标准字段，尝试从 label_config 解析 object tag 的 value
+    label_config = ''
     try:
         project = task.project
         if project and project.label_config:
-            import re
-            # 提取 Image tag 的 value 属性，如 value="$image"
-            match = re.search(r'<Image[^>]+value=["\']\$([^"\']+)["\']', project.label_config, re.IGNORECASE)
-            if match:
-                field_name = match.group(1)
-                value = data.get(field_name)
-                if value and isinstance(value, str):
-                    return value
+            label_config = project.label_config
     except Exception:
         pass
 
-    # 最后尝试返回 data 中的第一个字符串值
-    for key, value in data.items():
-        if isinstance(value, str) and _is_media_like_value(value):
-            return value
+    data_types = _get_labeled_data_types(label_config)
+    if data_types:
+        media_value = _extract_media_input_from_typed_fields(data, data_types)
+        if media_value:
+            return media_value, 'image'
 
+        text_value = _extract_text_input_from_typed_fields(data, data_types)
+        if text_value:
+            return text_value, 'text'
+
+        other_value = _extract_other_input_from_typed_fields(data, data_types)
+        if other_value:
+            return other_value, 'text'
+
+        return None, ''
+
+    return _extract_task_input_legacy(data, label_config)
+
+
+def _extract_media_input_from_typed_fields(data: dict, data_types: dict[str, str]) -> Optional[str]:
+    for field_name, tag_type in data_types.items():
+        if _classify_object_tag(tag_type) != 'media':
+            continue
+        value = data.get(field_name)
+        if isinstance(value, str) and value.strip() and _is_media_like_value(value):
+            return value.strip()
     return None
+
+
+def _extract_text_input_from_typed_fields(data: dict, data_types: dict[str, str]) -> Optional[str]:
+    text_parts: list[str] = []
+    for field_name, tag_type in data_types.items():
+        if _classify_object_tag(tag_type) != 'text':
+            continue
+        formatted = _format_field_value_for_llm(data.get(field_name))
+        if formatted:
+            text_parts.append(f'[{field_name}]\n{formatted}')
+    if text_parts:
+        return '\n\n'.join(text_parts)
+    return None
+
+
+def _extract_other_input_from_typed_fields(data: dict, data_types: dict[str, str]) -> Optional[str]:
+    """TimeSeries / PointCloud 等：媒体 URL 走 image，否则序列化为文本。"""
+    for field_name, tag_type in data_types.items():
+        if _classify_object_tag(tag_type) != 'other':
+            continue
+        value = data.get(field_name)
+        if isinstance(value, str) and value.strip() and _is_media_like_value(value):
+            return value.strip()
+        formatted = _format_field_value_for_llm(value)
+        if formatted:
+            return f'[{field_name}]\n{formatted}'
+    return None
+
+
+def _extract_task_input_legacy(data: dict, label_config: str) -> tuple[Optional[str], str]:
+    """label_config 不可解析时的兼容逻辑。"""
+    for key in _LEGACY_IMAGE_FIELD_KEYS:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip() and _is_media_like_value(value):
+            return value.strip(), 'image'
+
+    if label_config:
+        match = re.search(r'<Image[^>]+value=["\']\$([^"\']+)["\']', label_config, re.IGNORECASE)
+        if match:
+            value = data.get(match.group(1))
+            if isinstance(value, str) and value.strip() and _is_media_like_value(value):
+                return value.strip(), 'image'
+
+    for key, value in data.items():
+        if key in _TASK_DATA_META_KEYS:
+            continue
+        if isinstance(value, str) and value.strip() and _is_media_like_value(value):
+            return value.strip(), 'image'
+
+    text_parts: list[str] = []
+    for field_name in _extract_labeled_object_fields(label_config, tuple(_TEXT_OBJECT_TAGS)):
+        formatted = _format_field_value_for_llm(data.get(field_name))
+        if formatted:
+            text_parts.append(f'[{field_name}]\n{formatted}')
+    if text_parts:
+        return '\n\n'.join(text_parts), 'text'
+
+    for key, value in data.items():
+        if key in _TASK_DATA_META_KEYS:
+            continue
+        if isinstance(value, str) and value.strip() and not _is_media_like_value(value):
+            return value.strip(), 'text'
+        formatted = _format_field_value_for_llm(value)
+        if formatted:
+            return formatted, 'text'
+
+    return None, ''
+
+
+def _format_field_value_for_llm(value) -> Optional[str]:
+    """将 task.data 字段格式化为可送入大模型的文本。"""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        return text or None
+    if isinstance(value, (dict, list)):
+        try:
+            return json.dumps(value, ensure_ascii=False, indent=2)
+        except (TypeError, ValueError):
+            return str(value)
+    if isinstance(value, (int, float, bool)):
+        return str(value)
+    return None
+
+
+def _extract_labeled_object_fields(label_config: str, tag_names: tuple[str, ...]) -> list[str]:
+    """从 label_config 解析指定对象标签绑定的 data 字段名（去重保序）。"""
+    fields: list[str] = []
+    seen: set[str] = set()
+    if not label_config:
+        return fields
+    for tag_name in tag_names:
+        pattern = rf'<{tag_name}[^>]*\svalue=["\']\$([^"\']+)["\']'
+        for match in re.finditer(pattern, label_config, flags=re.IGNORECASE):
+            field_name = match.group(1)
+            if field_name not in seen:
+                seen.add(field_name)
+                fields.append(field_name)
+    return fields
+
+
+def _extract_text_from_task(task) -> Optional[str]:
+    """兼容旧调用：仅返回文本类输入。"""
+    value, kind = _extract_task_input(task)
+    return value if kind == 'text' else None
+
+
+def _extract_image_from_task(task) -> Optional[str]:
+    """
+    从子任务的 data 字段中提取图片/媒体路径（与 label_config 对象标签一致）。
+    """
+    value, kind = _extract_task_input(task)
+    return value if kind == 'image' else None
 
 
 def _save_pre_annotation_result(task, result: list, pre_annotate_user, project):
@@ -737,26 +935,18 @@ def _is_media_like_value(value: str) -> bool:
 
 
 def _extract_object_value_fields(label_config: str) -> list[str]:
-    fields = []
-    if not label_config:
-        return fields
-    patterns = [
-        r'<Image[^>]*\svalue=["\']\$([^"\']+)["\']',
-        r'<Video[^>]*\svalue=["\']\$([^"\']+)["\']',
-        r'<Audio[^>]*\svalue=["\']\$([^"\']+)["\']',
-        r'<Text[^>]*\svalue=["\']\$([^"\']+)["\']',
-    ]
-    for pattern in patterns:
-        for match in re.finditer(pattern, label_config, flags=re.IGNORECASE):
-            fields.append(match.group(1))
-    # 去重保序
-    result = []
-    seen = set()
-    for item in fields:
-        if item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
+    """与数据列表列字段一致：返回 label_config 绑定的 task.data 字段名（去重保序）。"""
+    data_types = _get_labeled_data_types(label_config)
+    if data_types:
+        return list(data_types.keys())
+    media_tags = ('Image', 'Video', 'Audio')
+    text_tags = tuple(_TEXT_OBJECT_TAGS)
+    fields: list[str] = []
+    fields.extend(_extract_labeled_object_fields(label_config, media_tags))
+    for item in _extract_labeled_object_fields(label_config, text_tags):
+        if item not in fields:
+            fields.append(item)
+    return fields
 
 
 def _normalize_task_data_for_small_model(task_data: dict, label_config: str) -> dict:

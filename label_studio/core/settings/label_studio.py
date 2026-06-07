@@ -55,6 +55,9 @@ from label_studio.core.utils.common import collect_versions
 
 versions = collect_versions()
 
+if DEPLOY_VERSION:
+    logger.info('Deploy version override active: DEPLOY_VERSION=%s', DEPLOY_VERSION)
+
 # in Label Studio Community version, feature flags are always ON
 FEATURE_FLAGS_DEFAULT_VALUE = True
 # or if file is not set, default is using offline mode

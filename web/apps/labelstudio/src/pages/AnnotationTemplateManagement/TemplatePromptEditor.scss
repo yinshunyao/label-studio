@@ -1,0 +1,238 @@
+.template-prompt-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  &__sections {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    flex: 1;
+    min-height: 0;
+    align-content: start;
+  }
+
+  &_embedded {
+    gap: 0;
+
+    .template-prompt-editor__sections {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .template-prompt-editor__section {
+      flex-shrink: 0;
+    }
+
+    .template-prompt-editor__textarea {
+      flex: none;
+      min-height: 220px;
+      height: 280px;
+      max-height: 420px;
+    }
+  }
+
+  &_compact {
+    .template-prompt-editor__sections {
+      grid-template-columns: 1fr;
+      overflow-y: auto;
+      max-height: calc(100vh - 220px);
+    }
+
+    .template-prompt-editor__textarea {
+      flex: none;
+      min-height: 200px;
+      height: 240px;
+    }
+  }
+
+  &__section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    padding: 14px 16px;
+    border: 1px solid #e8ebf0;
+    border-radius: 8px;
+    background: #fafbfc;
+  }
+
+  &__section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  &__section-meta {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__section-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  &__section-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #1f2937;
+    line-height: 1.4;
+  }
+
+  &__badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 1.4;
+    font-weight: 500;
+
+    &_custom {
+      color: #1d4ed8;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+    }
+
+    &_default {
+      color: #6b7280;
+      background: #f3f4f6;
+      border: 1px solid #e5e7eb;
+    }
+  }
+
+  &__placeholders {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__placeholder-tag {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #374151;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+  }
+
+  &__hint-label {
+    margin: 0 0 4px;
+    font-size: 12px;
+    color: #6b7280;
+    line-height: 1.4;
+  }
+
+  &__textarea {
+    flex: 1;
+    min-height: 280px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px 14px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    background: #fff;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.55;
+    color: #111827;
+    resize: vertical;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+    &:focus {
+      outline: none;
+      border-color: #3b82f6;
+      box-shadow: 0 0 0 3px rgb(59 130 246 / 12%);
+    }
+
+    &::placeholder {
+      color: #9ca3af;
+    }
+  }
+
+  &__empty {
+    padding: 24px;
+    text-align: center;
+    color: #6b7280;
+  }
+
+  &__loading {
+    padding: 32px 16px;
+    text-align: center;
+    color: #6b7280;
+    font-size: 13px;
+  }
+
+  &__footer {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 8px;
+    flex-shrink: 0;
+  }
+
+  &__modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgb(0 0 0 / 45%);
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  &__modal {
+    background: var(--color-neutral-background, #fff);
+    border-radius: 8px;
+    width: min(960px, 100%);
+    max-height: calc(100vh - 48px);
+    display: flex;
+    flex-direction: column;
+    padding: 20px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 15%);
+  }
+
+  &__modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  &__modal-close {
+    border: none;
+    background: transparent;
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--color-neutral-content-subtle, #666);
+  }
+}

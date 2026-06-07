@@ -398,20 +398,20 @@ export const Tab = types
     setGridWidth(width) {
       self.gridWidth = width;
       self.gridPage = 1;
-      self.save();
+      self.save({ reload: false });
     },
 
     setGridHeight(height) {
       self.gridHeight = height;
       self.gridPage = 1;
-      self.save();
+      self.save({ reload: false });
     },
 
     setGridLayout(rows, cols) {
       self.gridHeight = rows;
       self.gridWidth = cols;
       self.gridPage = 1;
-      self.save();
+      self.save({ reload: false });
     },
 
     setGridPage(page) {

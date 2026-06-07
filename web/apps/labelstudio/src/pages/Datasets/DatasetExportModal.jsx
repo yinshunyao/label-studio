@@ -59,6 +59,41 @@ const localizeFormat = (format) => ({
   tags: format.tags?.map?.((tag) => TAG_ZH_BY_VALUE[tag] ?? tag),
 });
 
+const EXPORT_EXTENSION_BY_FORMAT = {
+  JSON: ".json",
+  JSON_MIN: ".json",
+  CSV: ".csv",
+  TSV: ".tsv",
+  ASR_MANIFEST: ".json",
+};
+
+const parseContentDispositionFilename = (disposition) => {
+  if (!disposition) return null;
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const quotedMatch = disposition.match(/filename="([^"]+)"/i);
+  if (quotedMatch?.[1]) return quotedMatch[1];
+  const plainMatch = disposition.match(/filename=([^;]+)/i);
+  return plainMatch?.[1]?.trim() || null;
+};
+
+const resolveTrainingExportFilename = (response, datasetName, exportFormat) => {
+  const fromCustomHeader = response?.headers?.get?.("filename");
+  const fromDisposition = parseContentDispositionFilename(response?.headers?.get?.("content-disposition"));
+  const resolved = (fromCustomHeader || fromDisposition || "").trim();
+  if (resolved) return resolved;
+
+  const safeBase = (datasetName || "dataset").trim() || "dataset";
+  const ext = EXPORT_EXTENSION_BY_FORMAT[exportFormat] || ".zip";
+  return `${safeBase}_${exportFormat}${ext}`;
+};
+
 const downloadBlob = (blob, filename) => {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -160,8 +195,8 @@ export const DatasetExportModal = ({ dataset, api, toast, onClose, rootClass }) 
       });
       if (response?.ok) {
         const blob = await response.blob();
-        const headerName = response.headers.get("filename");
-        downloadBlob(blob, headerName || `${dataset.name || "dataset"}_${currentFormat}.zip`);
+        const downloadName = resolveTrainingExportFilename(response, dataset.name, currentFormat);
+        downloadBlob(blob, downloadName);
         toast?.show({ message: "导出已开始下载", type: ToastType.success });
         onClose?.();
       } else {

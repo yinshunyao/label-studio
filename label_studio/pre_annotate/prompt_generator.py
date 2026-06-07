@@ -37,14 +37,55 @@ SYSTEM_PROMPT_TEMPLATE = """{role_definition}
 {format_instructions}
 
 ## 注意事项
-1. 坐标采用相对于全图的百分比方式（0-100）
+1. {coordinate_note}
 2. 严格按照上述 JSON 格式输出，不要输出其他任何文字说明或 markdown 标记
-3. 如果图片中没有检测到任何目标，返回空数组 []
+3. 如果样本中未识别到任何可标注目标，返回空数组 []
 4. 每个检测结果中的 from_name、to_name、type 必须与标注界面定义一致
-5. **每个标注项顶层必须包含 `score` 字段**：0~1 的浮点数，表示该条结果的置信度（如 `0.87`）；图像分类、检测框、关键点、分割等均须给出
+5. **每个标注项顶层必须包含 `score` 字段**：0~1 的浮点数，表示该条结果的置信度（如 `0.87`）；分类、检测框、关键点、分割等均须给出
 """
 
 SCORE_FIELD_NOTE = """- score: 必填，0~1 浮点数，表示该条标注结果的置信度（保留 2~4 位小数，如 0.87）"""
+
+# 文本 span（Labels / TextLabels）偏移规则，注入到格式说明前部
+SPAN_OFFSET_PREAMBLE = """**文本 span 字符偏移（Labels / TextLabels 必须严格遵守）**
+
+偏移针对**待标注完整原文**（与标注界面 Text 对象展示内容一致），规则如下：
+
+1. **计数方式**：从 0 开始；每个 Unicode 字符（含中文、英文、数字、标点、空格、换行）各占 1；与 Python `len()` / 字符串切片一致
+2. **边界语义**：`start` **包含**，`end` **不包含**（同 Python `原文[start:end]`）；片段长度恒为 `end - start`
+3. **`end` 不是最后一个字符的下标**：`end = start + len(value.text)`；例如 5 个字符的片段应满足 `end - start == 5`
+4. **`value.text` 必须一致**：每条结果输出前自检 `value.text === 原文[start:end]`（逐字相同）；不一致则修正偏移或删除该条
+5. **禁止猜测**：无法在原文中唯一定位时，不要编造 start/end；宁可少标注，不可偏移错误
+6. **多片段**：各 span 独立计算，均相对**同一份**完整原文，不要按句子或段落重新从 0 计数
+
+"""
+
+# Label Studio 对象标签（数据载体），用于判断模板是否具备可预标注的数据对象
+OBJECT_TAG_NAMES = (
+    'Image',
+    'Audio',
+    'Video',
+    'Text',
+    'HyperText',
+    'Paragraphs',
+    'TimeSeries',
+    'List',
+    'PointCloud',
+)
+
+# 已知控制标签（用于解析与格式说明；未列出的标签走通用兜底解析）
+KNOWN_CONTROL_TAG_NAMES = (
+    'RectangleLabels',
+    'PolygonLabels',
+    'BrushLabels',
+    'Labels',
+    'TextLabels',
+    'Choices',
+    'TextArea',
+    'KeyPointLabels',
+    'CuboidLabels',
+    'PointLabels',
+)
 
 # RectangleLabels 格式说明
 RECTANGLE_LABELS_FORMAT = """请以 JSON 数组格式输出标注结果，每个标注项的格式为：
@@ -117,6 +158,53 @@ BRUSH_LABELS_FORMAT = """请以 JSON 数组格式输出标注结果，每个标�
 - brushlabels: 标签数组，只能包含以下标签之一：{labels_list}
 {score_note}"""
 
+# Labels（文本 span / NER / 共指消解）格式说明
+LABELS_FORMAT = """请以 JSON 数组格式输出标注结果，每个文本 span 一项，格式为：
+```json
+[
+  {{
+    "from_name": "{from_name}",
+    "to_name": "{to_name}",
+    "type": "labels",
+    "score": 0.95,
+    "value": {{
+      "start": 2,
+      "end": 7,
+      "text": "示例片段",
+      "labels": ["{example_label}"]
+    }}
+  }}
+]
+```
+字段说明（`示例片段` 为 5 个字符时，必须满足 start=2、end=7，且原文[2:7] 等于该 text）：
+- start: 起始字符下标（含）
+- end: 结束字符下标（不含）
+- text: 必须与原文 `[start:end]` 完全一致
+- labels: 标签数组，只能包含以下标签之一：{labels_list}
+{score_note}"""
+
+# TextLabels 格式说明
+TEXTLABELS_FORMAT = """请以 JSON 数组格式输出标注结果，每个文本 span 一项，格式为：
+```json
+[
+  {{
+    "from_name": "{from_name}",
+    "to_name": "{to_name}",
+    "type": "textlabels",
+    "score": 0.95,
+    "value": {{
+      "start": 2,
+      "end": 7,
+      "text": "示例片段",
+      "textlabels": ["{example_label}"]
+    }}
+  }}
+]
+```
+字段说明同 Labels（start 含 / end 不含；text 与原文切片一致）。
+- textlabels: 标签数组，只能包含以下标签之一：{labels_list}
+{score_note}"""
+
 # Choices 格式说明
 CHOICES_FORMAT = """请以 JSON 数组格式输出标注结果，每个标注项的格式为：
 ```json
@@ -175,10 +263,99 @@ TEXTAREA_FORMAT = """请以 JSON 数组格式输出标注结果，每个标注�
 ]
 ```"""
 
+# CuboidLabels（3D 点云立方体框）格式说明
+CUBOID_LABELS_FORMAT = """请以 JSON 数组格式输出标注结果，每个 3D 立方体框一项，格式为：
+```json
+[
+  {{
+    "from_name": "{from_name}",
+    "to_name": "{to_name}",
+    "type": "cuboidlabels",
+    "score": 0.87,
+    "value": {{
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0,
+      "width": 2.5,
+      "height": 1.8,
+      "depth": 3.0,
+      "rotation": [0, 0, 0],
+      "cuboidlabels": ["{example_label}"]
+    }}
+  }}
+]
+```
+其中：
+- x, y, z: 立方体中心在点云场景坐标系中的位置（与点云渲染坐标一致，非百分比）
+- width, height, depth: 立方体沿各轴的尺寸（场景单位）
+- rotation: 绕 x/y/z 轴的旋转弧度数组 [rx, ry, rz]
+- cuboidlabels: 标签数组，只能包含以下标签之一：{labels_list}
+{score_note}"""
+
+# PointLabels（3D 点云采样点/关键点）格式说明
+POINT_LABELS_3D_FORMAT = """请以 JSON 数组格式输出标注结果，每个 3D 点一项，格式为：
+```json
+[
+  {{
+    "from_name": "{from_name}",
+    "to_name": "{to_name}",
+    "type": "pointlabels",
+    "score": 0.85,
+    "value": {{
+      "x": 1.2,
+      "y": 3.4,
+      "z": 0.5,
+      "pointlabels": ["{example_label}"]
+    }}
+  }}
+]
+```
+其中：
+- x, y, z: 点在点云场景坐标系中的位置
+- pointlabels: 点类别，只能包含：{labels_list}
+{score_note}"""
+
 # 通用格式说明（不支持的标注类型）
 GENERIC_FORMAT = """请以 JSON 数组格式输出标注结果，参考本系统标准标注结果格式。
 每个标注项应包含 from_name、to_name、type、score（0~1 置信度）和 value 字段。
 如果无法识别标注类型，返回空数组 []。"""
+
+
+def detect_object_tags(label_config: str) -> list[str]:
+    """返回标注界面中出现的对象标签名（去重保序）。"""
+    found = []
+    for tag_name in OBJECT_TAG_NAMES:
+        if re.search(rf'<{tag_name}\b', label_config or '', re.IGNORECASE):
+            found.append(tag_name)
+    return found
+
+
+def validate_label_config_for_prompt(label_config: str) -> None:
+    """
+    校验标注界面是否可用于生成/校验预标注提示词。
+    仅要求配置非空；未知标签由 generate_system_prompt 尽力解析并生成通用说明。
+    """
+    if not label_config or not label_config.strip():
+        raise ValueError("标注界面 HTML 配置代码为空，无法生成预标注系统提示词")
+
+
+def _coordinate_note_for_label_config(label_config: str) -> str:
+    lc = label_config or ''
+    if re.search(r'<PointCloud\b', lc, re.IGNORECASE):
+        return (
+            "3D 点云几何标注使用点云场景坐标系（与渲染坐标一致）；"
+            "立方体框输出 x/y/z、width/height/depth 及 rotation，采样点输出 x/y/z"
+        )
+    has_span_labels = bool(re.search(r'<(?:Labels|TextLabels)\b', lc, re.IGNORECASE))
+    has_image = bool(re.search(r'<Image\b', lc, re.IGNORECASE))
+    if has_span_labels and not has_image:
+        return (
+            "本任务为文本 span 标注：使用字符偏移 start/end（见输出格式要求），"
+            "不使用像素或百分比坐标；输出前务必校验 value.text 与原文切片一致"
+        )
+    if has_image:
+        return "几何类标注的坐标采用相对于图像全图的百分比方式（0-100）"
+    return "若输出包含几何坐标，采用相对于标注对象/媒体区域的百分比方式（0-100）"
 
 
 def parse_label_config_tags(label_config: str) -> list[dict]:
@@ -229,6 +406,32 @@ def parse_label_config_tags(label_config: str) -> list[dict]:
             'to_name': to_name,
             'labels': labels,
         })
+
+    # 匹配 Labels（文本 span / NER）
+    span_labels_pattern = r'<Labels\s+name=["\']([^"\']+)["\']\s+toName=["\']([^"\']+)["\']'
+    for match in re.finditer(span_labels_pattern, label_config, re.IGNORECASE):
+        from_name = match.group(1)
+        to_name = match.group(2)
+        labels = _extract_labels_after_closing_tag(label_config, match.end(), 'Labels')
+        tags.append({
+            'tag_type': 'Labels',
+            'from_name': from_name,
+            'to_name': to_name,
+            'labels': labels,
+        })
+
+    # 匹配 TextLabels
+    textlabels_pattern = r'<TextLabels\s+name=["\']([^"\']+)["\']\s+toName=["\']([^"\']+)["\']'
+    for match in re.finditer(textlabels_pattern, label_config, re.IGNORECASE):
+        from_name = match.group(1)
+        to_name = match.group(2)
+        labels = _extract_labels_after_closing_tag(label_config, match.end(), 'TextLabels')
+        tags.append({
+            'tag_type': 'TextLabels',
+            'from_name': from_name,
+            'to_name': to_name,
+            'labels': labels,
+        })
     
     # 匹配 KeyPointLabels 标签
     kpt_pattern = r'<KeyPointLabels\s+name=["\']([^"\']+)["\']\s+toName=["\']([^"\']+)["\']'
@@ -268,7 +471,73 @@ def parse_label_config_tags(label_config: str) -> list[dict]:
             'to_name': to_name,
             'labels': [],
         })
-    
+
+    # 匹配 CuboidLabels（3D 点云立方体框）
+    cuboid_pattern = r'<CuboidLabels\s+name=["\']([^"\']+)["\']\s+toName=["\']([^"\']+)["\']'
+    for match in re.finditer(cuboid_pattern, label_config, re.IGNORECASE):
+        from_name = match.group(1)
+        to_name = match.group(2)
+        labels = _extract_labels_after_closing_tag(label_config, match.end(), 'CuboidLabels')
+        tags.append({
+            'tag_type': 'CuboidLabels',
+            'from_name': from_name,
+            'to_name': to_name,
+            'labels': labels,
+        })
+
+    # 匹配 PointLabels（3D 点云点标注，与 2D KeyPointLabels 区分）
+    point3d_pattern = r'<PointLabels\s+name=["\']([^"\']+)["\']\s+toName=["\']([^"\']+)["\']'
+    for match in re.finditer(point3d_pattern, label_config, re.IGNORECASE):
+        from_name = match.group(1)
+        to_name = match.group(2)
+        labels = _extract_labels_after_closing_tag(label_config, match.end(), 'PointLabels')
+        tags.append({
+            'tag_type': 'PointLabels',
+            'from_name': from_name,
+            'to_name': to_name,
+            'labels': labels,
+        })
+
+    if not tags:
+        tags.extend(_parse_generic_control_tags(label_config))
+
+    return tags
+
+
+def _extract_labels_after_closing_tag(config: str, start_pos: int, tag_name: str) -> list[str]:
+    end_pos = config.find(f'</{tag_name}>', start_pos)
+    if end_pos == -1:
+        end_pos = len(config)
+    segment = config[start_pos:end_pos]
+    label_pattern = r'<Label\s+value=["\']([^"\']+)["\']'
+    return [match.group(1) for match in re.finditer(label_pattern, segment, re.IGNORECASE)]
+
+
+def _parse_generic_control_tags(label_config: str) -> list[dict]:
+    """尽力解析带 name/toName 的未知控制标签，避免智能生成直接失败。"""
+    tags = []
+    seen = set()
+    generic_pattern = (
+        r'<([A-Za-z][A-Za-z0-9]*)\s+[^>]*?name=["\']([^"\']+)["\'][^>]*?toName=["\']([^"\']+)["\']'
+    )
+    skip_types = {'View', 'Header', 'Style', 'Filter', 'Collapse', 'Repeater'}
+    for match in re.finditer(generic_pattern, label_config or '', re.IGNORECASE | re.DOTALL):
+        tag_type = match.group(1)
+        if tag_type in OBJECT_TAG_NAMES or tag_type in skip_types:
+            continue
+        from_name = match.group(2)
+        to_name = match.group(3)
+        key = (tag_type.lower(), from_name, to_name)
+        if key in seen:
+            continue
+        seen.add(key)
+        labels = _extract_labels_after_closing_tag(label_config, match.end(), tag_type)
+        tags.append({
+            'tag_type': tag_type,
+            'from_name': from_name,
+            'to_name': to_name,
+            'labels': labels,
+        })
     return tags
 
 
@@ -333,29 +602,27 @@ def generate_system_prompt(
     :return: 生成的系统提示词
     :raises ValueError: 如果标注界面配置为空或无法解析
     """
-    if not label_config or not label_config.strip():
-        raise ValueError("标注界面 HTML 配置代码为空，无法生成预标注系统提示词")
-    
-    # 检查是否包含 Image 标签（目前只支持图像标注预标注）
-    if not re.search(r'<Image\b', label_config, re.IGNORECASE):
-        raise ValueError(
-            "标注界面配置中未找到 Image 标签，预标注目前仅支持图像标注任务。"
-            "请确保标注配置中包含 <Image> 标签。"
-        )
-    
+    validate_label_config_for_prompt(label_config)
+
     # 解析控制标签
     tags = parse_label_config_tags(label_config)
-    if not tags:
-        raise ValueError(
-            "标注界面配置中未找到有效的标注控制标签（如 RectangleLabels、PolygonLabels、BrushLabels、Choices 等）。"
-            "请检查标注界面 HTML 配置是否正确。"
-        )
-    
+
     # 生成标注对象描述
     label_descriptions = _build_label_descriptions(tags)
-    
+
     # 生成格式说明
     format_instructions = _build_format_instructions(tags)
+
+    object_tags = detect_object_tags(label_config)
+    if not tags:
+        if object_tags and not label_descriptions.strip():
+            label_descriptions = '\n'.join(f"- 数据对象标签: {name}" for name in object_tags)
+        if not format_instructions.strip():
+            format_instructions = GENERIC_FORMAT
+    elif not label_descriptions.strip() and object_tags:
+        label_descriptions = (
+            label_descriptions + '\n' + '\n'.join(f"- 数据对象标签: {name}" for name in object_tags)
+        ).strip()
     
     from projects.template_prompts import (
         build_pre_annotate_placeholder_context,
@@ -368,6 +635,7 @@ def generate_system_prompt(
         'label_config': label_config.strip(),
         'label_descriptions': label_descriptions,
         'format_instructions': format_instructions,
+        'coordinate_note': _coordinate_note_for_label_config(label_config),
     }
     return render_pre_annotate_prompt_shell(shell, placeholder_values)
 
@@ -401,6 +669,12 @@ def _format_kwargs(from_name, to_name, labels, example_default='类别名'):
 def _build_format_instructions(tags: list[dict]) -> str:
     """根据标注类型构建输出格式说明"""
     parts = []
+    has_span_labels = any(
+        tag.get('tag_type') in ('Labels', 'TextLabels') for tag in tags
+    )
+    if has_span_labels:
+        parts.append(SPAN_OFFSET_PREAMBLE.strip())
+
     for tag in tags:
         tag_type = tag['tag_type']
         from_name = tag['from_name']
@@ -414,6 +688,10 @@ def _build_format_instructions(tags: list[dict]) -> str:
             parts.append(POLYGON_LABELS_FORMAT.format(**fmt_kwargs))
         elif tag_type == 'BrushLabels':
             parts.append(BRUSH_LABELS_FORMAT.format(**fmt_kwargs))
+        elif tag_type == 'Labels':
+            parts.append(LABELS_FORMAT.format(**fmt_kwargs))
+        elif tag_type == 'TextLabels':
+            parts.append(TEXTLABELS_FORMAT.format(**fmt_kwargs))
         elif tag_type == 'Choices':
             fmt_kwargs = _format_kwargs(from_name, to_name, labels, example_default='选项')
             parts.append(CHOICES_FORMAT.format(**fmt_kwargs))
@@ -424,6 +702,10 @@ def _build_format_instructions(tags: list[dict]) -> str:
                 from_name=from_name,
                 to_name=to_name,
             ))
+        elif tag_type == 'CuboidLabels':
+            parts.append(CUBOID_LABELS_FORMAT.format(**fmt_kwargs))
+        elif tag_type == 'PointLabels':
+            parts.append(POINT_LABELS_3D_FORMAT.format(**fmt_kwargs))
         else:
             parts.append(GENERIC_FORMAT)
     
@@ -516,19 +798,24 @@ def validate_pre_annotate_config(project) -> Optional[str]:
         if not has_api and not has_service:
             return "启用小模型时必须选择模型服务或填写 API 地址"
     
-    # 检查标注界面配置
     label_config = project.label_config
-    if not label_config or not label_config.strip():
-        return "标注界面 HTML 配置为空，无法生成预标注系统提示词"
-    
-    # 尝试生成系统提示词
-    template_id = None
-    if isinstance(task_config, dict):
-        template_id = task_config.get('template_id') or task_config.get('template_name')
     try:
-        generate_system_prompt(label_config, template_id=template_id)
+        validate_label_config_for_prompt(label_config or '')
     except ValueError as e:
         return str(e)
+
+    # 仅启用大模型且已保存提示词时，配置阶段不再强制走智能生成链路
+    saved_prompt = (project.pre_annotate_system_prompt or '').strip()
+    if llm_enabled and saved_prompt:
+        pass
+    else:
+        template_id = None
+        if isinstance(task_config, dict):
+            template_id = task_config.get('template_id') or task_config.get('template_name')
+        try:
+            generate_system_prompt(label_config, template_id=template_id)
+        except ValueError as e:
+            return str(e)
 
     # 小模型服务与当前模板适配校验（按推理任务约束）
     service_error = _validate_small_model_service_compatibility(project, task_config)

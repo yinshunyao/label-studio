@@ -176,6 +176,13 @@ export const Pagination: FC<PaginationProps> = forwardRef<any, PaginationProps>(
     }, []);
 
     useUpdateEffect(() => {
+      // Controlled page (props.page): sync internal state first. useValueTracker updates
+      // one tick later; calling onChange with stale currentPage would revert parent gridPage.
+      if (isDefined(props.page) && props.page !== currentPage) {
+        setCurrentPage(props.page);
+        return;
+      }
+
       if (currentPage > totalPages) {
         setPageClamped(1, true);
       } else {

@@ -10,7 +10,7 @@ import shutil
 from datetime import datetime
 
 import yaml
-from core.utils.io import find_dir, read_yaml
+from core.utils.io import find_dir, iter_annotation_template_configs, read_yaml
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
@@ -247,7 +247,7 @@ def collect_template_archive_preview_entries(templates_root: pathlib.Path) -> li
     entries: list[tuple[str, pathlib.Path]] = []
     seen_arcnames: set[str] = set()
 
-    for config_file in sorted(templates_root.glob('**/*.yml')):
+    for config_file in sorted(iter_annotation_template_configs(templates_root)):
         template_config = read_yaml(config_file) or {}
         template_dir = config_file.parent
         preview = resolve_template_preview_file(template_config, template_dir)
@@ -318,7 +318,7 @@ def sync_template_previews_to_static(templates_root: pathlib.Path | None = None)
     """将各模板目录下的 preview.* 同步到 yaml.image 指向的全部 static 根目录。"""
     root = templates_root or pathlib.Path(find_dir('annotation_templates')).resolve()
     synced = 0
-    for config_file in root.glob('**/*.yml'):
+    for config_file in iter_annotation_template_configs(root):
         template_config = read_yaml(config_file) or {}
         template_dir = config_file.parent
         local_preview = find_local_preview_file(template_dir)
@@ -341,7 +341,7 @@ def sync_static_previews_to_local(templates_root: pathlib.Path | None = None) ->
     """导入后：模板目录无 preview.* 时，从 static/image 回写本地 preview.*。"""
     root = templates_root or pathlib.Path(find_dir('annotation_templates')).resolve()
     restored = 0
-    for config_file in root.glob('**/*.yml'):
+    for config_file in iter_annotation_template_configs(root):
         template_config = read_yaml(config_file) or {}
         template_dir = config_file.parent
         if find_local_preview_file(template_dir):
@@ -406,7 +406,7 @@ def finalize_imported_template_previews(templates_root: pathlib.Path | None = No
     """
     root = templates_root or pathlib.Path(find_dir('annotation_templates')).resolve()
     repaired = 0
-    for config_file in root.glob('**/*.yml'):
+    for config_file in iter_annotation_template_configs(root):
         template_config = read_yaml(config_file) or {}
         template_dir = config_file.parent
         normalized_image = normalize_image_url(str(template_config.get('image') or ''))
@@ -627,7 +627,7 @@ def iter_template_static_preview_paths(templates_root: pathlib.Path) -> list[pat
     """兼容旧调用：返回所有可解析到的预览图源文件路径。"""
     paths: list[pathlib.Path] = []
     seen: set[str] = set()
-    for config_file in templates_root.glob('**/*.yml'):
+    for config_file in iter_annotation_template_configs(templates_root):
         template_config = read_yaml(config_file) or {}
         preview = resolve_template_preview_file(template_config, config_file.parent)
         if preview:

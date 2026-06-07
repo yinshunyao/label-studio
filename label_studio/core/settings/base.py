@@ -170,7 +170,16 @@ DJANGO_DB_SQLITE = 'sqlite'
 DJANGO_DB_POSTGRESQL = 'postgresql'
 DJANGO_DB = 'default'
 DATABASE_NAME_DEFAULT = os.path.join(BASE_DATA_DIR, 'label_studio.sqlite3')
-DATABASE_NAME = get_env('DATABASE_NAME', DATABASE_NAME_DEFAULT)
+# SQLite 库文件路径：优先 SQLITE_DATABASE_PATH，兼容 DATABASE_NAME 与 label-studio -db/--database
+_sqlite_database_path = get_env('SQLITE_DATABASE_PATH') or get_env('DATABASE_NAME')
+if _sqlite_database_path:
+    DATABASE_NAME = os.path.abspath(os.path.expanduser(_sqlite_database_path))
+    sqlite_db_dir = os.path.dirname(DATABASE_NAME)
+    if sqlite_db_dir:
+        os.makedirs(sqlite_db_dir, exist_ok=True)
+else:
+    DATABASE_NAME = DATABASE_NAME_DEFAULT
+logger.info('=> SQLite database file: %s', DATABASE_NAME)
 DATABASES_ALL = {
     DJANGO_DB_POSTGRESQL: {
         'ENGINE': 'django.db.backends.postgresql',
@@ -647,6 +656,8 @@ MIN_GROUND_TRUTH = 10
 DATA_UNDEFINED_NAME = '$undefined$'
 LICENSE = {}
 VERSIONS = {}
+# Deploy override (LABEL_STUDIO_DEPLOY_VERSION via get_env): version API + template ?v=
+DEPLOY_VERSION = (get_env('DEPLOY_VERSION') or '').strip() or None
 VERSION_EDITION = 'Community'
 # False: no PyPI request on startup (see core.utils.common.check_for_the_latest_version)
 LATEST_VERSION_CHECK = get_bool_env('LATEST_VERSION_CHECK', False)

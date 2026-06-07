@@ -13,7 +13,7 @@ from core.redis import start_job_async_or_sync
 from core.utils.common import paginator, paginator_help, temporary_disconnect_all_signals
 from core.utils.exceptions import LabelStudioDatabaseException, ProjectExistException
 from core.utils.filterset_to_openapi_params import filterset_to_openapi_params
-from core.utils.io import find_dir, find_file, read_yaml
+from core.utils.io import find_dir, find_file, iter_annotation_template_configs, read_yaml
 from core.utils.serializer_to_openapi_params import serializer_to_openapi_params
 from data_manager.actions.next_task import _qc_progress_for_project
 from data_manager.functions import filters_ordering_selected_items_exist, get_prepared_queryset
@@ -800,7 +800,7 @@ TEMPLATE_MANAGEMENT_HIDDEN_GROUPS = frozenset({'community contributions', 'custo
 def read_templates_and_groups():
     annotation_templates_dir = find_dir('annotation_templates')
     configs = []
-    for config_file in pathlib.Path(annotation_templates_dir).glob('**/*.yml'):
+    for config_file in iter_annotation_template_configs(annotation_templates_dir):
         config = read_yaml(config_file)
         # 稳定标识：模板目录名，不随 title 汉化变化；供提示词/配置 API 使用
         config['template_key'] = config_file.parent.name

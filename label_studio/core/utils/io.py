@@ -6,6 +6,7 @@ import io
 import ipaddress
 import itertools
 import os
+import pathlib
 import shutil
 import socket
 from contextlib import contextmanager
@@ -131,6 +132,18 @@ def json_load(file, int_keys=False):
             return {int(k): v for k, v in data.items()}
         else:
             return data
+
+
+def is_apple_double_file(filepath):
+    """Return True for macOS AppleDouble resource fork sidecar files (._*)."""
+    return os.path.basename(filepath).startswith('._')
+
+
+def iter_annotation_template_configs(root_dir):
+    """Yield annotation template config.yml paths, skipping AppleDouble sidecars."""
+    for config_file in pathlib.Path(root_dir).glob('**/*.yml'):
+        if not is_apple_double_file(config_file):
+            yield config_file
 
 
 def read_yaml(filepath):

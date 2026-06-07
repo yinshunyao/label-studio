@@ -121,6 +121,11 @@ _api_urlpatterns_tasks_center = [
     path('<int:pk>/delete/', tasks_center_api.TaskDeleteAPI.as_view(), name='task-delete'),
     path('<int:pk>/submit/', tasks_center_api.TaskSubmitAPI.as_view(), name='task-submit'),
     path('annotators/', tasks_center_api.AnnotatorsListAPI.as_view(), name='annotators-list'),
+    path(
+        'preannotation-llm-models/',
+        tasks_center_api.PreannotationLlmModelsListAPI.as_view(),
+        name='preannotation-llm-models-list',
+    ),
     path('reviewers/', tasks_center_api.ReviewersListAPI.as_view(), name='reviewers-list'),
     path('quality-checkers/', tasks_center_api.QualityCheckersListAPI.as_view(), name='quality-checkers-list'),
     path('all-users-for-members/', tasks_center_api.AllUsersForMembersAPI.as_view(), name='all-users-for-members'),

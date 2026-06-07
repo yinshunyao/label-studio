@@ -15,7 +15,6 @@
 """
 
 import base64
-import json
 import logging
 import os
 import re
@@ -24,6 +23,15 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
 
+from pre_annotate.model_routing import (
+    DashScopeCallKind,
+    dashscope_model_name,
+    extract_dashscope_response_text,
+    extract_litellm_message_content,
+    is_dashscope_provider,
+    parse_llm_result_json,
+    select_dashscope_call_kind,
+)
 from pre_annotate.result_utils import normalize_prediction_result_scores
 
 logger = logging.getLogger(__name__)
@@ -241,10 +249,23 @@ class PreAnnotatePredictor:
         self.data_root_dir = data_root_dir
         self.image_mode = "preview"
 
-    def predict(self, image_input: str) -> list[dict[str, Any]]:
+    def predict(self, task_input: str, input_kind: str = "image") -> list[dict[str, Any]]:
         """
-        传入图片，调用大模型进行检测，返回 Label Studio 格式的标注结果 JSON 列表。
+        调用大模型进行预标注，返回 Label Studio 格式的标注结果 JSON 列表。
+
+        :param task_input: 图片路径/URL，或待标注文本内容
+        :param input_kind: ``image`` 或 ``text``
         """
+        if input_kind == "text":
+            raw_text = self._predict_from_text(task_input)
+        else:
+            raw_text = self._predict_from_image(task_input)
+
+        if not raw_text:
+            return []
+        return self._deserialize_result(raw_text)
+
+    def _predict_from_image(self, image_input: str) -> str:
         image_url = _resolve_image_to_url(
             image_input,
             self.host_url,
@@ -253,35 +274,83 @@ class PreAnnotatePredictor:
         )
         user_text = "请分析该图片，按照系统提示词要求进行检测标注，严格按要求返回 JSON。"
 
-        if self.model.startswith("dashscope/"):
-            raw_text = self._predict_dashscope(image_url, user_text)
-        else:
-            raw_text = self._predict_litellm(image_url, user_text)
+        if self.model.startswith("dashscope/") or is_dashscope_provider(self.model):
+            return self._predict_dashscope(image_url, user_text)
+        return self._predict_litellm(image_url, user_text)
 
-        if not raw_text:
-            return []
-        return self._deserialize_result(raw_text)
+    def _predict_from_text(self, text_input: str) -> str:
+        content = (text_input or "").strip()
+        if not content:
+            return ""
+        user_text = (
+            "以下是需要标注的样本内容。请根据系统提示词要求进行分析并输出标注结果，"
+            "严格按要求返回 JSON 数组，不要输出其他说明。\n"
+            "若结果含 start/end 文本 span：偏移相对**下列原文**从 0 计数，start 含 end 不含，"
+            "且每条 value.text 必须与原文对应切片逐字一致。\n\n"
+            f"{content}"
+        )
+        if self.model.startswith("dashscope/") or is_dashscope_provider(self.model):
+            return self._predict_dashscope_text(user_text)
+        return self._predict_litellm_text(user_text)
 
-    def _predict_dashscope(self, image_url: str, user_text: str) -> str:
-        """使用 DashScope SDK 调用 VL 多模态模型"""
+    def _dashscope_api_key(self) -> str:
+        api_key = self.api_key
+        if not api_key:
+            raise ValueError("dashscope 模型需要配置 api_key 或环境变量 DASHSCOPE_API_KEY")
+        return api_key
+
+    def _call_dashscope_multimodal(self, model_name: str, messages: list) -> str:
         try:
             from dashscope import MultiModalConversation
             import dashscope
         except ImportError:
             raise RuntimeError("使用 dashscope 模型需安装: pip install dashscope")
 
-        api_key = self.api_key
-        if not api_key:
-            raise ValueError("dashscope 模型需要配置 api_key 或环境变量 DASHSCOPE_API_KEY")
+        _install_dashscope_request_log_filter()
+        dashscope.api_key = self._dashscope_api_key()
+        response = MultiModalConversation.call(model=model_name, messages=messages)
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"DashScope 调用失败: status_code={response.status_code}, "
+                f"code={getattr(response, 'code', '')}, message={getattr(response, 'message', '')}"
+            )
+        text = extract_dashscope_response_text(response)
+        if not text:
+            logger.warning(
+                "[预标注] DashScope MultiModal 响应无文本: model=%s",
+                model_name,
+            )
+        return text
+
+    def _call_dashscope_generation(self, model_name: str, messages: list) -> str:
+        try:
+            from dashscope import Generation
+            import dashscope
+        except ImportError:
+            raise RuntimeError("使用 dashscope 模型需安装: pip install dashscope")
 
         _install_dashscope_request_log_filter()
+        dashscope.api_key = self._dashscope_api_key()
+        response = Generation.call(model=model_name, messages=messages)
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"DashScope 调用失败: status_code={response.status_code}, "
+                f"code={getattr(response, 'code', '')}, message={getattr(response, 'message', '')}"
+            )
+        text = extract_dashscope_response_text(response)
+        if not text:
+            logger.warning(
+                "[预标注] DashScope Generation 响应无文本: model=%s",
+                model_name,
+            )
+        return text
 
-        model_name = self.model.replace("dashscope/", "")
+    def _predict_dashscope(self, image_url: str, user_text: str) -> str:
+        """使用 DashScope SDK 调用 VL 多模态模型（图片）"""
+        model_name = dashscope_model_name(self.model)
+        select_dashscope_call_kind(model_name, "image")
         messages = [
-            {
-                "role": "system",
-                "content": [{"text": self.system_prompt}],
-            },
+            {"role": "system", "content": [{"text": self.system_prompt}]},
             {
                 "role": "user",
                 "content": [
@@ -290,49 +359,42 @@ class PreAnnotatePredictor:
                 ],
             },
         ]
-
-        dashscope.api_key = api_key
-        response = MultiModalConversation.call(
-            model=model_name,
-            messages=messages,
-        )
-
-        if response.status_code != 200:
-            raise RuntimeError(
-                f"DashScope 调用失败: status_code={response.status_code}, "
-                f"code={getattr(response, 'code', '')}, message={getattr(response, 'message', '')}"
-            )
-
-        output = getattr(response, "output", None)
-        if not output:
-            return ""
-        choices = getattr(output, "choices", None) or []
-        if not choices:
-            return ""
-        msg = choices[0].get("message", {}) if isinstance(choices[0], dict) else getattr(choices[0], "message", None)
-        if not msg:
-            return ""
-        content = msg.get("content", []) if isinstance(msg, dict) else getattr(msg, "content", [])
-        if not content:
-            return ""
-        if isinstance(content, list):
-            texts = [item.get("text", "") if isinstance(item, dict) else str(item) for item in content]
-            return "".join(texts).strip()
-        if isinstance(content, str):
-            return content.strip()
-        return str(content).strip()
+        return self._call_dashscope_multimodal(model_name, messages)
 
     def _predict_litellm(self, image_url: str, user_text: str) -> str:
         """使用 litellm 调用（openai 等其他模型）"""
+        user_content = [
+            {"type": "image_url", "image_url": {"url": image_url}},
+            {"type": "text", "text": user_text},
+        ]
+        return self._litellm_completion(user_content)
+
+    def _predict_dashscope_text(self, user_text: str) -> str:
+        """使用 DashScope 调用纯文本预标注（无图片）"""
+        model_name = dashscope_model_name(self.model)
+        call_kind = select_dashscope_call_kind(model_name, "text")
+        if call_kind == DashScopeCallKind.MULTIMODAL:
+            messages = [
+                {"role": "system", "content": [{"text": self.system_prompt}]},
+                {"role": "user", "content": [{"text": user_text}]},
+            ]
+            return self._call_dashscope_multimodal(model_name, messages)
+
+        messages = [
+            {"role": "system", "content": self.system_prompt},
+            {"role": "user", "content": user_text},
+        ]
+        return self._call_dashscope_generation(model_name, messages)
+
+    def _predict_litellm_text(self, user_text: str) -> str:
+        return self._litellm_completion(user_text)
+
+    def _litellm_completion(self, user_content: str | list[dict[str, Any]]) -> str:
         try:
             from litellm import completion
         except ImportError:
             raise RuntimeError("请安装 litellm: pip install litellm")
 
-        user_content = [
-            {"type": "image_url", "image_url": {"url": image_url}},
-            {"type": "text", "text": user_text},
-        ]
         kwargs: dict[str, Any] = {
             "model": self.model,
             "messages": [
@@ -347,18 +409,10 @@ class PreAnnotatePredictor:
             kwargs["api_base"] = self.base_url
 
         response = completion(**kwargs)
-        return (response.choices[0].message.content or "").strip()
+        message = response.choices[0].message
+        return extract_litellm_message_content(getattr(message, "content", None))
 
     def _deserialize_result(self, raw: str) -> list[dict[str, Any]]:
         """将大模型返回的文本反序列化为 JSON 列表"""
-        text = raw.strip()
-        m = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
-        if m:
-            text = m.group(1).strip()
-        try:
-            obj = json.loads(text)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"无法解析检测结果为 JSON: {e}\n原始内容:\n{raw[:500]}") from e
-        if not isinstance(obj, list):
-            raise ValueError(f"检测结果应为 JSON 数组，实际为 {type(obj).__name__}")
-        return normalize_prediction_result_scores(obj)
+        items = parse_llm_result_json(raw)
+        return normalize_prediction_result_scores(items)

@@ -13,7 +13,7 @@ import pathlib
 import re
 
 import yaml
-from core.utils.io import find_dir, read_yaml
+from core.utils.io import find_dir, iter_annotation_template_configs, read_yaml
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +62,7 @@ def _build_template_index() -> dict[str, tuple[pathlib.Path, dict]]:
         if slug:
             index[slug] = (config_file, config)
 
-    for config_file in templates_root.glob('**/*.yml'):
+    for config_file in iter_annotation_template_configs(templates_root):
         config = read_yaml(config_file) or {}
         template_key = config_file.parent.name
         _register(template_key, config_file, config)
@@ -247,15 +247,30 @@ def save_template_prompt_fields(
     return True
 
 
+def _resolve_label_config_for_prompt(template_id: str | None, label_config: str | None) -> str:
+    """优先使用任务 label_config；为空时回退到系统模板默认 XML。"""
+    effective = str(label_config or '').strip()
+    if effective:
+        return effective
+    if not template_id:
+        return ''
+    _, config = find_system_template_yaml(template_id)
+    if not config:
+        return ''
+    template_config = config.get('config')
+    return template_config.strip() if isinstance(template_config, str) else ''
+
+
 def try_generate_pre_annotate_prompt(template_id: str | None, label_config: str) -> str | None:
-    if not label_config or not str(label_config).strip():
+    effective_label_config = _resolve_label_config_for_prompt(template_id, label_config)
+    if not effective_label_config:
         return None
     from pre_annotate.prompt_generator import generate_system_prompt
 
     shell = get_pre_annotate_prompt_template(template_id)
     try:
         return generate_system_prompt(
-            label_config,
+            effective_label_config,
             system_prompt_template=shell,
             template_id=template_id,
         )

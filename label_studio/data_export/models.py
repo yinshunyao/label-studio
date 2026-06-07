@@ -106,6 +106,31 @@ class DataExport(object):
         return format_name or 'unknown'
 
     @staticmethod
+    def resolve_download_extension(output_format, content_type=None, generated_filename=None):
+        """Infer download file extension from export type and generated artifact metadata."""
+        _, ext = os.path.splitext(generated_filename or '')
+        if ext and ext != '.':
+            return ext.lower()
+
+        content_type_lower = (content_type or '').lower()
+        if 'zip' in content_type_lower:
+            return '.zip'
+
+        export_upper = str(output_format or '').upper()
+        extension_by_format = {
+            'JSON': '.json',
+            'JSON_MIN': '.json',
+            'CSV': '.csv',
+            'TSV': '.tsv',
+            'VOC': '.xml',
+            'CONLL2003': '.txt',
+            'ASR_MANIFEST': '.json',
+        }
+        if export_upper in extension_by_format:
+            return extension_by_format[export_upper]
+        return '.zip'
+
+    @staticmethod
     @contextmanager
     def _suppress_expected_converter_warnings():
         converter_logger = logging.getLogger('label_studio_sdk.converter.converter')
@@ -588,10 +613,15 @@ class DataExport(object):
             # if only one file is exported - no need to create archive
             if len(os.listdir(tmp_dir)) == 1:
                 output_file = files[0]
-                ext = os.path.splitext(output_file)[-1]
-                content_type = f'application/{ext}'
+                file_ext = os.path.splitext(output_file)[-1]
+                if not file_ext or file_ext == '.':
+                    file_ext = DataExport.resolve_download_extension(
+                        output_format,
+                        generated_filename=output_file,
+                    )
+                content_type = f'application/{file_ext.lstrip(".")}' if file_ext else 'application/octet-stream'
                 out = path_to_open_binary_file(output_file)
-                filename = f'{name}-{output_format_for_filename}{os.path.splitext(output_file)[-1]}'
+                filename = f'{name}-{output_format_for_filename}{file_ext}'
                 return out, content_type, filename
 
             # otherwise pack output directory into archive
