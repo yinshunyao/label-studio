@@ -114,16 +114,16 @@
     table-layout: fixed;
     
     tr {
-      border-bottom: 2px solid var(--color-neutral-background);
-      background-color: transparent;
+      border-bottom: 1px solid var(--app-table-row-border, #edf2f9);
+      background: var(--app-table-row-bg, #fff);
 
       td:nth-child(2) {
         width: 136px;
       }
-    }
 
-    tr:nth-child(odd) {
-      background: var(--color-neutral-emphasis-subtle);
+      &:hover {
+        background: var(--app-table-row-hover-bg, #f5f9ff);
+      }
     }
 
     td {

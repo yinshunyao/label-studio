@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta name="author" content="高质量数据集建设系统"/>
+  <meta name="author" content="ArchiLabel"/>
   <meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=0.9, shrink-to-fit=no">
 
@@ -76,7 +76,7 @@
   </script>
 
   {% block page_labeling %}
-    <title>高质量数据集建设系统</title>
+    <title>ArchiLabel</title>
     <link href="{{settings.HOSTNAME}}{% static 'images/favicon.ico' %}" rel="shortcut icon"/>
   {% endblock %}
 
@@ -213,7 +213,7 @@
     },
 
     {% block app_more_settings %}
-      page_title: "高质量数据集建设系统",
+      page_title: "ArchiLabel",
       flags: {
         allow_organization_webhooks: {{settings.ALLOW_ORGANIZATION_WEBHOOKS|yesno:"true,false"}},
         storage_persistence: {{ settings.STORAGE_PERSISTENCE|yesno:"true,false" }},

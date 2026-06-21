@@ -1910,7 +1910,10 @@ class TaskOperationLog(models.Model):
         ('qc_rejected', '质检驳回'),
     ]
 
-    ACTION_DISPLAY_MAP = dict(ACTION_CHOICES)
+    ACTION_DISPLAY_MAP = {
+        **dict(ACTION_CHOICES),
+        'text_content_saved': 'Markdown 内容保存',
+    }
 
     task = models.ForeignKey(
         'tasks.Task',

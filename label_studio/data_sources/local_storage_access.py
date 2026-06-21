@@ -220,8 +220,16 @@ def read_file(local_storage_path: str, mode: str = 'rb') -> Union[bytes, str]:
     if not absolute_path.is_file():
         raise ValueError(f'路径不是文件: {local_storage_path}')
     
-    with open(absolute_path, mode) as f:
-        return f.read()
+    if 'b' in mode:
+        with open(absolute_path, mode) as f:
+            return f.read()
+
+    try:
+        with open(absolute_path, mode, encoding='utf-8-sig') as f:
+            return f.read()
+    except UnicodeDecodeError:
+        with open(absolute_path, mode, encoding='utf-8', errors='replace') as f:
+            return f.read()
 
 
 def write_file(local_storage_path: str, content: str, encoding: str = 'utf-8') -> None:

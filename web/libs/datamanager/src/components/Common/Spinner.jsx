@@ -12,17 +12,17 @@ export const Spinner = injector(({ SDK, visible = true, ...props }) => {
   const size = React.useMemo(() => {
     switch (props.size) {
       case "large":
-        return SDK?.spinnerSize?.large ?? 128;
+        return SDK?.spinnerSize?.large ?? 96;
       case "middle":
-        return SDK?.spinnerSize?.middle ?? 48;
+        return SDK?.spinnerSize?.middle ?? 64;
       case "small":
         return SDK?.spinnerSize?.small ?? 24;
       default:
-        return SDK?.spinnerSize?.middle ?? 48;
+        return SDK?.spinnerSize?.middle ?? 64;
     }
   }, [props.size]);
 
-  const source = Running.default;
+  const source = Running.default ?? Running;
 
   const videoStyles = {
     width: "100%",
@@ -45,7 +45,7 @@ export const Spinner = injector(({ SDK, visible = true, ...props }) => {
               src={source.x1}
               srcSet={[`${source.x1} 1x`, `${source.x2} 2x`].join(",")}
               style={videoStyles}
-              alt="opossum loader"
+              alt="ArchiLabel loader"
             />
           )}
         </div>

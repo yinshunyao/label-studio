@@ -1,12 +1,7 @@
 import { inject, observer } from "mobx-react";
-import { type FC, useCallback, useEffect, useState } from "react";
+import { type FC, type ReactNode, useCallback, useEffect, useState } from "react";
 import { Tooltip, Userpic } from "@humansignal/ui";
-import {
-  IconAnnotationAccepted,
-  IconAnnotationRejected,
-  IconAnnotationSubmitted,
-  IconHistoryRewind,
-} from "@humansignal/icons";
+import { IconAnnotationAccepted, IconAnnotationRejected, IconAnnotationSubmitted } from "@humansignal/icons";
 import { Space } from "../../common/Space/Space";
 import { cn } from "../../utils/bem";
 import { humanDateDiff } from "../../utils/utilities";
@@ -28,12 +23,28 @@ interface OperationLogItem {
   created_at: string;
 }
 
+const OperationLogGlyphFrame = ({ children }: { children: ReactNode }) => (
+  <svg className="empty-state-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    {children}
+  </svg>
+);
+
+const OperationLogGlyph = () => (
+  <OperationLogGlyphFrame>
+    <path d="M7 5.5h10" />
+    <path d="M7 10h10" />
+    <path d="M7 14.5h6.5" />
+    <path d="M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14.5l-3-2-3 2-3-2-3 2-3-2-3 2V5A1.5 1.5 0 0 1 5 3.5Z" />
+  </OperationLogGlyphFrame>
+);
+
 const ACTION_COLORS: Record<string, string> = {
   annotation_pre_annotated: "#617ADA",
   annotation_submitted: "#617ADA",
   annotation_updated: "#617ADA",
   annotation_correction: "#FA8C16",
   annotation_deleted_preannotation: "#DD0000",
+  text_content_saved: "#2368D9",
   qc_approved: "#2AA000",
   qc_approved_with_modification: "#FA8C16",
   qc_rejected: "#dd0000",
@@ -45,6 +56,7 @@ const ACTION_ICONS: Record<string, FC<any>> = {
   annotation_updated: (props: any) => <IconAnnotationSubmitted {...props} />,
   annotation_correction: (props: any) => <IconAnnotationAccepted {...props} />,
   annotation_deleted_preannotation: (props: any) => <IconAnnotationRejected {...props} />,
+  text_content_saved: (props: any) => <IconAnnotationSubmitted {...props} />,
   qc_approved: (props: any) => <IconAnnotationAccepted {...props} />,
   qc_approved_with_modification: (props: any) => <IconAnnotationAccepted {...props} />,
   qc_rejected: (props: any) => <IconAnnotationRejected {...props} />,
@@ -127,17 +139,18 @@ const OperationLogsComponent: FC<{ store?: any; inline?: boolean }> = ({ store, 
 
     try {
       const api = (window as any)?.APP_SETTINGS?.hostname || "";
-      const response = await fetch(
-        `${api}/api/tasks-center/${projectId}/files/${taskId}/operation-logs/`,
-        { method: "GET", headers: { "Content-Type": "application/json" }, credentials: "include" },
-      );
+      const response = await fetch(`${api}/api/tasks-center/${projectId}/files/${taskId}/operation-logs/`, {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+      });
       if (response.ok) {
         const data = await response.json();
         setLogs(data.results || []);
       } else {
         setError("加载操作记录失败");
       }
-    } catch (e) {
+    } catch (_e) {
       setError("加载操作记录失败");
     } finally {
       setLoading(false);
@@ -146,6 +159,8 @@ const OperationLogsComponent: FC<{ store?: any; inline?: boolean }> = ({ store, 
 
   useEffect(() => {
     fetchLogs();
+    window.addEventListener("text-info-content-saved", fetchLogs);
+    return () => window.removeEventListener("text-info-content-saved", fetchLogs);
   }, [fetchLogs]);
 
   if (loading) {
@@ -168,7 +183,7 @@ const OperationLogsComponent: FC<{ store?: any; inline?: boolean }> = ({ store, 
     return (
       <div className={cn("operation-logs").mod({ inline, empty: true }).toClassName()}>
         <EmptyState
-          icon={<IconHistoryRewind width={24} height={24} />}
+          icon={<OperationLogGlyph />}
           header="暂无操作记录"
           description={<>此子任务尚无标注或质检操作记录</>}
         />

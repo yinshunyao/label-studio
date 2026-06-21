@@ -29,7 +29,6 @@ import { ff } from "@humansignal/core";
 import "@humansignal/ui/src/tailwind.css";
 import "./App.scss";
 import { AuthProvider } from "@humansignal/core/providers/AuthProvider";
-import logoImg from "../assets/images/logo.jpg";
 
 // 确保 APP_SETTINGS 存在
 console.log("[App.jsx] Setting up APP_SETTINGS...");
@@ -45,47 +44,15 @@ if (typeof window !== "undefined") {
     console.log("[App.jsx] APP_SETTINGS already exists:", window.APP_SETTINGS);
   }
   // 设置基础页面标题
-  window.APP_SETTINGS.page_title = "高质量数据集建设系统";
+  window.APP_SETTINGS.page_title = "ArchiLabel";
   console.log("[App.jsx] APP_SETTINGS configured:", window.APP_SETTINGS);
 } else {
   console.error("[App.jsx] window is undefined!");
 }
 
-// 设置页面标题和 favicon
+// 设置页面标题，favicon 由 index.html / 后端模板指向品牌小图标
 if (typeof document !== "undefined") {
-  document.title = "高质量数据集建设系统";
-
-  // 动态设置 favicon
-  const setFavicon = (href) => {
-    // 移除所有现有的 favicon 链接
-    const existingFavicons = document.querySelectorAll(
-      'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]',
-    );
-    existingFavicons.forEach((link) => link.remove());
-
-    // 创建新的 favicon 链接
-    const link = document.createElement("link");
-    link.rel = "icon";
-    link.type = "image/jpeg";
-    link.href = href;
-    document.head.appendChild(link);
-
-    // 创建 shortcut icon
-    const shortcutLink = document.createElement("link");
-    shortcutLink.rel = "shortcut icon";
-    shortcutLink.type = "image/jpeg";
-    shortcutLink.href = href;
-    document.head.appendChild(shortcutLink);
-
-    // 创建 apple-touch-icon
-    const appleLink = document.createElement("link");
-    appleLink.rel = "apple-touch-icon";
-    appleLink.href = href;
-    document.head.appendChild(appleLink);
-  };
-
-  // 使用导入的 logo 图片
-  setFavicon(logoImg);
+  document.title = "ArchiLabel";
 }
 
 const baseURL = new URL(window.APP_SETTINGS?.hostname || location.origin);

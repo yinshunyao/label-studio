@@ -7,7 +7,7 @@
   list-style-type: none;
   max-width: 100%;
   box-sizing: border-box;
-  background: #fff;
+  background: transparent;
   border-radius: 0;
   transition: background-color 400ms ease-out;
   gap: 4px;
@@ -19,7 +19,7 @@
     border-radius: 12px;
     align-items: center;
     box-sizing: border-box;
-    color: #333;
+    color: var(--app-tech-sidebar-muted, #8fb1dc);
     font-size: 1rem;
     white-space: nowrap;
     text-decoration: none;
@@ -37,7 +37,7 @@
       width: 20px;
       height: 20px;
       flex-shrink: 0;
-      color: #666;
+      color: rgb(180 213 255 / 72%);
       transition: all 150ms ease-out;
 
       svg {
@@ -65,22 +65,40 @@
     }
 
     &:not(.main-menu__item_look_danger):hover {
-      color: #1a56db;
-      background: #f0f7ff;
-      box-shadow: none;
+      color: #ffffff;
+      background:
+        linear-gradient(90deg, rgb(59 130 246 / 20%) 0%, rgb(32 184 214 / 12%) 100%);
+      box-shadow: inset 1px 0 0 rgb(125 180 255 / 34%);
     }
 
     &:not(.main-menu__item_active):hover {
-      color: #1a56db;
-      background: #f0f7ff;
-      box-shadow: none;
+      color: #ffffff;
+      background:
+        linear-gradient(90deg, rgb(59 130 246 / 20%) 0%, rgb(32 184 214 / 12%) 100%);
+      box-shadow: inset 1px 0 0 rgb(125 180 255 / 34%);
     }
 
     &_active {
       color: #fff;
-      font-weight: 500;
-      background: linear-gradient(135deg, #1a56db 0%, #2563eb 100%);
-      box-shadow: 0 4px 12px rgb(26 86 219 / 30%);
+      font-weight: 600;
+      background:
+        linear-gradient(135deg, rgb(35 104 217 / 95%) 0%, rgb(32 184 214 / 90%) 100%);
+      box-shadow:
+        0 12px 24px rgb(0 0 0 / 22%),
+        0 0 0 1px rgb(255 255 255 / 14%) inset,
+        0 0 26px rgb(32 184 214 / 24%);
+
+      &::before {
+        content: "";
+        position: absolute;
+        left: 6px;
+        top: 9px;
+        bottom: 9px;
+        width: 3px;
+        border-radius: 999px;
+        background: #fff;
+        box-shadow: 0 0 14px rgb(255 255 255 / 80%);
+      }
     }
 
     &_active:not(.sidebar__pin) {
@@ -110,12 +128,12 @@
   &__divider {
     height: 1px;
     margin: 8px 0;
-    background: linear-gradient(90deg, transparent 0%, #d1d9e0 50%, transparent 100%);
+    background: linear-gradient(90deg, transparent 0%, rgb(125 180 255 / 22%) 50%, transparent 100%);
     transition: background-color 150ms ease-out;
   }
 
   &_size_compact {
-    background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
+    background: transparent;
   }
 
   &_size_compact &__item,
@@ -185,6 +203,7 @@
   .main-menu__item {
     padding: 0 12px;
     margin: 2px 0;
+    color: var(--app-tech-text-muted);
   }
 }
 
@@ -192,9 +211,9 @@
   &__title {
     padding: 8px 16px;
     font-size: 13px;
-    color: #666;
+    color: rgb(178 213 255 / 58%);
     font-weight: 600;
-    letter-spacing: 0.3px;
+    letter-spacing: 0;
     text-transform: uppercase;
   }
 
@@ -213,7 +232,7 @@
     border-radius: 12px;
     align-items: center;
     box-sizing: border-box;
-    color: #333;
+    color: var(--app-tech-sidebar-muted, #8fb1dc);
     font-size: 1rem;
     white-space: nowrap;
     cursor: pointer;
@@ -222,13 +241,13 @@
     position: relative;
 
     &:hover {
-      color: #1a56db;
-      background: #f0f7ff;
+      color: #ffffff;
+      background: linear-gradient(90deg, rgb(59 130 246 / 18%) 0%, rgb(32 184 214 / 10%) 100%);
     }
 
     &_expanded {
-      color: #1a56db;
-      font-weight: 500;
+      color: #ffffff;
+      font-weight: 600;
     }
   }
 
@@ -241,7 +260,7 @@
     width: 20px;
     height: 20px;
     flex-shrink: 0;
-    color: #666;
+    color: rgb(180 213 255 / 72%);
     transition: all 150ms ease-out;
 
     svg {
@@ -253,7 +272,7 @@
   &__header:hover &__icon,
   &__header_expanded &__icon {
     opacity: 1;
-    color: #1a56db;
+    color: #ffffff;
   }
 
   &__title {
@@ -268,7 +287,7 @@
     height: 16px;
     flex-shrink: 0;
     margin-left: 8px;
-    color: #666;
+    color: var(--color-neutral-icon);
     opacity: 0.7;
     transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1), color 150ms ease-out, opacity 150ms ease-out;
     transform: rotate(0deg);
@@ -281,13 +300,13 @@
 
     &_expanded {
       transform: rotate(90deg);
-      color: #1a56db;
+      color: var(--color-primary-content);
       opacity: 1;
     }
   }
 
   &__header:hover &__arrow {
-    color: #1a56db;
+    color: var(--color-primary-content);
     opacity: 1;
   }
 
@@ -295,7 +314,7 @@
     list-style-type: none;
     padding: 4px 0;
     margin: 0;
-    background: #fff;
+    background: transparent;
     margin-left: 0;
 
     .main-menu__item {

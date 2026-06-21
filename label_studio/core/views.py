@@ -42,7 +42,7 @@ def main(request):
         #     return render(request, 'home/home.html')
         # else:
         # 重定向到任务中心作为首页
-        return redirect('/tasks-center')
+        return redirect(reverse('tasks-center'))
 
     # not authenticated
     return redirect(reverse('user-login'))

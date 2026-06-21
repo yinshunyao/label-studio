@@ -1,12 +1,11 @@
 import { observer } from "mobx-react";
-import { type FC, useCallback, useEffect, useMemo, useState } from "react";
+import { type FC, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "../../../utils/bem";
 import { PanelBase, type PanelProps } from "../PanelBase";
 import { OutlinerTree } from "./OutlinerTree";
 import { ViewControls } from "./ViewControls";
 import "./OutlinerPanel.scss";
 import { IconInfo } from "@humansignal/icons";
-import { IconLsLabeling } from "@humansignal/ui";
 import { EmptyState } from "../Components/EmptyState";
 
 // Local type definitions based on ViewControls and RegionStore
@@ -24,6 +23,20 @@ interface OutlinerTreeComponentProps {
 const OutlinerFFClasses: string[] = [];
 
 OutlinerFFClasses.push("ff_hide_all_regions");
+
+const RegionGlyphFrame = ({ children }: { children: ReactNode }) => (
+  <svg className="empty-state-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    {children}
+  </svg>
+);
+
+const RegionsGlyph = () => (
+  <RegionGlyphFrame>
+    <rect x="5" y="5" width="14" height="14" rx="2" />
+    <path d="M8 5v3M16 5v3M8 16v3M16 16v3M5 8h3M16 8h3M5 16h3M16 16h3" />
+    <path d="M9.5 12h5" />
+  </RegionGlyphFrame>
+);
 
 const OutlinerPanelComponent: FC<OutlinerPanelProps> = ({ regions, ...props }) => {
   const [group, setGroup] = useState<GroupingOptions>(regions.group);
@@ -97,7 +110,7 @@ const OutlinerStandAlone: FC<OutlinerPanelProps> = ({ regions }) => {
 
 const OutlinerEmptyState = () => (
   <EmptyState
-    icon={<IconLsLabeling width={24} height={24} />}
+    icon={<RegionsGlyph />}
     header="标注区域将显示在这里"
     description={
       <>

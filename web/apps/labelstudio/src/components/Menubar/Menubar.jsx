@@ -20,7 +20,7 @@ import { useConfig } from "../../providers/ConfigProvider";
 import { useContextComponent, useFixedLocation } from "../../providers/RoutesProvider";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { cn } from "../../utils/bem";
-import { absoluteURL, isDefined } from "../../utils/helpers";
+import { isDefined } from "../../utils/helpers";
 import { getUserMenuPermissions } from "../../utils/rolePermissions";
 import { Breadcrumbs } from "../Breadcrumbs/Breadcrumbs";
 import { Menu } from "../Menu/Menu";
@@ -30,6 +30,7 @@ import "./Menubar.scss";
 import "./MenuContent.scss";
 import "./MenuSidebar.scss";
 import { pages } from "@humansignal/app-common";
+import chengshangMark from "../../assets/images/chengshang-mark.png";
 
 export const MenubarContext = createContext();
 
@@ -161,6 +162,25 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   const contentClass = cn("content-wrapper");
   const contextItem = menubarClass.elem("context-item");
   const showNewsletterDot = !isDefined(user?.allow_newsletters);
+  const userDisplayName = useMemo(() => {
+    if (!user) return "用户";
+    const fullName = `${user.first_name || ""} ${user.last_name || ""}`.trim();
+    return fullName || user.username || user.email || "用户";
+  }, [user]);
+  const userRoleName = useMemo(() => {
+    const roleMap = {
+      admin: "管理员",
+      super_admin: "超级管理员",
+      annotator: "标注员",
+      quality_inspector: "质检员",
+      quality_checker: "质检员",
+      qc: "质检员",
+      reviewer: "审核员",
+      external: "外部用户",
+      other: "用户",
+    };
+    return user?.role_name || user?.role?.name || roleMap[user?.role_code] || roleMap[user?.role] || "用户";
+  }, [user]);
 
   // 侧边栏展开/收起切换
   const sidebarToggle = useCallback(() => {
@@ -298,11 +318,10 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   useEffect(() => {
     const menuItemInfo = getCurrentMenuItemInfo();
     if (menuItemInfo) {
-      // 格式：菜单名称|高质量数据集建设系统
+      // Format: menu name | ArchiLabel
       setPageTitle(menuItemInfo.title, true);
     } else {
-      // 如果没有匹配的菜单项，使用默认标题
-      setPageTitle("高质量数据集建设系统", false);
+      setPageTitle("ArchiLabel", false);
     }
   }, [location.pathname, getCurrentMenuItemInfo]);
 
@@ -319,17 +338,19 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     <div className={contentClass}>
       {/* 左侧菜单侧边栏，从最顶部开始，占据整个左边 */}
       <div className={sidebarClass.mod({ opened: sidebarOpened, closed: !sidebarOpened }).toClassName()}>
-        <div 
+        <div
           className={menubarClass.elem("logo-text-container")}
           onClick={handleBrandClick}
           style={{ cursor: "pointer" }}
         >
+          <img
+            className={menubarClass.elem("logo-mark").toClassName()}
+            src={chengshangMark}
+            alt="ArchiLabel"
+          />
           <div className={menubarClass.elem("logo-text-wrapper")}>
             <span className={menubarClass.elem("logo-text").mod({ line: "first" }).toClassName()}>
-              高质量数据集
-            </span>
-            <span className={menubarClass.elem("logo-text").mod({ line: "second" }).toClassName()}>
-              标注系统
+              ArchiLabel
             </span>
           </div>
         </div>
@@ -494,23 +515,34 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
           <div className={menubarClass.elem("user")}>
             <DropdownTrigger
               ref={useMenuRef}
+              alignment="bottom-right"
+              syncWidth
+              className="account-dropdown"
+              dropdownClassName="account-dropdown"
               content={
-                <Menu>
-                  <Menu.Item icon={<IconPersonInCircle />} label="账户设置" href={pages.AccountSettingsPage.path} />
+                <Menu className="account-menu" closeDropdownOnItemClick>
+                  <Menu.Item href={pages.AccountSettingsPage.path} icon={<IconPersonInCircle />}>
+                    账户设置
+                  </Menu.Item>
                   <Menu.Divider />
-                  <Menu.Item
-                    icon={<IconDoor />}
-                    label="退出登录"
-                    href={absoluteURL("/logout")}
-                    data-external
-                    isDangerous
-                  />
+                  <Menu.Item href="/logout" icon={<IconDoor />} isDangerous data-external>
+                    退出登录
+                  </Menu.Item>
                 </Menu>
               }
             >
-              <Userpic user={user} size="medium" showDropdown style={{ cursor: "pointer" }}>
-                {showNewsletterDot && <span className={menubarClass.elem("userpic-badge")} />}
-              </Userpic>
+              <button className={menubarClass.elem("account-trigger").toClassName()} type="button">
+                <Userpic
+                  user={user}
+                  size="medium"
+                  showDropdown
+                  badge={showNewsletterDot ? { topRight: <span className={menubarClass.elem("userpic-badge")} /> } : null}
+                />
+                <span className={menubarClass.elem("account-text").toClassName()}>
+                  <span className={menubarClass.elem("account-name").toClassName()}>{userDisplayName}</span>
+                  <span className={menubarClass.elem("account-role").toClassName()}>{userRoleName}</span>
+                </span>
+              </button>
             </DropdownTrigger>
           </div>
         </div>

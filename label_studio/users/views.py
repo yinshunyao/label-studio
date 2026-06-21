@@ -55,7 +55,7 @@ def user_login(request):
             next_page = reverse('main')
         else:
             # 默认重定向到任务中心
-            next_page = '/tasks-center'
+            next_page = reverse('tasks-center')
 
     login_form = load_func(settings.USER_LOGIN_FORM)
     form = login_form()

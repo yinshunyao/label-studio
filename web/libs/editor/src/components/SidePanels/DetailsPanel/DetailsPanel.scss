@@ -6,6 +6,12 @@
   --details-section-border-color: var(--color-neutral-border);
 
   width: 100%;
+  min-height: 100%;
+  color: #17283c;
+  background:
+    linear-gradient(90deg, rgb(15 118 110 / 7%) 0 1px, transparent 1px),
+    linear-gradient(180deg, #f8fafc 0%, #eef4f7 100%);
+  background-size: 18px 18px, 100% 100%;
 
   &__section-tab {
     width: 100%;
@@ -17,37 +23,133 @@
   }
 
   &__section {
-    border-top: 1px solid var(--color-neutral-border);
-    width: 100%;
+    margin: 10px;
+    overflow: hidden;
+    border: 1px solid #d8e4ea;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 92%);
+    box-shadow: 0 10px 22px rgb(31 48 67 / 6%);
+    width: calc(100% - 20px);
 
     &:last-child {
-      border-bottom: 1px solid var(--color-neutral-border);
+      border-bottom: 1px solid #d8e4ea;
     }
 
     &-head {
       display: flex;
-      height: 48px;
-      padding: 0 16px;
-      font-size: 15px;
-      font-weight: 500;
+      height: 42px;
+      padding: 0 14px;
+      font-size: 14px;
+      font-weight: 700;
       align-items: center;
       justify-content: space-between;
+      color: #153142;
+      background: linear-gradient(180deg, #fff 0%, #f7fafb 100%);
+      border-bottom: 1px solid #e2ebf1;
 
       &[data-hidden="true"] {
         @apply sr-only;
       }
 
       span {
-        color: var(--color-neutral-content-subtler);
+        color: #71818e;
         font-weight: normal;
       }
     }
+
+    &-content {
+      padding: 10px;
+    }
+  }
+
+  .empty-state {
+    margin: 12px;
+    padding: 30px 18px;
+    color: #66788a;
+    border: 1px dashed #cbd9e2;
+    border-radius: 8px;
+    background:
+      radial-gradient(circle at 50% 0%, rgb(15 118 110 / 8%), transparent 8rem),
+      #fff;
+
+    [data-testid="empty-state-header"] {
+      color: #0f2738;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    [data-testid="empty-state-description"] {
+      margin-top: 6px;
+      color: #7c8d9c;
+      font-size: 13px;
+      line-height: 20px;
+    }
+
+    svg {
+      color: #0f766e;
+    }
+  }
+
+  [data-testid="empty-state"] {
+    margin: 12px;
+    padding: 30px 18px;
+    color: #66788a;
+    border: 1px dashed #cbd9e2;
+    border-radius: 8px;
+    background:
+      radial-gradient(circle at 50% 0%, rgb(15 118 110 / 8%), transparent 8rem),
+      #fff;
+
+    > div:first-child {
+      width: 46px;
+      height: 46px;
+      padding: 0;
+      margin-bottom: 10px;
+      border-radius: 14px;
+      color: #0f766e;
+      background: linear-gradient(180deg, #eff8f7 0%, #e4f1ef 100%);
+      box-shadow: inset 0 0 0 1px #c4dedb, 0 10px 18px rgb(15 118 110 / 10%);
+    }
+
+    [data-testid="empty-state-header"] {
+      color: #0f2738;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    [data-testid="empty-state-description"] {
+      margin-top: 6px;
+      color: #7c8d9c;
+      font-size: 13px;
+      line-height: 20px;
+    }
+
+    .empty-state-glyph {
+      width: 28px;
+      height: 28px;
+      fill: none;
+      stroke: currentcolor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+  }
+
+  input,
+  textarea,
+  select,
+  button[data-state] {
+    border-color: #cbd9e2;
+    border-radius: 8px;
   }
 }
 
 .region-actions {
   padding: var(--spacing-tighter) var(--spacing-tight);
-  background: var(--color-neutral-background);
+  background: rgb(255 255 255 / 92%);
+  border-top: 1px solid #e2ebf1;
   display: flex;
   align-items: stretch;
   justify-content: space-between;
@@ -81,7 +183,7 @@
 
 .history, .info {
   &__section-tab {
-    padding: 4px;
+    padding: 8px;
   }
 }
 
@@ -104,9 +206,9 @@
     flex-direction: column;
     gap: 4px;
     padding: 8px;
-    border: 1px solid var(--color-neutral-border);
-    border-radius: 6px;
-    background: var(--color-neutral-background);
+    border: 1px solid #d8e4ea;
+    border-radius: 8px;
+    background: #f9fbfc;
   }
 
   &__classification-name {
@@ -133,9 +235,9 @@
     display: inline-flex;
     align-items: center;
     padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--color-primary-background);
-    color: var(--color-neutral-content);
+    border-radius: 6px;
+    background: #e7f3f1;
+    color: #0f5f59;
     font-size: 12px;
     line-height: 18px;
   }

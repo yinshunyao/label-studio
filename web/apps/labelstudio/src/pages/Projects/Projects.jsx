@@ -117,6 +117,21 @@ export const ProjectsPage = () => {
     setContextProps({ openModal, showButton: projectsList.length > 0 });
   }, [projectsList.length]);
 
+  const projectStats = React.useMemo(() => {
+    const totals = projectsList.reduce(
+      (acc, project) => {
+        acc.tasks += project.task_number ?? 0;
+        acc.finished += project.finished_task_number ?? 0;
+        acc.annotations += project.total_annotations_number ?? 0;
+        acc.predictions += project.total_predictions_number ?? 0;
+        return acc;
+      },
+      { tasks: 0, finished: 0, annotations: 0, predictions: 0 },
+    );
+    const completion = totals.tasks > 0 ? Math.round((totals.finished / totals.tasks) * 100) : 0;
+    return { ...totals, completion };
+  }, [projectsList]);
+
   return (
     <div className={cn("projects-page").toClassName()}>
       <Oneof value={networkState}>
@@ -124,6 +139,33 @@ export const ProjectsPage = () => {
           <Spinner size={64} />
         </div>
         <div className={cn("projects-page").elem("content").toClassName()} case="loaded">
+          {projectsList.length > 0 && (
+            <div className={cn("projects-page").elem("hero").toClassName()}>
+              <div className={cn("projects-page").elem("hero-copy").toClassName()}>
+                <div className={cn("projects-page").elem("eyebrow").toClassName()}>DATASET WORKSPACE</div>
+                <h1>ArchiLabel 数据工作台</h1>
+                <p>集中管理数据项目、标注进度和模型预标注结果，让数据生产状态一眼可见。</p>
+              </div>
+              <div className={cn("projects-page").elem("hero-stats").toClassName()}>
+                <div className={cn("projects-page").elem("stat").toClassName()}>
+                  <span>项目数</span>
+                  <strong>{totalItems}</strong>
+                </div>
+                <div className={cn("projects-page").elem("stat").toClassName()}>
+                  <span>任务完成率</span>
+                  <strong>{projectStats.completion}%</strong>
+                </div>
+                <div className={cn("projects-page").elem("stat").toClassName()}>
+                  <span>标注结果</span>
+                  <strong>{projectStats.annotations}</strong>
+                </div>
+                <div className={cn("projects-page").elem("stat").toClassName()}>
+                  <span>预测结果</span>
+                  <strong>{projectStats.predictions}</strong>
+                </div>
+              </div>
+            </div>
+          )}
           {projectsList.length ? (
             <ProjectsList
               projects={projectsList}

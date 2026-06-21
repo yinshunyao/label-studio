@@ -294,7 +294,7 @@ export const TableHead = observer(
                         position: "sticky",
                         left: stickyLeft,
                         zIndex: 2,
-                        backgroundColor: "var(--color-neutral-background)",
+                        backgroundColor: "var(--dm-table-header-bg, var(--color-neutral-background))",
                         boxShadow: colIndex > 0 ? "2px 0 4px -2px rgba(0,0,0,0.08)" : undefined,
                       }
                     : undefined

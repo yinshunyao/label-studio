@@ -174,7 +174,7 @@ const Model = types
     },
 
     requiredModal() {
-      InfoModal.warning(self.requiredmessage || `Checkbox "${self.name}" is required.`);
+      InfoModal.warning(self.requiredmessage || `请选择“${self.name}”后再提交。`);
     },
 
     // this is not labels, unselect affects result, so don't unselect on random reason

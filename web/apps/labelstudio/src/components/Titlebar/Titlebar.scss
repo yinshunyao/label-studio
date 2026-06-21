@@ -57,18 +57,19 @@
       width: 34px;
       height: 34px;
       border-radius: 10px;
-      background: rgb(24 144 255 / 16%);
-      border: 1px solid rgb(24 144 255 / 30%);
+      padding: 4px;
+      background: rgb(255 255 255 / 94%);
+      border: 1px solid rgb(140 200 255 / 36%);
       display: grid;
       place-items: center;
       flex-shrink: 0;
+      box-sizing: border-box;
 
-      svg {
-        width: 20px;
-        height: 20px;
-        stroke: #8CC8FF;
-        fill: none;
-        stroke-width: 2;
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
       }
     }
 
@@ -369,4 +370,3 @@
     }
   }
 }
-

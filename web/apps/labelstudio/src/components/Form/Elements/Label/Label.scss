@@ -1,20 +1,24 @@
 .label-ls {
   margin-bottom: 0;
   color: var(--color-neutral-content);
+  display: block;
 
   &__text {
     display: flex;
     margin-bottom: 0;
-    font-size: 14px;
-    line-height: 1.25rem;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--color-neutral-content-subtle);
+    font-weight: 600;
   }
 
   &__description {
-    font-size: 0.875rem;
+    font-size: 12px;
     color: var(--color-neutral-content-subtler);
     font-weight: 400;
-    line-height: 140%;
+    line-height: 1.5;
     white-space: pre-line;  // enable \n support in description texts
+    margin-top: 2px;
 
     a {
       color: var(--color-primary-content);
@@ -28,12 +32,12 @@
   }
 
   &__footer {
-    font-size: var(--font-size-14);
+    font-size: 12px;
     color: var(--color-neutral-content-subtler);
     font-weight: 400;
-    line-height: 140%;
+    line-height: 1.5;
     white-space: pre-line;  // enable \n support in footer texts
-    margin-top: var(--spacing-tightest);
+    margin-top: 6px;
 
     a {
       color: var(--color-primary-content);
@@ -47,15 +51,15 @@
   }
 
   &__field {
-    line-height: 0;
+    line-height: normal;
   }
 
   &__label {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     white-space: pre-line;  // enable \n support in label texts
-    margin-bottom: var(--spacing-tightest);
+    margin-bottom: 7px;
   }
 
   &__tooltip {
@@ -90,10 +94,10 @@
   }
 
   &[data-required] &__text span::after {
-    content: "Required";
-    font-size: 0.825rem;
-    color: var(--color-neutral-content-subtler);
-    margin-left: 0.325rem;
+    content: "*";
+    font-size: 13px;
+    color: var(--color-negative-content, var(--color-negative-surface));
+    margin-left: 4px;
   }
 
   &_large &__text {

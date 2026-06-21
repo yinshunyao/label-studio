@@ -19,7 +19,12 @@
     flex-direction: column;
     width: 100%;
     min-height: calc(100vh - var(--header-height, 60px));
-    background: var(--color-neutral-background);
+    background:
+      linear-gradient(90deg, rgb(35 104 217 / 4%) 1px, transparent 1px),
+      linear-gradient(180deg, rgb(35 104 217 / 4%) 1px, transparent 1px),
+      radial-gradient(circle at 16% 0%, rgb(32 184 214 / 12%), transparent 24rem),
+      linear-gradient(180deg, #f7fbff 0%, #edf5ff 100%);
+    background-size: 28px 28px, 28px 28px, auto, auto;
     padding: 24px 40px; // 恢复底部padding
   }
 
@@ -79,7 +84,7 @@
     height: calc(100vh - var(--header-height, 60px) - 48px); // 与main-content高度一致
     max-height: calc(100vh - var(--header-height, 60px) - 48px);
     overflow-y: auto;
-    background: var(--color-neutral-background);
+    background: linear-gradient(180deg, rgb(247 251 255 / 94%) 0%, rgb(237 245 255 / 92%) 100%);
     z-index: 10;
   }
 
@@ -306,14 +311,16 @@
 
 //     gap: 2px;
 //     padding: 16px;
-    background: var(--color-neutral-background-subtle);
-    border-radius: 8px;
+    background: rgb(255 255 255 / 58%);
+    border: 1px solid rgb(203 220 244 / 76%);
+    border-radius: 10px;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 78%);
   }
 
   &__section-title {
     font-size: 15px;
-    font-weight: 500;
-    color: var(--color-neutral-content);
+    font-weight: 700;
+    color: #14315d;
 
 //     margin-bottom: 8px;
   }
@@ -332,8 +339,8 @@
 
     label {
       font-size: 13px;
-      color: var(--color-neutral-content);
-      font-weight: 400;
+      color: #29476d;
+      font-weight: 700;
     }
 
     textarea,
@@ -374,9 +381,117 @@
 
     label {
       font-size: 13px;
-      color: var(--color-neutral-content);
-      font-weight: 400;
+      color: #29476d;
+      font-weight: 700;
     }
+  }
+
+  input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]),
+  textarea,
+  select,
+  .input-ls,
+  .textarea-ls,
+  :global(.input-ls),
+  :global(.textarea-ls),
+  :global(.selectTrigger),
+  :global(button[data-state]) {
+    box-sizing: border-box;
+    border: 1px solid #bfd2ef !important;
+    border-radius: 10px !important;
+    color: #10264d !important;
+    background: rgb(255 255 255 / 78%) !important;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 88%);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  }
+
+  input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]),
+  select,
+  .input-ls,
+  :global(.input-ls),
+  :global(.selectTrigger),
+  :global(button[data-state]) {
+    min-height: 42px !important;
+    height: 42px !important;
+    padding: 9px 12px !important;
+    font-size: 14px !important;
+    line-height: 1.4 !important;
+  }
+
+  textarea,
+  .textarea-ls,
+  :global(.textarea-ls) {
+    padding: 11px 12px !important;
+    font-size: 14px !important;
+    line-height: 1.55 !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #8aa0bc !important;
+    opacity: 1;
+  }
+
+  input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]):hover:not(:disabled),
+  textarea:hover:not(:disabled),
+  select:hover:not(:disabled),
+  .input-ls:hover:not(:disabled),
+  .textarea-ls:hover:not(:disabled),
+  :global(.input-ls:hover:not(:disabled)),
+  :global(.textarea-ls:hover:not(:disabled)),
+  :global(.selectTrigger:hover),
+  :global(button[data-state]:hover) {
+    border-color: #86aef0 !important;
+    background: #fff !important;
+  }
+
+  input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]):focus,
+  textarea:focus,
+  select:focus,
+  .input-ls:focus,
+  .textarea-ls:focus,
+  :global(.input-ls:focus),
+  :global(.textarea-ls:focus),
+  :global(.selectTrigger:focus),
+  :global(button[data-state]:focus),
+  :global(button[data-state][data-state="open"]) {
+    outline: none !important;
+    border-color: var(--app-tech-primary, #2368d9) !important;
+    background: #fff !important;
+    box-shadow: 0 0 0 3px rgb(35 104 217 / 14%) !important;
+  }
+
+  input:disabled,
+  textarea:disabled,
+  select:disabled,
+  :global(button[data-disabled]),
+  :global(button[disabled][data-state]) {
+    cursor: not-allowed;
+    color: #8a99ad !important;
+    background: #f3f7fc !important;
+  }
+
+  input[type="date"] {
+    color-scheme: light;
+  }
+
+  input[type="file"] {
+    min-height: 46px !important;
+    height: auto !important;
+    padding: 8px 10px !important;
+    border-style: dashed !important;
+    background: rgb(248 251 255 / 82%) !important;
+  }
+
+  input[type="file"]::file-selector-button {
+    margin-right: 12px;
+    padding: 7px 14px;
+    border: 1px solid #9dbcf0;
+    border-radius: 8px;
+    color: #14315d;
+    background: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
   }
 
   &__required {
@@ -1086,7 +1201,8 @@
   &__expert-modal-overlay {
     position: fixed;
     inset: 0;
-    background: rgb(0 0 0 / 50%);
+    background: rgb(8 20 41 / 46%);
+    backdrop-filter: blur(5px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1259,63 +1375,68 @@
 
   // 数据集选择弹窗
   &__dataset-modal {
-    background: var(--color-neutral-background);
-    border-radius: 8px;
+    background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
+    border: 1px solid rgb(181 204 238 / 72%);
+    border-radius: 12px;
     width: 800px;
     max-width: 90vw;
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
+    box-shadow: 0 24px 60px rgb(15 45 92 / 22%);
   }
 
   // 添加成员弹窗
   &__add-member-modal {
-    background: var(--color-neutral-background);
-    border-radius: 8px;
+    background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
+    border: 1px solid rgb(181 204 238 / 72%);
+    border-radius: 12px;
     width: 900px;
     max-width: 90vw;
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
+    box-shadow: 0 24px 60px rgb(15 45 92 / 22%);
   }
 
   // 模板选择弹窗
   &__template-modal {
-    background: var(--color-neutral-background);
-    border-radius: 8px;
+    background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
+    border: 1px solid rgb(181 204 238 / 72%);
+    border-radius: 12px;
     width: 900px;
     max-width: 90vw;
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
+    box-shadow: 0 24px 60px rgb(15 45 92 / 22%);
   }
 
   // 模板配置弹窗
   &__template-config-modal {
-    background: var(--color-neutral-background);
-    border-radius: 8px;
+    background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
+    border: 1px solid rgb(181 204 238 / 72%);
+    border-radius: 12px;
     width: 90vw;
     height: 90vh;
     max-width: 1400px;
     max-height: 900px;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
+    box-shadow: 0 24px 60px rgb(15 45 92 / 22%);
   }
 
   // 预标注提示词弹窗
   &__preannotate-prompt-modal {
-    background: var(--color-neutral-background);
-    border-radius: 8px;
+    background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
+    border: 1px solid rgb(181 204 238 / 72%);
+    border-radius: 12px;
     width: 900px;
     max-width: 90vw;
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
+    box-shadow: 0 24px 60px rgb(15 45 92 / 22%);
   }
 
   &__smart-generate-modal {
@@ -1876,5 +1997,279 @@
     border-radius: 4px;
     background: var(--color-neutral-background-subtle);
   }
+
+  & &__form-row,
+  & &__form-row-inline,
+  & &__form-col,
+  & &__modal-content,
+  & &__dataset-filter-row,
+  & &__member-search-row,
+  & &__prompt-editor-wrap {
+    input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]),
+    select,
+    :global(.selectTrigger),
+    :global(button[data-state]) {
+      min-height: 42px !important;
+      height: 42px !important;
+      border-color: #bfd2ef !important;
+      border-radius: 10px !important;
+    }
+
+    textarea,
+    .textarea-ls,
+    :global(.textarea-ls) {
+      border-color: #bfd2ef !important;
+      border-radius: 10px !important;
+    }
+  }
+
+  &__container {
+    background:
+      linear-gradient(90deg, rgb(19 124 118 / 4%) 1px, transparent 1px),
+      linear-gradient(180deg, rgb(19 124 118 / 4%) 1px, transparent 1px),
+      linear-gradient(180deg, #f8fafc 0%, #f4f7fb 100%);
+    background-size: 32px 32px, 32px 32px, auto;
+  }
+
+  &__sidebar {
+    background: transparent;
+  }
+
+  &__section {
+    padding: 18px !important;
+    gap: 14px !important;
+    border: 1px solid #dbe5ed !important;
+    border-radius: 12px !important;
+    background: #ffffff !important;
+    box-shadow: 0 14px 34px rgb(23 35 55 / 7%) !important;
+  }
+
+  &__section-title {
+    color: #172337 !important;
+    font-size: 15px !important;
+    font-weight: 750 !important;
+    line-height: 22px;
+  }
+
+  &__step-header-title {
+    color: #172337 !important;
+    font-size: 18px !important;
+    font-weight: 750 !important;
+  }
+
+  &__step-description {
+    color: #617086 !important;
+  }
+
+  &__step-number {
+    border-color: #d4e0ea !important;
+    background: #ffffff !important;
+    color: #31435a !important;
+    box-shadow: 0 4px 12px rgb(23 35 55 / 6%);
+  }
+
+  &__step_active &__step-number {
+    border-color: #0f8b82 !important;
+    background: #e3f2f1 !important;
+    color: #0f6f69 !important;
+  }
+
+  &__step_completed &__step-number {
+    border-color: #0f8b82 !important;
+    background: #0f8b82 !important;
+    color: #ffffff !important;
+  }
+
+  &__step_active &__step-title,
+  &__step_active &__step-index,
+  &__step_completed &__step-title,
+  &__step_completed &__step-index {
+    color: #0f6f69 !important;
+    font-weight: 700;
+  }
+
+  &__form-row,
+  &__form-col,
+  &__template-form-row {
+    gap: 8px !important;
+
+    label {
+      color: #31435a !important;
+      font-size: 13px !important;
+      font-weight: 700 !important;
+      line-height: 20px;
+    }
+  }
+
+  input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]),
+  textarea,
+  select,
+  .input-ls,
+  .textarea-ls,
+  :global(.input-ls),
+  :global(.textarea-ls),
+  :global(.selectTrigger),
+  :global(button[data-state]) {
+    border-color: #cbd8e2 !important;
+    border-radius: 10px !important;
+    background: #ffffff !important;
+    color: #172337 !important;
+    box-shadow: 0 1px 2px rgb(23 35 55 / 4%) !important;
+  }
+
+  input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]):hover:not(:disabled),
+  textarea:hover:not(:disabled),
+  select:hover:not(:disabled),
+  .input-ls:hover:not(:disabled),
+  .textarea-ls:hover:not(:disabled),
+  :global(.selectTrigger:hover),
+  :global(button[data-state]:hover) {
+    border-color: #8ac8c0 !important;
+    background: #fbfefe !important;
+  }
+
+  input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]):focus,
+  textarea:focus,
+  select:focus,
+  .input-ls:focus,
+  .textarea-ls:focus,
+  :global(.selectTrigger:focus),
+  :global(button[data-state]:focus),
+  :global(button[data-state][data-state="open"]) {
+    border-color: #0f8b82 !important;
+    box-shadow: 0 0 0 3px rgb(15 139 130 / 15%) !important;
+  }
+
+  &__template-selector-new {
+    display: grid !important;
+    grid-template-columns: minmax(260px, 360px) minmax(320px, 1fr);
+    gap: 18px !important;
+    align-items: start;
+  }
+
+  &__template-form-row {
+    min-width: 0;
+
+    > :global(div),
+    > :global([data-slot="popover"]) {
+      width: 100% !important;
+      min-width: 0 !important;
+      max-width: none !important;
+    }
+  }
+
+  &__template-select-trigger {
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+    padding-inline: 14px !important;
+    border-radius: 10px !important;
+    border-color: #cbd8e2 !important;
+    background: #ffffff !important;
+    color: #172337 !important;
+  }
+
+  &__template-selected-container {
+    align-items: stretch !important;
+    width: 100%;
+  }
+
+  &__template-selected-tag {
+    min-height: 40px;
+    padding: 9px 14px !important;
+    border-radius: 9px !important;
+    border: 1px solid #9fd3ce !important;
+    background: #f2fbf9 !important;
+    color: #0f6f69 !important;
+    font-weight: 700 !important;
+    box-shadow: none !important;
+
+    &:hover:not(:disabled) {
+      background: #e3f2f1 !important;
+      border-color: #0f8b82 !important;
+      color: #0b5f5a !important;
+    }
+  }
+
+  &__template-action-btn {
+    width: auto !important;
+    min-width: 132px;
+    max-width: 100%;
+    justify-content: center;
+  }
+
+  &__template-selected-container &__template-action-btn {
+    width: 100% !important;
+    min-height: 58px;
+    justify-content: flex-start;
+    text-align: left;
+    white-space: normal;
+  }
+
+  &__preannotate-inline-row {
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  &__preannotate-inline-input {
+    min-width: 240px !important;
+  }
+
+  &__preannotate-inline-action-btn {
+    min-width: 112px !important;
+    height: 42px;
+  }
+
+  &__field-note {
+    color: #617086 !important;
+    background: #f6fafb !important;
+    border: 1px solid #e1ebf1 !important;
+    border-radius: 9px !important;
+    padding: 10px 12px !important;
+  }
 }
 
+[data-testid="select-popup"] {
+  overflow: hidden !important;
+  padding: 6px !important;
+  border: 1px solid #cbd8e2 !important;
+  border-radius: 12px !important;
+  background: #ffffff !important;
+  box-shadow: 0 18px 42px rgb(23 35 55 / 16%) !important;
+}
+
+[data-testid="select-popup"] [cmdk-list],
+[data-testid="select-popup"] [role="listbox"] {
+  max-height: min(360px, 52vh);
+}
+
+[data-testid="select-popup"] [cmdk-item] {
+  padding: 3px !important;
+  color: #31435a !important;
+  border-radius: 9px !important;
+}
+
+[data-testid="select-popup"] [cmdk-item] > div {
+  min-height: 34px;
+  align-items: center;
+  border-radius: 8px !important;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+[data-testid="select-popup"] [cmdk-item]:hover > div,
+[data-testid="select-popup"] [cmdk-item][data-selected="true"] > div,
+[data-testid="select-popup"] [cmdk-item][aria-selected="true"] > div {
+  background: #e3f2f1 !important;
+  color: #0f6f69 !important;
+}
+
+[data-testid="select-popup"] [data-testid="select-search-field"] {
+  height: 38px !important;
+  border: 1px solid #cbd8e2 !important;
+  border-radius: 9px !important;
+  margin: 4px 4px 8px;
+  padding-inline: 12px !important;
+  box-shadow: none !important;
+}

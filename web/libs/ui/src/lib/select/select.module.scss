@@ -1,11 +1,11 @@
 .selectTrigger {
-  --select-trigger-height: 40px;
-  --select-trigger-font-size: 1rem;
+  --select-trigger-height: 42px;
+  --select-trigger-font-size: var(--font-size-14);
 
   display: flex;
   align-items: center;
-  padding: var(--spacing-tight) var(--spacing-tight) var(--spacing-tight) var(--spacing-base);
-  gap: var(--spacing-tight);
+  padding: 0 12px 0 14px;
+  gap: 10px;
   flex: 1 0 0;
   overflow: hidden;
   color: var(--color-neutral-content-subtler);
@@ -19,31 +19,41 @@
   font-weight: var(--font-weight-400);
   line-height: var(--line-height-24); /* 150% */
   letter-spacing: var(--letter-spacing-base);
-  border-radius: var(--corner-radius-smaller);
+  border-radius: 8px;
   border: 1px solid var(--color-neutral-border);
+  background: var(--color-neutral-surface);
   max-width: 100%;
+  box-shadow: 0 1px 2px rgb(20 44 80 / 4%);
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out,
+    box-shadow 150ms ease-out,
+    color 150ms ease-out;
 
   &:hover:not(.isDisabled) {
-    border: 1px solid var(--color-neutral-border-bold);
+    border-color: var(--color-neutral-border-bold);
+    background: var(--color-neutral-background-bold);
   }
 
   &:focus {
-    background: var(--color-neutral-surface-hover);
-    box-shadow: 0 1px 2px 1px rgb(0 0 0 / 6%) inset;
+    background: var(--color-neutral-surface);
+    box-shadow: 0 0 0 4px var(--color-primary-focus-outline), 0 1px 2px rgb(20 44 80 / 4%);
     color: var(--color-neutral-content);
     outline: none;
+    border-color: var(--color-primary-border-subtle);
   }
 
   &.isOpen {
-    border: 1px solid var(--color-neutral-border-bold);
-    background: var(--color-neutral-surface-active);
-    box-shadow: 0 1px 2px 1px rgb(0 0 0 / 6%) inset;
+    border-color: var(--color-primary-border-subtle);
+    background: var(--color-neutral-surface);
+    box-shadow: 0 0 0 4px var(--color-primary-focus-outline), 0 1px 2px rgb(20 44 80 / 4%);
     color: var(--color-neutral-content);
   }
 
   &.isDisabled {
     color: var(--color-neutral-content-subtlest);
-    background: var(--color-neutral-surface);
+    background: var(--color-neutral-surface-inset);
+    border-color: var(--color-neutral-border-subtle);
     box-shadow: 0 1px 2px 1px rgb(0 0 0 / 6%) inset;
     filter: none;
     cursor: not-allowed;

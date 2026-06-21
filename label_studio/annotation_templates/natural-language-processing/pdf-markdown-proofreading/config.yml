@@ -1,0 +1,106 @@
+title: PDF 转 Markdown 校对
+type: community
+group: Natural Language Processing
+order: 2
+image: /static/templates/pdf-ocr.png
+details: |
+  <h1>PDF 转 Markdown 人工校对</h1>
+  <dl>
+    <dt>适用场景</dt>
+    <dd>PDF 转 Markdown 后的人工核对、版式检查、标题/段落/列表/表格修订</dd>
+    <dt>工作方式</dt>
+    <dd>左侧固定只读 PDF 对照，右侧 Markdown 可通过顶部“校对 Markdown”进入源码编辑，并可切换阅读器预览。</dd>
+  </dl>
+config: |
+  <View>
+    <Style>
+      .pdf-md-proofread {
+        display: grid;
+        grid-template-columns: minmax(420px, 1fr) minmax(480px, 1fr);
+        gap: 16px;
+        height: calc(100vh - 180px);
+        min-height: 640px;
+      }
+      .pdf-md-proofread__pane {
+        min-width: 0;
+        min-height: 0;
+        border: 1px solid var(--color-neutral-border, #e8e8e8);
+        border-radius: 8px;
+        background: var(--color-neutral-surface, #fff);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .pdf-md-proofread__header {
+        flex: 0 0 auto;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--color-neutral-border, #e8e8e8);
+        font-weight: 600;
+        color: var(--color-neutral-content, #1f1f1f);
+      }
+      .pdf-md-proofread__body {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 14px;
+      }
+      .pdf-md-proofread__markdown {
+        padding: 18px 22px 28px;
+      }
+      .pdf-md-proofread__status {
+        margin-top: 14px;
+        padding: 12px 14px;
+        border: 1px solid var(--color-neutral-border, #e8e8e8);
+        border-radius: 8px;
+        background: var(--color-neutral-background, #fafafa);
+      }
+    </Style>
+    <View className="pdf-md-proofread">
+      <View className="pdf-md-proofread__pane">
+        <View className="pdf-md-proofread__header">
+          <Header value="原始 PDF（只读对照）" size="4" />
+        </View>
+        <View className="pdf-md-proofread__body">
+          <Pdf name="source_pdf" value="$pdf" />
+        </View>
+      </View>
+      <View className="pdf-md-proofread__pane">
+        <View className="pdf-md-proofread__header">
+          <Header value="Markdown 阅读器预览" size="4" />
+        </View>
+        <View className="pdf-md-proofread__body pdf-md-proofread__markdown">
+          <Text name="markdown_source" value="$text" />
+        </View>
+      </View>
+    </View>
+    <View className="pdf-md-proofread__status">
+      <Header value="校对结论" size="4" />
+      <Choices name="proofread_status" toName="markdown_source" choice="single" showInline="true">
+        <Choice value="已校对，可提交" />
+        <Choice value="需返工重转" />
+      </Choices>
+    </View>
+  </View>
+
+smart_generate_prompt_template: |
+  你将生成 Label Studio XML 标注配置。该模板用于 PDF 转 Markdown 人工校对。
+
+  要求：
+  1. 必须保留左侧 <Pdf name="source_pdf" value="$pdf" /> 作为只读 PDF 对照。
+  2. 必须在右侧使用 <Text name="markdown_source" value="$text" /> 展示 Markdown 阅读器预览；PDF 转 Markdown 成功后系统会把转换结果同步到 text/markdown_text。
+  3. 不要新增“修订后 Markdown”TextArea。Markdown 修订来自编辑器源码工作区保存后的 markdown_text/text/data_file_content。
+  4. 标注控件只能用于校对状态、质量判断或问题分类，不得承载最终 Markdown 正文。
+  5. 输出必须是以 <View> 开始的合法 XML，不要输出解释或 markdown 代码块。
+pre_annotate_prompt_template: |
+  {role_definition}
+
+  ## 任务目标
+  {task_goal}
+
+  ## 标注界面定义
+  ```xml
+  {label_config}
+  ```
+
+  ## 输出格式要求
+  {format_instructions}

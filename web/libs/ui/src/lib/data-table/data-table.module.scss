@@ -2,16 +2,22 @@
   @apply w-full text-base text-left text-neutral-content border border-neutral-border rounded-lg flex flex-col overflow-x-auto overflow-y-hidden;
 
   font-family: var(--font-sans);
+  background: var(--app-table-surface, #fff);
+  border-color: var(--app-table-border, #d6e2f2);
+  box-shadow: var(--app-table-shadow, 0 1px 2px rgb(20 44 80 / 5%));
 
   // Let parent control height; we grow until constrained
   max-height: 100%;
 }
 
 .head {
-  @apply bg-neutral-background min-w-min flex justify-stretch border-b border-neutral-border flex-shrink-0 sticky top-0 z-[2] shadow-sm;
+  @apply min-w-min flex justify-stretch border-b flex-shrink-0 sticky top-0 z-[2];
 
+  background: var(--app-table-header-bg, #f8fbff);
+  border-color: var(--app-table-border, #d6e2f2);
   border-top-left-radius: inherit;
   border-top-right-radius: inherit;
+  box-shadow: 0 1px 0 rgb(20 44 80 / 4%);
 }
 
 .headRow {
@@ -19,9 +25,10 @@
 }
 
 .headCell {
-  @apply relative font-medium bg-neutral-background text-neutral-content select-none cursor-default;
+  @apply relative font-medium text-neutral-content select-none cursor-default;
   @apply flex items-center box-content p-tight;
 
+  background: var(--app-table-header-bg, #f8fbff);
   min-width: 0;
   height: 32px;
 
@@ -35,7 +42,7 @@
     left: 0;
     top: 50%;
     transform: translateY(-50%);
-    background: var(--color-neutral-border);
+    background: var(--app-table-border, var(--color-neutral-border));
   }
 
   > * {
@@ -48,14 +55,17 @@
 }
 
 .headCellPinned {
-  @apply sticky right-0 border-l border-neutral-border bg-neutral-background;
+  @apply sticky right-0 border-l;
+
+  background: var(--app-table-header-bg, #f8fbff);
+  border-color: var(--app-table-border, var(--color-neutral-border));
 }
 
 .headCellSortable {
   @apply cursor-pointer;
 
   &:hover {
-    @apply bg-neutral-surface;
+    background: var(--app-table-row-hover-bg, #f4f8ff);
 
     .headerIcon {
       opacity: 1;
@@ -103,8 +113,11 @@
 .bodyRow {
   @apply min-w-min flex justify-start transition-all duration-150 ease-out w-full;
 
-  &:nth-child(2n) {
-    @apply bg-neutral-surface;
+  background: var(--app-table-row-bg, #fff);
+  border-bottom: 1px solid var(--app-table-row-border, #edf2f9);
+
+  &:last-child {
+    border-bottom: 0;
   }
 }
 
@@ -112,7 +125,7 @@
   @apply cursor-pointer;
 
   &:hover:not(.bodyRowError, .bodyRowActive) {
-    @apply bg-primary-emphasis-subtle;
+    background: var(--app-table-row-hover-bg, #f4f8ff);
   }
 }
 
@@ -123,15 +136,15 @@
 }
 
 .bodyRowSelected:not(.bodyRowError) {
-  @apply bg-primary-emphasis-subtle;
+  background: var(--app-table-row-selected-bg, #edf5ff);
 }
 
 .bodyRowActive:not(.bodyRowError) {
-  @apply bg-primary-emphasis;
+  background: var(--app-table-row-active-bg, #e2efff);
 }
 
 .bodyRowSelected.bodyRowActive:not(.bodyRowError) {
-  @apply bg-primary-emphasis;
+  background: var(--app-table-row-active-bg, #e2efff);
 }
 
 .bodyCell {
@@ -157,7 +170,10 @@
 }
 
 .bodyCellPinned {
-  @apply sticky right-0 border-l border-neutral-border bg-neutral-background;
+  @apply sticky right-0 border-l;
+
+  background: inherit;
+  border-color: var(--app-table-border, var(--color-neutral-border));
 }
 
 // 行高随内容自适应（如权限标签多行展示）

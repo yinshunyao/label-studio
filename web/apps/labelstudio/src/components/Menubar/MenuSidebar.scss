@@ -6,13 +6,15 @@
   top: 0; // 从最顶部开始
   height: 100vh; // 占据整个视口高度
   width: var(--menu-sidebar-width);
-  background: #fff;
-  border-right: 1px solid #e8ecf0;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 96%) 0%, rgb(241 247 255 / 96%) 100%),
+    var(--color-neutral-surface);
+  border-right: 1px solid var(--color-neutral-border-subtle);
   transition: all 150ms ease-out;
   border-radius: 0;
   display: flex;
   flex-direction: column;
-  box-shadow: 2px 0 8px rgb(0 0 0 / 3%);
+  box-shadow: 8px 0 30px rgb(34 74 130 / 8%);
 
   .icon {
     transition: transform 0.1s ease;
@@ -54,8 +56,10 @@
     min-height: var(--header-height); // 最小高度
     max-height: var(--header-height); // 最大高度
     padding: 0 12px; // 移除上下padding，使用flexbox垂直居中
-    border-bottom: 1px solid #e8ecf0;
-    background: linear-gradient(180deg, #fff 0%, #fafbfc 100%);
+    border-bottom: 1px solid var(--color-neutral-border-subtle);
+    background:
+      radial-gradient(circle at 20% 0%, rgb(32 184 214 / 15%), transparent 8rem),
+      linear-gradient(180deg, #ffffff 0%, #eef5ff 100%);
     flex-shrink: 0;
     flex: 0 0 var(--header-height); // 覆盖 Menubar.scss 中的 flex: 1，固定高度
     display: flex;
@@ -98,7 +102,7 @@
     border-radius: 12px;
     cursor: pointer;
     transition: all 150ms ease-out;
-    color: #666;
+    color: var(--color-neutral-icon);
     background: transparent;
 
     svg {
@@ -107,8 +111,9 @@
     }
 
     &:hover {
-      background: #f0f7ff;
-      color: #1a56db;
+      background: var(--color-primary-emphasis-subtle);
+      color: var(--color-primary-content);
+      box-shadow: inset 0 0 0 1px var(--color-primary-border-subtlest);
     }
   }
 
@@ -116,10 +121,10 @@
   &__popup-menu {
     position: fixed;
     min-width: 200px;
-    background: #fff;
-    border: 1px solid #e8ecf0;
+    background: rgb(255 255 255 / 96%);
+    border: 1px solid var(--color-neutral-border-subtle);
     border-radius: 12px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+    box-shadow: var(--app-tech-shadow-md, 0 4px 16px rgb(0 0 0 / 10%));
     z-index: 2000;
     padding: 8px;
     animation: slideIn 0.15s ease-out;
@@ -142,8 +147,8 @@
     padding: 8px 12px;
     font-size: 13px;
     font-weight: 600;
-    color: #666;
-    border-bottom: 1px solid #e8ecf0;
+    color: var(--color-neutral-content-subtle);
+    border-bottom: 1px solid var(--color-neutral-border-subtle);
     margin-bottom: 4px;
   }
 
@@ -158,8 +163,8 @@
     align-items: center;
     justify-content: center;
     padding: 12px 8px;
-    border-top: 1px solid #e8ecf0;
-    background: linear-gradient(180deg, #fff 0%, #fafbfc 100%);
+    border-top: 1px solid var(--color-neutral-border-subtle);
+    background: linear-gradient(180deg, #ffffff 0%, #f5f9ff 100%);
   }
 
   &__toggle-button {
@@ -173,9 +178,9 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    border: 1px solid #e8ecf0;
-    background: #ffffff;
-    color: #5a6c7d;
+    border: 1px solid var(--color-neutral-border);
+    background: var(--color-neutral-surface);
+    color: var(--color-primary-content);
     font-size: 16px;
     font-weight: 500;
     cursor: pointer;
@@ -184,7 +189,7 @@
     z-index: 200;
     user-select: none;
     border-radius: 6px;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+    box-shadow: var(--app-tech-shadow-sm, 0 2px 4px rgb(0 0 0 / 5%));
 
     // 确保符号水平和垂直居中
     line-height: 1;
@@ -192,21 +197,21 @@
     box-sizing: border-box;
 
     &:hover {
-      background: #f8f9fa;
-      color: #2c5282;
-      box-shadow: 0 3px 6px rgba(0, 0, 0, 0.1);
+      background: var(--color-primary-emphasis-subtle);
+      color: var(--color-primary-content-hover);
+      box-shadow: var(--app-tech-shadow-md, 0 3px 6px rgb(0 0 0 / 10%));
     }
 
     &:active {
-      background: #e9ecef;
-      color: #1e4a7a;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+      background: var(--color-primary-emphasis);
+      color: var(--color-primary-content-hover);
+      box-shadow: 0 1px 2px rgb(21 57 110 / 12%);
     }
 
     &:focus {
       outline: none;
-      border-color: #1a56db;
-      box-shadow: 0 0 0 2px rgba(26, 86, 219, 0.2);
+      border-color: var(--color-primary-border);
+      box-shadow: var(--app-tech-ring, 0 0 0 2px rgb(26 86 219 / 20%));
     }
 
     svg {
@@ -253,4 +258,76 @@
     display: none; /* 隐藏 Pin Menu 按钮 */
   }
 
+}
+
+.sidebar {
+  background:
+    radial-gradient(circle at 16% 0%, rgb(32 184 214 / 22%), transparent 9rem),
+    linear-gradient(180deg, var(--app-tech-sidebar-2, #0b2550) 0%, var(--app-tech-sidebar, #08162f) 54%, #061126 100%) !important;
+  border-right: 1px solid rgb(105 164 255 / 20%) !important;
+  box-shadow:
+    16px 0 36px rgb(8 22 47 / 22%),
+    inset -1px 0 0 rgb(255 255 255 / 6%) !important;
+
+  .menu-header__logo-text-container {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 16px;
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 8%) 0%, rgb(255 255 255 / 3%) 100%) !important;
+    border-bottom: 1px solid rgb(125 180 255 / 20%) !important;
+  }
+
+  .menu-header__logo-mark {
+    background: rgb(255 255 255 / 96%);
+    border-color: rgb(125 180 255 / 56%);
+    box-shadow:
+      0 12px 26px rgb(0 0 0 / 22%),
+      0 0 0 3px rgb(32 184 214 / 10%);
+  }
+
+  .menu-header__logo-text_line_first {
+    background: linear-gradient(135deg, #fff 0%, #9dd8ff 48%, var(--app-tech-cyan, #20b8d6) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    text-shadow: 0 0 24px rgb(32 184 214 / 28%);
+  }
+
+  .sidebar__menu {
+    padding-top: 8px;
+  }
+
+  &__footer {
+    background: linear-gradient(180deg, rgb(255 255 255 / 4%) 0%, rgb(255 255 255 / 2%) 100%) !important;
+    border-top-color: rgb(125 180 255 / 16%) !important;
+  }
+
+  &__toggle-button {
+    background: rgb(255 255 255 / 92%) !important;
+    border-color: rgb(125 180 255 / 55%) !important;
+    color: var(--app-tech-primary, #2368d9) !important;
+    box-shadow:
+      0 8px 22px rgb(0 0 0 / 24%),
+      0 0 0 3px rgb(32 184 214 / 10%) !important;
+
+    &:hover {
+      background: #fff !important;
+      color: var(--app-tech-primary-hover, #1d58b8) !important;
+      transform: translateY(-1px);
+    }
+  }
+
+  &_closed {
+    .menu-header__logo-text-container {
+      justify-content: center;
+      padding: 0 8px;
+      pointer-events: none;
+    }
+
+    .menu-header__logo-mark {
+      display: none;
+    }
+  }
 }

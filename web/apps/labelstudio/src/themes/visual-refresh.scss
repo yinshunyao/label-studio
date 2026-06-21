@@ -1,0 +1,520 @@
+:root {
+  --app-tech-bg: #eef4ff;
+  --app-tech-bg-deep: #e7efff;
+  --app-tech-surface: #ffffff;
+  --app-tech-surface-soft: #f7faff;
+  --app-tech-surface-hover: #edf5ff;
+  --app-tech-border: #d7e3f4;
+  --app-tech-border-strong: #b7cae7;
+  --app-tech-text: #17233b;
+  --app-tech-text-muted: #51627c;
+  --app-tech-text-faint: #7c8da7;
+  --app-tech-primary: #2368d9;
+  --app-tech-primary-hover: #1d58b8;
+  --app-tech-primary-active: #174995;
+  --app-tech-primary-soft: #e8f1ff;
+  --app-tech-cyan: #20b8d6;
+  --app-tech-violet: #6c5ce7;
+  --app-tech-sidebar: #08162f;
+  --app-tech-sidebar-2: #0b2550;
+  --app-tech-sidebar-3: #103b7b;
+  --app-tech-sidebar-text: #dbeafe;
+  --app-tech-sidebar-muted: #8fb1dc;
+  --app-tech-success: #168575;
+  --app-tech-warning: #d68a25;
+  --app-tech-danger: #cc5147;
+  --app-tech-shadow-sm: 0 1px 2px rgb(26 56 96 / 8%), 0 1px 8px rgb(26 56 96 / 6%);
+  --app-tech-shadow-md: 0 10px 30px rgb(28 75 150 / 12%);
+  --app-tech-ring: 0 0 0 4px rgb(35 104 217 / 16%);
+
+  --color-neutral-background: var(--app-tech-bg);
+  --color-neutral-background-bold: var(--app-tech-surface);
+  --color-neutral-surface: var(--app-tech-surface);
+  --color-neutral-surface-hover: var(--app-tech-surface-hover);
+  --color-neutral-surface-active: #dfeaff;
+  --color-neutral-surface-inset: var(--app-tech-surface-soft);
+  --color-neutral-content: var(--app-tech-text);
+  --color-neutral-content-subtle: var(--app-tech-text-muted);
+  --color-neutral-content-subtler: var(--app-tech-text-faint);
+  --color-neutral-content-subtlest: #a0abc0;
+  --color-neutral-icon: #4e6687;
+  --color-neutral-border: var(--app-tech-border);
+  --color-neutral-border-subtle: #e3ebf7;
+  --color-neutral-border-subtler: #edf3fb;
+  --color-neutral-border-bold: var(--app-tech-border-strong);
+  --color-primary-surface: var(--app-tech-primary);
+  --color-primary-surface-hover: var(--app-tech-primary-hover);
+  --color-primary-surface-active: var(--app-tech-primary-active);
+  --color-primary-surface-content: #ffffff;
+  --color-primary-content: var(--app-tech-primary);
+  --color-primary-content-hover: var(--app-tech-primary-hover);
+  --color-primary-content-subtle: #3e7bea;
+  --color-primary-icon: var(--app-tech-primary);
+  --color-primary-background: var(--app-tech-primary-soft);
+  --color-primary-emphasis: #cfddff;
+  --color-primary-emphasis-subtle: #eaf2ff;
+  --color-primary-border: var(--app-tech-primary);
+  --color-primary-border-subtle: #6fa0f1;
+  --color-primary-border-subtler: #adc8f6;
+  --color-primary-border-subtlest: #d6e5fb;
+  --color-primary-border-bold: #174995;
+  --color-primary-focus-outline: rgb(35 104 217 / 18%);
+  --color-positive-surface: var(--app-tech-success);
+  --color-warning-surface: var(--app-tech-warning);
+  --color-negative-surface: var(--app-tech-danger);
+  --radius: 0.5rem;
+
+  --background: 218 100% 97%;
+  --foreground: 221 41% 16%;
+  --card: 0 0% 100%;
+  --card-foreground: 221 41% 16%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 221 41% 16%;
+  --primary: 218 71% 49%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 216 100% 96%;
+  --secondary-foreground: 220 41% 22%;
+  --muted: 216 60% 95%;
+  --muted-foreground: 218 18% 45%;
+  --accent: 195 74% 48%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 4 55% 54%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 215 47% 88%;
+  --input: 215 47% 88%;
+  --ring: 218 71% 49%;
+}
+
+body {
+  background:
+    linear-gradient(90deg, var(--app-tech-sidebar) 0 232px, transparent 232px),
+    radial-gradient(circle at 18% -14%, rgb(32 184 214 / 18%), transparent 30rem),
+    radial-gradient(circle at 92% 2%, rgb(35 104 217 / 14%), transparent 28rem),
+    linear-gradient(180deg, #f3f8ff 0%, var(--app-tech-bg) 42%, #f8fbff 100%);
+  color: var(--app-tech-text);
+}
+
+.app-wrapper {
+  background: transparent;
+}
+
+.main,
+.content,
+[class*="page"],
+[class*="Page"] {
+  scrollbar-color: #8fb1dc transparent;
+}
+
+* {
+  scrollbar-color: #9fb7dc transparent;
+}
+
+::selection {
+  background: rgb(35 104 217 / 18%);
+  color: var(--app-tech-text);
+}
+
+/* Form refresh: keep data-entry controls visibly consistent across legacy page overrides. */
+body {
+  --app-form-control-height: 44px;
+  --app-form-control-radius: 10px;
+  --app-form-control-bg: #fbfdff;
+  --app-form-control-bg-hover: #f6faff;
+  --app-form-control-bg-disabled: #eef4fb;
+  --app-form-control-border: #b9c9e4;
+  --app-form-control-border-hover: #7f9ccc;
+  --app-form-control-border-disabled: #d6e1f0;
+  --app-form-control-placeholder: #8ca0bd;
+  --app-form-control-shadow: 0 1px 0 rgb(255 255 255 / 70%) inset, 0 1px 2px rgb(20 44 80 / 6%);
+  --app-form-control-shadow-focus: 0 0 0 4px rgb(35 104 217 / 16%), 0 8px 18px rgb(35 104 217 / 10%);
+  --form-field-border: var(--app-form-control-border);
+  --form-field-border-hover: var(--app-form-control-border-hover);
+  --form-field-border-focus: var(--app-tech-primary);
+  --form-field-radius: var(--app-form-control-radius);
+  --form-field-bg: var(--app-form-control-bg);
+  --form-field-bg-hover: var(--app-form-control-bg-hover);
+  --form-field-bg-focus: #fff;
+  --form-field-bg-disabled: var(--app-form-control-bg-disabled);
+  --form-field-placeholder: var(--app-form-control-placeholder);
+  --form-field-shadow: var(--app-form-control-shadow);
+  --form-field-focus-shadow: var(--app-form-control-shadow-focus);
+}
+
+body .label-ls__text,
+body .business-scenarios__form-label,
+body .data-standard-config-modal__field-label,
+body .data-source-config-modal__field-label,
+body .dataset-config-modal__field-label {
+  color: var(--app-tech-text-muted) !important;
+  font-size: 13px !important;
+  font-weight: 650 !important;
+  line-height: 20px !important;
+  margin-bottom: 8px !important;
+}
+
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) label:not(:has(input[type="checkbox"], input[type="radio"])) {
+  color: var(--app-tech-text-muted) !important;
+  font-size: 13px !important;
+  font-weight: 650 !important;
+  line-height: 20px !important;
+}
+
+body .input-ls:not([type="checkbox"], [type="radio"], [type="color"]),
+body .select-ls,
+body .textarea-ls,
+body [class~="input-ls"]:not([type="checkbox"], [type="radio"], [type="color"]),
+body [class~="lsf-input-ls"]:not([type="checkbox"], [type="radio"], [type="color"]),
+body [class~="select-ls"],
+body [class~="lsf-select-ls"],
+body [class~="textarea-ls"],
+body [class~="lsf-textarea-ls"],
+body [class~="textarea-dm"],
+body [class~="lsf-textarea-dm"],
+body button[data-testid^="select-trigger"],
+body button[data-testid^="select-trigger-"],
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) :where(
+  input:not([type]),
+  input[type="date"],
+  input[type="datetime-local"],
+  input[type="email"],
+  input[type="month"],
+  input[type="number"],
+  input[type="password"],
+  input[type="search"],
+  input[type="tel"],
+  input[type="text"],
+  input[type="time"],
+  input[type="url"],
+  input[type="week"],
+  select:not([class*="valueInput"]),
+  textarea
+) {
+  min-height: var(--app-form-control-height) !important;
+  border: 1px solid var(--app-form-control-border) !important;
+  border-radius: var(--app-form-control-radius) !important;
+  background: var(--app-form-control-bg) !important;
+  color: var(--app-tech-text) !important;
+  box-shadow: var(--app-form-control-shadow) !important;
+  font-size: 14px !important;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease !important;
+}
+
+body .input-ls:not([type="checkbox"], [type="radio"], [type="color"]),
+body .select-ls,
+body [class~="input-ls"]:not([type="checkbox"], [type="radio"], [type="color"]),
+body [class~="lsf-input-ls"]:not([type="checkbox"], [type="radio"], [type="color"]),
+body [class~="select-ls"],
+body [class~="lsf-select-ls"],
+body button[data-testid^="select-trigger"],
+body button[data-testid^="select-trigger-"],
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) :where(
+  input:not([type]),
+  input[type="date"],
+  input[type="datetime-local"],
+  input[type="email"],
+  input[type="month"],
+  input[type="number"],
+  input[type="password"],
+  input[type="search"],
+  input[type="tel"],
+  input[type="text"],
+  input[type="time"],
+  input[type="url"],
+  input[type="week"],
+  select:not([class*="valueInput"])
+) {
+  height: var(--app-form-control-height) !important;
+}
+
+body .textarea-ls,
+body [class~="textarea-ls"],
+body [class~="lsf-textarea-ls"],
+body [class~="textarea-dm"],
+body [class~="lsf-textarea-dm"],
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) textarea {
+  min-height: 124px !important;
+  padding: 12px 14px !important;
+  line-height: 1.6 !important;
+}
+
+body .input-ls:not([disabled], [type="checkbox"], [type="radio"], [type="color"]):hover,
+body .select-ls:not(.disabled):hover,
+body .textarea-ls:not([disabled]):hover,
+body [class~="input-ls"]:not([disabled], [type="checkbox"], [type="radio"], [type="color"]):hover,
+body [class~="lsf-input-ls"]:not([disabled], [type="checkbox"], [type="radio"], [type="color"]):hover,
+body [class~="select-ls"]:not(.disabled):hover,
+body [class~="lsf-select-ls"]:not(.lsf-disabled):hover,
+body [class~="textarea-ls"]:not([disabled]):hover,
+body [class~="lsf-textarea-ls"]:not([disabled]):hover,
+body [class~="textarea-dm"]:not([disabled]):hover,
+body [class~="lsf-textarea-dm"]:not([disabled]):hover,
+body button[data-testid^="select-trigger"]:hover,
+body button[data-testid^="select-trigger-"]:hover,
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) :where(
+  input:not([disabled]):not([type]),
+  input[type="date"]:not([disabled]),
+  input[type="datetime-local"]:not([disabled]),
+  input[type="email"]:not([disabled]),
+  input[type="month"]:not([disabled]),
+  input[type="number"]:not([disabled]),
+  input[type="password"]:not([disabled]),
+  input[type="search"]:not([disabled]),
+  input[type="tel"]:not([disabled]),
+  input[type="text"]:not([disabled]),
+  input[type="time"]:not([disabled]),
+  input[type="url"]:not([disabled]),
+  input[type="week"]:not([disabled]),
+  select:not([disabled]):not([class*="valueInput"]),
+  textarea:not([disabled])
+):hover {
+  border-color: var(--app-form-control-border-hover) !important;
+  background: var(--app-form-control-bg-hover) !important;
+}
+
+body .input-ls:not([type="checkbox"], [type="radio"], [type="color"]):focus,
+body .textarea-ls:focus,
+body .select-ls_focused,
+body [class~="input-ls"]:not([type="checkbox"], [type="radio"], [type="color"]):focus,
+body [class~="lsf-input-ls"]:not([type="checkbox"], [type="radio"], [type="color"]):focus,
+body [class~="textarea-ls"]:focus,
+body [class~="lsf-textarea-ls"]:focus,
+body [class~="textarea-dm"]:focus,
+body [class~="lsf-textarea-dm"]:focus,
+body [class~="select-ls_focused"],
+body [class~="lsf-select-ls_focused"],
+body button[data-testid^="select-trigger"]:focus,
+body button[data-testid^="select-trigger-"]:focus,
+body button[data-testid^="select-trigger"][aria-expanded="true"],
+body button[data-testid^="select-trigger-"][aria-expanded="true"],
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) :where(
+  input:not([type]),
+  input[type="date"],
+  input[type="datetime-local"],
+  input[type="email"],
+  input[type="month"],
+  input[type="number"],
+  input[type="password"],
+  input[type="search"],
+  input[type="tel"],
+  input[type="text"],
+  input[type="time"],
+  input[type="url"],
+  input[type="week"],
+  select:not([class*="valueInput"]),
+  textarea
+):focus {
+  border-color: var(--app-tech-primary) !important;
+  background: #fff !important;
+  box-shadow: var(--app-form-control-shadow-focus) !important;
+  outline: 0 !important;
+}
+
+body .input-ls::placeholder,
+body .textarea-ls::placeholder,
+body [class~="input-ls"]::placeholder,
+body [class~="lsf-input-ls"]::placeholder,
+body [class~="textarea-ls"]::placeholder,
+body [class~="lsf-textarea-ls"]::placeholder,
+body [class~="textarea-dm"]::placeholder,
+body [class~="lsf-textarea-dm"]::placeholder,
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) :where(input, textarea)::placeholder {
+  color: var(--app-form-control-placeholder) !important;
+}
+
+body .input-ls:disabled,
+body .textarea-ls:disabled,
+body [class~="input-ls"]:disabled,
+body [class~="lsf-input-ls"]:disabled,
+body [class~="textarea-ls"]:disabled,
+body [class~="lsf-textarea-ls"]:disabled,
+body [class~="textarea-dm"]:disabled,
+body [class~="lsf-textarea-dm"]:disabled,
+body button[data-testid^="select-trigger"][disabled],
+body button[data-testid^="select-trigger-"][disabled],
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) :where(input, select, textarea):disabled {
+  background: var(--app-form-control-bg-disabled) !important;
+  border-color: var(--app-form-control-border-disabled) !important;
+  box-shadow: none !important;
+  color: #9aaac1 !important;
+}
+
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) input[type="file"] {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px dashed var(--app-form-control-border) !important;
+  border-radius: var(--app-form-control-radius) !important;
+  background: #f8fbff;
+  color: var(--app-tech-text-muted);
+}
+
+body :where(
+  [class*="modal"],
+  [class*="Modal"],
+  [class*="wizard"],
+  [class*="Wizard"],
+  [class*="config"],
+  [class*="Config"],
+  [class*="form"],
+  [class*="Form"],
+  [class*="management"],
+  [class*="Management"],
+  [class*="report"],
+  [class*="Report"]
+) input[type="file"]::file-selector-button {
+  height: 32px;
+  margin-right: 12px;
+  padding: 0 12px;
+  border: 1px solid var(--app-form-control-border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--app-tech-text);
+  cursor: pointer;
+}
+
+body [class~="CodeMirror"],
+body [class~="CodeMirror-scroll"],
+body [class~="CodeMirror-sizer"],
+body [class~="CodeMirror-lines"],
+body [class~="CodeMirror-code"],
+body [class~="CodeMirror-measure"],
+body [class~="CodeMirror-linebackground"],
+body [class~="CodeMirror-linewidget"],
+body [class~="react-codemirror2"],
+body [class~="CodeMirror"] pre {
+  background: #fff !important;
+  background-color: #fff !important;
+}
+
+body [class~="CodeMirror"] {
+  border-color: var(--app-form-control-border, #b9c9e4) !important;
+  border-radius: var(--app-form-control-radius, 10px) !important;
+  color: var(--app-tech-text, #17233b) !important;
+  box-shadow: var(--app-form-control-shadow, 0 1px 0 rgb(255 255 255 / 70%) inset, 0 1px 2px rgb(20 44 80 / 6%)) !important;
+}
+
+body [class~="CodeMirror-gutters"] {
+  border-right-color: var(--app-form-control-border-disabled, #d6e1f0) !important;
+  background: #f8fbff !important;
+  background-color: #f8fbff !important;
+}

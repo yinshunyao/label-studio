@@ -1,5 +1,5 @@
 import { inject, observer } from "mobx-react";
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 import { cn } from "../../../utils/bem";
 import { Comments as CommentsComponent } from "../../Comments/Comments";
 import { AnnotationHistory } from "../../CurrentEntity/AnnotationHistory";
@@ -13,7 +13,28 @@ import { Relations as RelationsComponent } from "./Relations";
 // @ts-ignore
 import { RelationsControls } from "./RelationsControls";
 import { EmptyState } from "../Components/EmptyState";
-import { IconCursor, IconRelationLink } from "@humansignal/icons";
+
+const InspectorGlyph = ({ children }: { children: ReactNode }) => (
+  <svg className="empty-state-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    {children}
+  </svg>
+);
+
+const SelectionGlyph = () => (
+  <InspectorGlyph>
+    <path d="M6 5.5 17.5 11 12.8 13.1 10.8 18.3 6 5.5Z" />
+    <path d="M13.2 13.2 17.5 17.5" />
+  </InspectorGlyph>
+);
+
+const RelationGlyph = () => (
+  <InspectorGlyph>
+    <rect x="4" y="5" width="5.5" height="5.5" rx="1.4" />
+    <rect x="14.5" y="5" width="5.5" height="5.5" rx="1.4" />
+    <rect x="9.2" y="15" width="5.5" height="5.5" rx="1.4" />
+    <path d="M9.5 8h5M8.3 10.4l2.5 4.8M15.7 10.4l-2.5 4.8" />
+  </InspectorGlyph>
+);
 
 interface DetailsPanelProps extends PanelProps {
   regions: any;
@@ -156,7 +177,7 @@ const RelationsTab: FC<any> = inject("store")(
               </>
             ) : (
               <EmptyState
-                icon={<IconRelationLink width={24} height={24} />}
+                icon={<RelationGlyph />}
                 header="在区域之间创建关系"
                 description={<>链接区域以定义它们之间的关系</>}
                 // learnMore={{
@@ -223,7 +244,7 @@ const InfoTab: FC<any> = inject("store")(
               </div>
             ) : nothingSelected ? (
               <EmptyState
-                icon={<IconCursor width={24} height={24} />}
+                icon={<SelectionGlyph />}
                 header="未选择区域"
                 description={<>请选择一个区域以查看详情。</>}
               />

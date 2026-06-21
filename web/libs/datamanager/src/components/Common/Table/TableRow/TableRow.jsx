@@ -63,7 +63,9 @@ export const TableRow = observer(({ data, even, style, wrapperStyle, onClick, st
     loading: data.isLoading,
     disabled: stopInteractions,
   };
-  const rowBg = even ? "var(--color-neutral-emphasis-subtle)" : "var(--color-neutral-background)";
+  const rowBg = even
+    ? "var(--dm-table-row-alt-bg, var(--color-neutral-emphasis-subtle))"
+    : "var(--dm-table-row-bg, var(--color-neutral-background))";
 
   return (
     <div className={rowWrapperCN.mod(mods).toString()} style={wrapperStyle} onClick={(e) => onClick?.(data, e)}>
@@ -79,7 +81,7 @@ export const TableRow = observer(({ data, even, style, wrapperStyle, onClick, st
                 left: stickyLeft,
                 zIndex: 1,
                 backgroundColor: rowBg,
-                boxShadow: colIndex > 0 ? "2px 0 4px -2px rgba(0,0,0,0.08)" : undefined,
+                boxShadow: colIndex > 0 ? "1px 0 0 var(--dm-table-border-soft, rgba(0,0,0,0.06))" : undefined,
               }
             : undefined;
           return (

@@ -1,10 +1,37 @@
 .data-view-dm {
+  --dm-table-page-bg: #f4f7fb;
+  --dm-table-surface: #ffffff;
+  --dm-table-header-bg: #f7f9fd;
+  --dm-table-row-bg: #ffffff;
+  --dm-table-row-alt-bg: #fbfcfe;
+  --dm-table-row-hover-bg: #eef7f8;
+  --dm-table-row-selected-bg: #e3f2f1;
+  --dm-table-border: #d6e1ea;
+  --dm-table-border-soft: #edf2f6;
+  --dm-table-text: #172337;
+  --dm-table-text-muted: #5f7086;
+  --dm-table-text-faint: #93a3b5;
+  --dm-table-accent: #137c76;
+  --dm-table-accent-soft: #dff3f0;
+
   flex: 1;
   display: flex;
   overflow: hidden;
   flex-direction: column;
-  background: var(--color-neutral-background);
+  background:
+    linear-gradient(180deg, #f8fafc 0%, var(--dm-table-page-bg) 100%);
   margin-bottom: 2.5rem;
+
+  .table {
+    border-top: 1px solid var(--dm-table-border-soft);
+  }
+
+  .tag {
+    border-radius: 6px;
+    border-color: #a8d8d1;
+    background: #eef9f7;
+    color: var(--dm-table-accent);
+  }
 }
 
 .no-results {

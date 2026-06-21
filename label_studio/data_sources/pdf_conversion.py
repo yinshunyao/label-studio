@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set
+from urllib.parse import unquote
 
 from .local_storage_access import get_data_root_dir
 
@@ -74,6 +75,7 @@ def _resolve_pdf_abs_path(data_source, storage_type: str, relative_path: str) ->
         return None
     if rel.startswith('local-storage://'):
         rel = _extract_relative_path_from_server_path(rel)
+    rel = rel.replace('\\', '/')
     if storage_type in {'local', 'client'}:
         return _resolve_scanned_local_file_path(data_source, storage_type, rel)
     return None
@@ -152,6 +154,7 @@ def _pdf_stem_from_relative_path(relative_path: str) -> str:
     rel = str(relative_path or '').strip()
     if rel.startswith('local-storage://'):
         rel = rel[len('local-storage://') :]
+    rel = unquote(rel).replace('\\', '/')
     return Path(rel).stem
 
 
@@ -165,7 +168,8 @@ def _format_converted_local_path(data_source_id: int, abs_path: Path, output_dir
     except ValueError:
         rel = abs_path.name
     base = f'data-sources/{data_source_id}/converted'
-    if '/converted/projects/' in str(output_dir):
+    parts = output_dir.resolve().parts
+    if 'projects' in parts:
         project_part = output_dir.name
         return f'local-storage://{base}/projects/{project_part}/{rel}'
     return f'local-storage://{base}/{rel}'
@@ -212,7 +216,7 @@ def apply_task_text_info_pdf_conversion(
         if not abs_path or not abs_path.is_file():
             logger.warning('Skip task PDF conversion, file not found: %s', rel)
             continue
-        stem = abs_path.stem
+        stem = _pdf_stem_from_relative_path(rel) or abs_path.stem
         pdf_stems.add(stem)
         pdf_relative_by_stem[stem] = rel
         pdf_jobs.append({'abs_path': abs_path, 'stem': stem, 'relative_path': rel})

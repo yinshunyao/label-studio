@@ -16,6 +16,29 @@
   &__error {
     color: #dd0000;
   }
+
+  &_empty {
+    [data-testid="empty-state"] > div:first-child {
+      width: 56px;
+      height: 56px;
+      padding: 0;
+      border-radius: 16px;
+      color: #2368d9;
+      background: linear-gradient(180deg, #f8fbff 0%, #edf5ff 100%);
+      border: 1px solid #d7e7ff;
+      box-shadow: 0 10px 24px rgb(35 104 217 / 10%);
+    }
+
+    .empty-state-glyph {
+      width: 28px;
+      height: 28px;
+      fill: none;
+      stroke: currentcolor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+  }
 }
 
 .operation-log-item {

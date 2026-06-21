@@ -1,7 +1,34 @@
 /* 主输入框：标注/质检界面问答区字体适度缩小，展示更美观 */
 .lsf-text-area .ant-input,
 .text-area .ant-input {
+  background-color: rgb(255 255 255 / 92%);
+  border: 1px solid #bfd2ef;
+  border-radius: 10px;
+  color: #10264d;
   font-size: 14px;
+  box-shadow:
+    0 8px 20px rgb(33 78 140 / 6%),
+    inset 0 1px 0 rgb(255 255 255 / 92%);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.lsf-text-area .ant-input:hover,
+.text-area .ant-input:hover {
+  background-color: #fff;
+  border-color: #86aef0;
+}
+
+.lsf-text-area .ant-input:focus,
+.text-area .ant-input:focus {
+  background-color: #fff;
+  border-color: var(--app-tech-primary, #2368d9);
+  box-shadow: 0 0 0 3px rgb(35 104 217 / 14%);
+}
+
+.lsf-text-area .ant-input::placeholder,
+.text-area .ant-input::placeholder {
+  color: #8aa0bc;
+  opacity: 1;
 }
 
 .textarea-tag {

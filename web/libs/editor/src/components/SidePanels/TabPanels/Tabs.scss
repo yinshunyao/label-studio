@@ -8,14 +8,18 @@
 
   &__tabs-row {
     display: flex;
-    background: var(--color-neutral-surface);
-    border-bottom: 1px solid var(--color-neutral-border);
+    gap: 4px;
+    padding: 4px 6px 0;
+    background: #f5f8fb;
+    border-bottom: 1px solid #d8e4ee;
     height: var(--tab-row-height);
   }
 
   &__tab-container {
     min-width: 0;
-    flex-shrink: 1;
+    width: max-content;
+    max-width: 118px;
+    flex-shrink: 0;
 
     &_active {
       flex-shrink: 0;
@@ -23,7 +27,7 @@
   }
 
   &__contents {
-    background: var(--color-neutral-background);
+    background: #f6f8fb;
     height: calc(100% - var(--tab-row-height));
     position: relative;
     z-index: 1;
@@ -83,29 +87,36 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    padding: 4px 24px 6px;
-    height: var(--tab-height);
+    padding: 3px 10px 5px;
+    height: calc(var(--tab-height) - 4px);
     width: 100%;
     font-weight: 500;
-    font-size: 14px;
-    line-height: 24px;
-    letter-spacing: 0.15px;
-    border-color: var(--color-neutral-border);
-    margin: 0 2px;
+    font-size: 12px;
+    line-height: 22px;
+    letter-spacing: 0;
+    color: #42526b;
+    border: 1px solid transparent;
+    margin: 0;
     display: block;
     cursor: grab;
     user-select: none;
-    border-top-left-radius: var(--corner-radius-smaller);
-    border-top-right-radius: var(--corner-radius-smaller);
+    border-radius: 7px 7px 0 0;
 
     &_active {
       overflow: visible;
       width: fit-content;
-      border-width: 1px 1px 0;
-      transform: translate(-1px, -1px);
-      border-style: solid;
-      background: var(--color-neutral-background);
-      box-shadow: 1px 4px 0 rgba(var(--color-neutral-shadow-raw) / 4%), -1px 4px 0 rgba(var(--color-neutral-shadow-raw) / 4%);
+      color: #123048;
+      border-color: #cfdde8;
+      border-bottom-color: #fff;
+      transform: translateY(1px);
+      background: #fff;
+      box-shadow: 0 -1px 0 rgb(255 255 255 / 95%), 0 6px 14px rgb(16 44 67 / 8%);
+    }
+
+    &:hover {
+      color: #123048;
+      background: rgb(255 255 255 / 68%);
+      border-color: #dbe6ef;
     }
 
     &:hover svg {
@@ -123,7 +134,7 @@
   }
 
   &__contents {
-    background: var(--color-neutral-background);
+    background: #f6f8fb;
   }
 
   &__icon {

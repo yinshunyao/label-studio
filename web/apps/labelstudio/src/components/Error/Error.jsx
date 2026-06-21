@@ -21,6 +21,29 @@ export const ErrorWrapper = ({
   possum = false,
   minimal = false,
 }) => {
+  const localizedMessage = useMemo(() => {
+    const text = String(message || "");
+    const parserMatch = text.match(/not well-formed \(invalid token\): line (\d+), column (\d+)/i);
+
+    if (parserMatch) {
+      return `标注配置 XML 格式错误：第 ${parserMatch[1]} 行，第 ${parserMatch[2]} 列附近存在非法字符、未闭合引号或标签不完整。请检查当前项目保存的标注配置。`;
+    }
+
+    const normalized = text.trim().toLowerCase();
+    const httpErrorMap = {
+      "gateway time-out": "请求处理超时，请稍后重试或联系管理员检查后端服务。",
+      "gateway timeout": "请求处理超时，请稍后重试或联系管理员检查后端服务。",
+      "bad gateway": "网关服务异常，请稍后重试或联系管理员检查后端服务。",
+      "service unavailable": "服务暂不可用，请稍后重试或联系管理员检查后端服务。",
+    };
+
+    if (httpErrorMap[normalized]) {
+      return httpErrorMap[normalized];
+    }
+
+    return text;
+  }, [message]);
+
   const preparedStackTrace = useMemo(() => {
     return (stacktrace ?? "").trim();
   }, [stacktrace]);
@@ -50,7 +73,7 @@ export const ErrorWrapper = ({
         <div
           className={cn("error-message").elem("detail").toClassName()}
           dangerouslySetInnerHTML={{
-            __html: sanitizeHtml(String(message)),
+            __html: sanitizeHtml(localizedMessage),
           }}
         />
       )}

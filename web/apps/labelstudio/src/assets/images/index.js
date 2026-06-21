@@ -1,9 +1,9 @@
+import logoImg from "./archilabel-logo.png";
+
 export { ReactComponent as HeidiSpeaking } from "./heidi-speaking.svg";
 export { ReactComponent as HeidiAi } from "./heidi-ai.svg";
-// 1. 先导入图片
-import logoImg from "./logo.jpg";
-// 2. 封装为React组件，命名为LSLogo
-const LSLogo = ({ className, alt = "logo", ...props }) => {
+
+const LSLogo = ({ className, alt = "ArchiLabel", ...props }) => {
   return (
     <img
       src={logoImg}
@@ -21,4 +21,5 @@ const LSLogo = ({ className, alt = "logo", ...props }) => {
     />
   );
 };
+
 export { LSLogo };

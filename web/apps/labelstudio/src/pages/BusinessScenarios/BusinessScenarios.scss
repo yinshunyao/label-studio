@@ -1,11 +1,12 @@
 .business-scenarios {
-  padding: 16px;
+  padding: 24px;
+  color: var(--color-neutral-content);
 
   &__header {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    margin-bottom: 12px;
+    margin-bottom: 16px;
   }
 
   &__actions {
@@ -14,20 +15,22 @@
   }
 
   &__lock-tip {
-    margin-bottom: 12px;
-    padding: 8px 10px;
-    background: #fff6e5;
-    border: 1px solid #ffd591;
-    border-radius: 6px;
-    color: #ad6800;
-    font-size: 12px;
+    margin-bottom: 16px;
+    padding: 10px 12px;
+    background: color-mix(in srgb, var(--color-warning-surface) 12%, var(--color-neutral-surface));
+    border: 1px solid color-mix(in srgb, var(--color-warning-surface) 34%, var(--color-neutral-border));
+    border-radius: 8px;
+    color: #8a5a12;
+    font-size: 13px;
+    line-height: 20px;
   }
 
   &__table-wrap {
-    background: #fff;
-    border: 1px solid #edf0f7;
-    border-radius: 8px;
+    background: var(--color-neutral-surface);
+    border: 1px solid var(--color-neutral-border-subtle);
+    border-radius: 12px;
     overflow: auto;
+    box-shadow: var(--app-tech-shadow-sm, 0 1px 8px rgb(20 44 80 / 8%));
   }
 
   &__empty {
@@ -43,17 +46,26 @@
 
     th,
     td {
-      border-bottom: 1px solid #f0f2f5;
-      padding: 10px 12px;
+      border-bottom: 1px solid var(--color-neutral-border-subtler);
+      padding: 12px 14px;
       font-size: 13px;
+      line-height: 20px;
       vertical-align: middle;
       text-align: left;
     }
 
     th {
-      background: #fafbfc;
-      color: #5f6673;
+      background: var(--color-neutral-surface-inset);
+      color: var(--color-neutral-content-subtle);
       font-weight: 600;
+    }
+
+    tbody tr {
+      transition: background-color 140ms ease-out;
+
+      &:hover {
+        background: var(--color-neutral-surface-hover);
+      }
     }
 
     th:nth-child(1) {
@@ -87,9 +99,16 @@
     border: none;
     background: transparent;
     cursor: pointer;
-    color: #5f6673;
-    width: 18px;
+    color: var(--color-neutral-content-subtler);
+    width: 22px;
+    height: 22px;
     padding: 0;
+    border-radius: 6px;
+
+    &:hover {
+      background: var(--color-primary-emphasis-subtle);
+      color: var(--color-primary-content);
+    }
   }
 
   &__op-cell {
@@ -102,12 +121,18 @@
     button {
       border: none;
       background: transparent;
-      color: #1f6feb;
+      color: var(--color-primary-content);
       cursor: pointer;
-      padding: 0;
+      padding: 2px 0;
       font-size: 12px;
       line-height: 1.2;
       white-space: nowrap;
+
+      &:hover {
+        color: var(--color-primary-content-hover);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
     }
   }
 
@@ -121,75 +146,80 @@
   }
 
   &__danger {
-    color: #cf1322 !important;
+    color: var(--color-negative-content, var(--color-negative-surface)) !important;
   }
 
   &__modal-mask {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.35);
+    background: rgb(8 22 47 / 42%);
     display: flex;
     align-items: center;
     justify-content: center;
     z-index: 1100;
+    backdrop-filter: blur(4px);
   }
 
   &__modal {
-    width: 680px;
+    width: 720px;
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 24px);
-    background: #fff;
-    border-radius: 8px;
+    background: var(--color-neutral-surface);
+    border: 1px solid var(--color-neutral-border-subtle);
+    border-radius: 14px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    box-shadow: 0 24px 64px rgb(8 22 47 / 24%);
   }
 
   &__modal-header {
-    padding: 14px 16px;
-    border-bottom: 1px solid #eef1f6;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--color-neutral-border-subtle);
+    background: linear-gradient(180deg, var(--color-neutral-background-bold), var(--color-neutral-surface));
   }
 
   &__modal-body {
-    padding: 12px 16px;
+    padding: 20px 22px 22px;
     overflow: auto;
 
-    // Make single-line editors visually consistent and compact.
-    .input-ls {
-      width: 100%;
-      --input-size: 36px;
-      font-size: 14px;
-      line-height: 20px;
-      padding: 0 12px;
+    .label-ls + .label-ls,
+    .business-scenarios__form-group + .business-scenarios__form-group {
+      margin-top: 16px;
     }
 
-    // Keep textarea full-width and larger for long content editing.
+    .input-ls {
+      width: 100%;
+      font-size: 14px;
+    }
+
     .textarea-ls {
       width: 100%;
       font-size: 14px;
-      line-height: 20px;
-      padding: 10px 12px;
-      min-height: 110px;
+      min-height: 120px;
     }
   }
 
   &__modal-footer {
-    padding: 12px 16px;
-    border-top: 1px solid #eef1f6;
+    padding: 16px 22px;
+    border-top: 1px solid var(--color-neutral-border-subtle);
+    background: var(--color-neutral-surface-inset);
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: 10px;
   }
 
   &__form-group {
-    margin-bottom: 12px;
+    margin-bottom: 0;
   }
 
   &__form-label {
     display: inline-block;
-    margin-bottom: 6px;
+    margin-bottom: 7px;
     font-size: 13px;
-    color: #3b4252;
+    line-height: 20px;
+    color: var(--color-neutral-content-subtle);
+    font-weight: 600;
   }
 
   &__tag-input-wrap {
@@ -203,28 +233,37 @@
   &__tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 8px;
+    gap: 8px;
+    margin-top: 10px;
   }
 
   &__tag {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    background: #f0f5ff;
-    color: #1d39c4;
-    border: 1px solid #d6e4ff;
-    border-radius: 4px;
-    padding: 2px 6px;
+    gap: 8px;
+    min-height: 28px;
+    background: var(--color-primary-emphasis-subtle);
+    color: var(--color-primary-content);
+    border: 1px solid var(--color-primary-border-subtlest);
+    border-radius: 999px;
+    padding: 3px 8px 3px 10px;
     font-size: 12px;
+    line-height: 18px;
 
     button {
       border: none;
       background: transparent;
-      color: #1d39c4;
+      color: var(--color-primary-content);
       cursor: pointer;
       padding: 0;
       line-height: 1;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+
+      &:hover {
+        background: var(--color-primary-emphasis);
+      }
     }
   }
 }

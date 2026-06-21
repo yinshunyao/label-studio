@@ -1,16 +1,27 @@
 .table-head {
   display: flex;
   width: 100%;
-  height: 50px;
+  height: 54px;
   z-index: 150;
-  font-weight: 500;
+  font-weight: 700;
   overflow: visible;
-  background-color: var(--color-neutral-background);
+  background-color: var(--dm-table-header-bg, var(--color-neutral-background));
   min-width: fit-content;
-  font-size: 14px;
-  border-bottom: 1px solid var(--color-neutral-border);
-  color: var(--color-neutral-content);
+  font-size: 12px;
+  text-transform: none;
+  border-top: 0;
+  border-bottom: 1px solid var(--dm-table-border, var(--color-neutral-border));
+  color: var(--dm-table-text, var(--color-neutral-content));
   position: sticky;
+  box-shadow: 0 8px 18px rgb(23 35 55 / 5%);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgb(19 124 118 / 28%), transparent);
+  }
 
   &__extra {
     flex: 1;

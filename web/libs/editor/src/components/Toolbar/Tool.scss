@@ -1,7 +1,7 @@
 .tool {
-  width: 32px;
-  height: 32px;
-  margin: 4px;
+  width: 30px;
+  height: 30px;
+  margin: 3px 5px;
   display: flex;
   cursor: pointer;
   position: relative;
@@ -29,25 +29,36 @@
   }
 
   &__icon {
-    width: 32px;
-    height: 32px;
-    opacity: 0.5;
-    color: var(--text-color-hover);
-    border-radius: var(--corner-radius-smaller);
-    transition: all 150ms ease-out;
+    width: 30px;
+    height: 30px;
+    opacity: 0.72;
+    color: #6f8294;
+    border-radius: 9px;
+    transition: background 150ms ease-out, box-shadow 150ms ease-out, color 150ms ease-out, opacity 150ms ease-out, transform 150ms ease-out;
 
     svg {
       width: 100%;
       height: 100%;
+    }
+
+    .tool-glyph {
+      display: block;
+      padding: 5px;
+      fill: none;
+      stroke: currentcolor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
   }
 
   &:not(&_active):hover {
     & .tool__icon {
       opacity: 1;
-      box-shadow: inset 0 0 2px var(--color-primary-border-subtle);
-      background: var(--color-primary-emphasis-subtle);
-      color: var(--text-color-hover);
+      color: #0f766e;
+      background: #eff8f7;
+      box-shadow: inset 0 0 0 1px #b8d9d5;
+      transform: translateY(-1px);
     }
 
     & .tool__label {
@@ -76,9 +87,9 @@
 
     & > .tool__icon {
       opacity: 1;
-      box-shadow: inset 0 0 2px var(--color-primary-border-subtle);
-      background: var(--color-primary-emphasis-subtle);
-      color: var(--text-color-hover);
+      color: #0f766e;
+      background: #e5f3f1;
+      box-shadow: inset 0 0 0 1px #7fc3bc, 0 6px 14px rgb(15 118 110 / 16%);
     }
 
     .tool_smart {
@@ -94,9 +105,9 @@
     }
 
     & > .tool__icon {
-      background: var(--color-neutral-surface-active);
-      box-shadow: inset 0 0 0 1px var(--color-primary-border-subtle);
-      border-radius: 5px;
+      background: #e5f3f1;
+      box-shadow: inset 0 0 0 1px #7fc3bc, 0 6px 14px rgb(15 118 110 / 16%);
+      border-radius: 9px;
     }
 
   }

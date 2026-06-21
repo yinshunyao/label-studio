@@ -7023,7 +7023,7 @@ class TaskTextContentSaveAPI(generics.GenericAPIView):
     permission_required = ViewClassPermission(POST=all_permissions.tasks_change)
 
     def post(self, request, project_id, task_id):
-        from tasks.models import Task
+        from tasks.models import Task, TaskOperationLog
         from data_sources.local_storage_access import is_local_storage_path, write_file
 
         project = generics.get_object_or_404(
@@ -7064,5 +7064,17 @@ class TaskTextContentSaveAPI(generics.GenericAPIView):
 
         task.data = task_data
         task.save(update_fields=['data'])
+
+        TaskOperationLog.objects.create(
+            task=task,
+            project=project,
+            user=request.user,
+            action='text_content_saved',
+            extra_data={
+                'render_type': render_type,
+                'content_length': len(content),
+                'storage_path': storage_path or '',
+            },
+        )
 
         return Response({'message': '保存成功', 'data': task_data})

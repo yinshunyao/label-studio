@@ -14,18 +14,14 @@ export function buildTextContentDataPatch(dataObj, content) {
 }
 
 export function getTextInfoRenderType(dataObj) {
-  return String(dataObj?.text_render_type || "").trim().toLowerCase();
+  return String(dataObj?.text_render_type || "")
+    .trim()
+    .toLowerCase();
 }
 
 export function getTextInfoEditableContent(dataObj) {
   if (!dataObj || typeof dataObj !== "object") return "";
-  return (
-    dataObj.markdown_text ||
-    dataObj.code_text ||
-    dataObj.text ||
-    dataObj.data_file_content ||
-    ""
-  );
+  return dataObj.markdown_text || dataObj.code_text || dataObj.text || dataObj.data_file_content || "";
 }
 
 export function isTextInfoEditableTask(store) {
@@ -148,5 +144,6 @@ export async function saveTextInfoContent(store, content) {
   }
 
   applyTextContentToStore(store, content);
+  window.dispatchEvent(new CustomEvent("text-info-content-saved", { detail: { projectId, taskId } }));
   return payload;
 }

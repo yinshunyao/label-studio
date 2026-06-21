@@ -3,6 +3,26 @@
   display: flex;
   flex-direction: column;
 
+  :global(.sidebar-menu__navigation) {
+    background:
+      radial-gradient(circle at 0% 0%, rgb(32 184 214 / 12%), transparent 16rem),
+      linear-gradient(180deg, #fbfdff 0%, #f4f8ff 100%);
+    border-right-color: rgb(196 216 242 / 78%);
+    box-shadow: inset -1px 0 0 rgb(255 255 255 / 80%);
+  }
+
+  :global(.main-menu__item:not(.main-menu__item_active)),
+  :global(.menu-group-item__header:not(.menu-group-item__header_expanded)) {
+    color: #517197;
+    font-weight: 600;
+  }
+
+  :global(.main-menu__item:not(.main-menu__item_active):hover),
+  :global(.menu-group-item__header:not(.menu-group-item__header_expanded):hover) {
+    color: #14315d;
+    background: linear-gradient(90deg, rgb(35 104 217 / 10%) 0%, rgb(32 184 214 / 8%) 100%);
+  }
+
   &__content {
     display: flex;
     flex-direction: column;
