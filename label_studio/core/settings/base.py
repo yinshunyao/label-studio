@@ -551,6 +551,7 @@ MODEL_SERVICES_RUNTIME_ROOT = get_env(
     os.path.join(os.path.dirname(os.path.dirname(BASE_DIR)), 'model_services_runtime'),
 )
 os.makedirs(MODEL_SERVICES_RUNTIME_ROOT, exist_ok=True)
+MODEL_SERVICE_TEMPLATE_MAX_BYTES = int(get_env('MODEL_SERVICE_TEMPLATE_MAX_BYTES', 100 * 1024 * 1024))
 UPLOAD_DIR = 'upload'
 if DATA_ROOT_DIR:
     UPLOAD_DIR = os.path.join(DATA_ROOT_DIR, 'upload')

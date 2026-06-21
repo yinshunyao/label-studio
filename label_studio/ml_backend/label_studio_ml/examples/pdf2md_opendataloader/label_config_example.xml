@@ -1,0 +1,12 @@
+<!--
+  PDF 转 Markdown 预标注示例配置（布局类似机器翻译：左侧源 PDF，右侧 Markdown 输出）。
+  任务 data 示例: { "pdf": "local-storage://..." }
+-->
+<View>
+  <View style="display: grid; grid-template: auto/1fr 1fr; column-gap: 1em">
+    <Header value="原始 PDF（只读对照）" />
+    <Header value="Markdown 预标注（由 pdf 转 md 专项 AI 模型填充）" />
+    <Pdf name="pdf" value="$pdf" />
+    <TextArea name="markdown" toName="pdf" rows="20" maxSubmissions="1" editable="true" />
+  </View>
+</View>

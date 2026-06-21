@@ -156,6 +156,14 @@ BUILTIN_TYPE_METADATA = {
         },
         'model_name_allow_custom_input': True,
     },
+    'pdf2md_opendataloader': {
+        'inference_tasks': ['pdf_to_markdown'],
+        'default_model_name': 'opendataloader_pdf',
+        'data_types': ['text'],
+        'model_options_by_task': {'pdf_to_markdown': ['opendataloader_pdf', 'custom']},
+        'model_name_allow_custom_input': False,
+        'model_name_hint': 'PDF 转 Markdown（opendataloader-pdf），预标注阶段转换并写入标注结果',
+    },
 }
 
 
@@ -179,6 +187,8 @@ def _guess_inference_tasks(model_type: str) -> list[str]:
         return ['custom']
     if 'yolo' in lower or 'detect' in lower:
         return ['object_detection']
+    if 'pdf2md' in lower or lower.endswith('_opendataloader'):
+        return ['pdf_to_markdown']
     return ['custom']
 
 

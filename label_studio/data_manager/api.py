@@ -575,6 +575,8 @@ class ProjectStateAPI(APIView):
         self.check_object_permissions(request, project)
         data = ProjectSerializer(project).data
 
+        from projects.label_config_utils import project_config_ready_for_labeling
+
         extra = {
             'can_delete_tasks': True,
             'can_manage_annotations': True,
@@ -583,7 +585,7 @@ class ProjectStateAPI(APIView):
             'target_syncing': False,
             'task_count': project.tasks.count(),
             'annotation_count': Annotation.objects.filter(project=project).count(),
-            'config_has_control_tags': len(project.get_parsed_config()) > 0,
+            'config_has_control_tags': project_config_ready_for_labeling(project),
         }
         # 标注任务（有 task_number）：返回标注进度、质检进度、质量分数供数据管理页展示
         total_tasks = getattr(project, 'task_number', None)

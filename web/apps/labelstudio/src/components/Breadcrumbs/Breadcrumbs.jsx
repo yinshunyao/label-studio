@@ -11,9 +11,15 @@ import "./Breadcrumbs.scss";
 // 菜单配置 - 与 Menubar 一致；侧栏一级直达项「数据源管理」「标注成果数据集管理」需带 path 供标题解析
 const getMenuConfig = () => [
   {
-    title: "任务管理",
+    title: "模板管理",
     children: [
       { title: "标注模板管理", path: "/annotation-templates" },
+      { title: "模型模板管理", path: "/model-templates" },
+    ],
+  },
+  {
+    title: "任务管理",
+    children: [
       { title: "模型服务管理", path: "/model-services" },
       { title: "任务中心", path: "/tasks-center" },
     ],

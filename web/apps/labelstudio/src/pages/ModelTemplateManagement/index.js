@@ -1,0 +1,1 @@
+export { ModelTemplateManagementPage } from "./ModelTemplateManagement";

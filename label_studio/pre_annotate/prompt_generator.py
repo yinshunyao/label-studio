@@ -720,7 +720,26 @@ INFERENCE_TASK_REQUIRED_CONTROLS = {
     'image_classification': {'Choices'},
     'text_classification': {'Choices'},
     'keypoint_detection': {'KeyPointLabels'},
+    'pdf_to_markdown': {'TextArea'},
 }
+
+
+def _label_config_has_pdf_object_tag(label_config: str) -> bool:
+    return bool(re.search(r'<Pdf\b', label_config or '', re.IGNORECASE))
+
+
+def _label_config_has_pdf_md_markdown_sink(label_config: str) -> bool:
+    """TextArea 或带 markdownEditor 的 Text 均可承载 PDF→MD 输出。"""
+    config = label_config or ''
+    if re.search(r'<TextArea\b', config, re.IGNORECASE):
+        return True
+    return bool(
+        re.search(
+            r'<Text\b[^>]*\bmarkdownEditor\s*=\s*["\']?true["\']?',
+            config,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _extract_control_tag_types(label_config: str) -> set[str]:
@@ -756,13 +775,29 @@ def _validate_small_model_service_compatibility(project, task_config) -> Optiona
         return None
 
     current_controls = _extract_control_tag_types(project.label_config or '')
+    label_config = project.label_config or ''
+
+    if inference_task == 'pdf_to_markdown':
+        if not _label_config_has_pdf_object_tag(label_config):
+            return (
+                '专项 AI 模型推理任务与标注模板不匹配：PDF 转 Markdown 需要模板包含 '
+                '<Pdf> 对象标签（绑定 $pdf）'
+            )
+        if not _label_config_has_pdf_md_markdown_sink(label_config):
+            return (
+                '专项 AI 模型推理任务与标注模板不匹配：PDF 转 Markdown 需要模板包含 '
+                'TextArea 控制标签，或带 markdownEditor="true" 的 Text 对象标签'
+            )
+        return None
+
     if current_controls.intersection(required_controls):
         return None
 
     required_text = ' / '.join(sorted(required_controls))
     current_text = ' / '.join(sorted(current_controls)) if current_controls else '无'
+    task_label = '专项 AI 模型' if inference_task == 'pdf_to_markdown' else '小模型'
     return (
-        f'小模型推理任务与标注模板不匹配：当前服务任务为 {inference_task}，'
+        f'{task_label}推理任务与标注模板不匹配：当前服务任务为 {inference_task}，'
         f'需要控制标签 {required_text}，当前模板为 {current_text}'
     )
 

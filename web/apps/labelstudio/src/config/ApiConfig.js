@@ -128,6 +128,12 @@ export const API_CONFIG = {
     "model-services-selectable": "GET:/model-services/selectable",
     "model-services-test-connection": "POST:/model-services/test-connection",
     "model-services-discover": "GET:/model-services/discover",
+    "model-services-template-install": "POST:/model-services/templates/install",
+    "model-templates": "GET:/model-templates",
+    "model-templates-create": "POST:/model-templates",
+    "model-templates-detail": "GET:/model-templates/:template_id",
+    "model-templates-update": "PATCH:/model-templates/:template_id",
+    "model-templates-delete": "DELETE:/model-templates/:template_id",
 
     // Export
     export: "/projects/:pk/export",

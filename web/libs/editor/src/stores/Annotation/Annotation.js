@@ -20,6 +20,7 @@ import {
   isFF,
 } from "../../utils/feature-flags";
 import { delay, isDefined } from "../../utils/utilities";
+import { normalizeLegacyMarkdownResultItem } from "../../utils/textInfoEdit";
 import { CommentStore } from "../Comment/CommentStore";
 import RegionStore from "../RegionStore";
 import RelationStore from "../RelationStore";
@@ -1127,6 +1128,17 @@ const _Annotation = types
         if (obj.type === "htmllabels") obj.type = "hypertextlabels";
         if (obj.normalization) obj.meta = { ...obj.meta, text: [obj.normalization] };
         const tagNames = self.names;
+
+        const normalizedMarkdown = normalizeLegacyMarkdownResultItem(
+          obj,
+          tagNames,
+          self.toNames,
+          getRoot(self).config,
+        );
+        if (normalizedMarkdown === null) {
+          return res;
+        }
+        Object.assign(obj, normalizedMarkdown);
 
         // Clear non-existent labels
         if (obj.type.endsWith("labels")) {

@@ -3,6 +3,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import logging
 import socket
@@ -27,6 +28,8 @@ from .lifecycle import (
 )
 from .models import ModelService, ModelServiceStatus
 from .builtin_metadata import get_builtin_type_metadata
+from .example_template_install import normalize_template_id
+from .model_template_registry import create_template_from_archive, get_template
 from .serializers import ModelServiceSerializer, MODEL_TYPE_INFERENCE_TASKS
 
 ML_BACKEND_ROOT = Path(__file__).resolve().parent.parent / 'ml_backend'
@@ -52,6 +55,7 @@ MODEL_TASK_LABELS = {
     'text_classification': '文本分类',
     'ner': '命名实体识别',
     'text_generation': '文本生成',
+    'pdf_to_markdown': 'PDF 转 Markdown',
     'custom': '自定义',
 }
 
@@ -1230,3 +1234,80 @@ class ModelServiceRunningListAPI(ModelServiceQuerysetMixin, generics.ListAPIView
                 items.append(item)
         serializer = self.get_serializer(items, many=True)
         return Response(serializer.data)
+
+
+@extend_schema(tags=['Model Services'], responses={200: OpenApiResponse(description='安装 example 模板')})
+class ModelServiceInstallTemplateAPI(ModelServiceQuerysetMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.projects_change)
+    parser_classes = (MultiPartParser, FormParser)
+
+    def post(self, request):
+        if not _is_admin_user(request.user):
+            return Response({'error': '仅管理员可操作模型服务管理'}, status=status.HTTP_403_FORBIDDEN)
+
+        archive = request.FILES.get('archive')
+        if archive is None:
+            raise ValidationError({'archive': '请上传压缩包（.zip / .tar.gz / .tgz）'})
+
+        original_name = (getattr(archive, 'name', '') or '').lower()
+        if not any(original_name.endswith(ext) for ext in ('.zip', '.tar.gz', '.tgz', '.gz')):
+            raise ValidationError({'archive': '仅支持 .zip、.tar.gz、.tgz 格式'})
+
+        suffix = '.zip'
+        if original_name.endswith('.tar.gz'):
+            suffix = '.tar.gz'
+        elif original_name.endswith('.tgz'):
+            suffix = '.tgz'
+
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                temp_path = Path(tmp.name)
+                max_bytes = getattr(settings, 'MODEL_SERVICE_TEMPLATE_MAX_BYTES', 100 * 1024 * 1024)
+                total = 0
+                for chunk in archive.chunks():
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValidationError(
+                            {'archive': f'压缩包超过大小上限（{max_bytes // (1024 * 1024)}MB）'}
+                        )
+                    tmp.write(chunk)
+
+            target_dir = create_template_from_archive(
+                ML_BACKEND_EXAMPLES_ROOT,
+                request.data.get('template_id', ''),
+                temp_path,
+                display_name=request.data.get('display_name', ''),
+                description=request.data.get('description', ''),
+                user_id=getattr(request.user, 'id', None),
+            )
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+
+        template_id = normalize_template_id(request.data.get('template_id', ''))
+        discover_item = next(
+            (item for item in _discover_builtin_models() if item.get('id') == template_id),
+            None,
+        )
+        try:
+            item = get_template(ML_BACKEND_EXAMPLES_ROOT, template_id, _discover_builtin_models)
+        except ValidationError:
+            item = {
+                'template_id': template_id,
+                'path': str(target_dir),
+                'discover': discover_item,
+            }
+        else:
+            discover_item = item.get('discover') or discover_item
+        logger.info('已安装 example 模板: template_id=%s path=%s user=%s', template_id, target_dir, request.user.id)
+        return Response(
+            {
+                'template_id': template_id,
+                'path': str(target_dir),
+                'discover': discover_item,
+                'message': '模板安装成功',
+            },
+            status=status.HTTP_201_CREATED,
+        )

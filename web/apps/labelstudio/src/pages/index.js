@@ -11,6 +11,7 @@ import { AnnotationTemplateManagementPage } from "./AnnotationTemplateManagement
 import { RoleManagementPage } from "./RoleManagement/RoleManagement";
 import { UserManagementPage } from "./UserManagement/UserManagement";
 import { ModelServicesPage } from "./ModelServices/ModelServices";
+import { ModelTemplateManagementPage } from "./ModelTemplateManagement";
 import { DataUsageRequestsPage } from "./DataUsageRequests";
 import { FF_HOMEPAGE, isFF } from "../utils/feature-flags";
 import { pages } from "@humansignal/app-common";
@@ -19,6 +20,7 @@ export const Pages = [
   // 任务中心作为首页，放在最前面
   TasksCenterPage,
   AnnotationTemplateManagementPage,
+  ModelTemplateManagementPage,
   isFF(FF_HOMEPAGE) && HomePage,
   ProjectsPage,
   OrganizationPage,

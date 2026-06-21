@@ -633,11 +633,11 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         const llmEnabled = formData.preannotation_llm_enabled !== false;
         const smallEnabled = !!formData.preannotation_small_model_enabled;
         if (!llmEnabled && !smallEnabled) {
-          toast?.show({ message: "开启预标注时，至少启用一种模型来源（大模型或小模型）", type: ToastType.warning });
+          toast?.show({ message: "开启预标注时，至少启用一种模型来源（大模型 API 或专项 AI 模型）", type: ToastType.warning });
           return false;
         }
         if (llmEnabled && !formData.preannotation_model) {
-          toast?.show({ message: "启用大模型时，必须选择预标注模型", type: ToastType.warning });
+          toast?.show({ message: "启用大模型 API 时，必须选择预标注模型", type: ToastType.warning });
           return false;
         }
         if (smallEnabled) {
@@ -645,11 +645,11 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
           const hasService = formData.preannotation_small_model_service_id;
           const isManual = !hasService || String(hasService) === SMALL_MODEL_MANUAL_VALUE;
           if (isManual && !hasApi) {
-            toast?.show({ message: "手工输入小模型时必须填写 API 地址", type: ToastType.warning });
+            toast?.show({ message: "手工输入专项 AI 模型时必须填写 API 地址", type: ToastType.warning });
             return false;
           }
           if (!isManual && !hasService) {
-            toast?.show({ message: "启用小模型时请选择模型服务或手工输入", type: ToastType.warning });
+            toast?.show({ message: "启用专项 AI 模型时请选择模型服务或手工输入", type: ToastType.warning });
             return false;
           }
         }
@@ -1656,7 +1656,7 @@ const Step2DataSource = ({
           </div>
         )}
 
-        {selectedDataSource?.data_structure === "text_info" && (
+        {false && selectedDataSource?.data_structure === "text_info" && (
           <div
             className={cn("task-config-wizard").elem("dataset-info").toClassName()}
             style={{ marginTop: "16px" }}
@@ -2661,7 +2661,7 @@ const Step3Annotation = ({
   const handleTestSmallModelApi = async () => {
     const apiUrl = (formData.preannotation_small_model_api_url || "").trim();
     if (!apiUrl) {
-      toast?.show({ message: "请先填写小模型 API 地址", type: ToastType.warning });
+      toast?.show({ message: "请先填写专项 AI 模型 API 地址", type: ToastType.warning });
       return;
     }
     setTestingSmallModelApi(true);
@@ -2905,7 +2905,7 @@ const Step3Annotation = ({
                     onChange={(e) => updateFormData("preannotation_llm_enabled", e.target.checked)}
                     disabled={readOnly}
                   />{" "}
-                  使用大模型
+                  大模型 API
                 </label>
                 <label>
                   <input
@@ -2914,14 +2914,14 @@ const Step3Annotation = ({
                     onChange={(e) => updateFormData("preannotation_small_model_enabled", e.target.checked)}
                     disabled={readOnly}
                   />{" "}
-                  使用小模型
+                  专项 AI 模型
                 </label>
               </div>
             </div>
             {(formData.preannotation_llm_enabled !== false) && (
               <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
                 <label>
-                  大模型 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+                  大模型 API <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
                 </label>
                 <div className={cn("task-config-wizard").elem("preannotate-inline-row").toClassName()}>
                   <div className={cn("task-config-wizard").elem("preannotate-inline-input").toClassName()}>
@@ -2967,7 +2967,7 @@ const Step3Annotation = ({
             {formData.preannotation_small_model_enabled && (
               <>
                 <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
-                  <label>小模型服务</label>
+                  <label>专项 AI 模型服务</label>
                   <Select
                     value={smallModelSelectValue}
                     onChange={handleSelectSmallModelService}

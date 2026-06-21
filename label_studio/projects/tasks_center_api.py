@@ -6995,6 +6995,124 @@ def _resolve_task_text_storage_path(task_data: dict) -> str:
     return ''
 
 
+def _resolve_markdown_text_tag_name(label_config: str) -> str:
+    import re
+
+    xml = str(label_config or '')
+    match = re.search(
+        r'<Text\b[^>]*\bmarkdownEditor\s*=\s*["\']?true["\']?[^>]*\bname\s*=\s*["\']([^"\']+)["\']',
+        xml,
+        re.IGNORECASE,
+    )
+    if match:
+        return match.group(1)
+    alt = re.search(
+        r'<Text\b[^>]*\bname\s*=\s*["\']([^"\']+)["\'][^>]*\bmarkdownEditor\s*=\s*["\']?true["\']?',
+        xml,
+        re.IGNORECASE,
+    )
+    return alt.group(1) if alt else 'markdown_source'
+
+
+def _resolve_markdown_body_control_name(label_config: str, text_tag_name=None) -> str:
+    import re
+
+    xml = str(label_config or '')
+    to_name = text_tag_name or _resolve_markdown_text_tag_name(xml)
+    pattern = (
+        rf'<TextArea\b[^>]*\btoName\s*=\s*["\']{re.escape(to_name)}["\']'
+        rf'[^>]*\bname\s*=\s*["\']([^"\']+)["\']'
+    )
+    match = re.search(pattern, xml, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    alt = re.search(
+        rf'<TextArea\b[^>]*\bname\s*=\s*["\']([^"\']+)["\']'
+        rf'[^>]*\btoName\s*=\s*["\']{re.escape(to_name)}["\']',
+        xml,
+        re.IGNORECASE,
+    )
+    return alt.group(1) if alt else 'markdown_body'
+
+
+def _read_markdown_text_from_result_value(value) -> str:
+    if not isinstance(value, dict):
+        return ''
+    text_value = value.get('text', value)
+    if isinstance(text_value, list):
+        joined = '\n'.join(str(item) for item in text_value if item).strip()
+        return joined
+    if isinstance(text_value, str):
+        return text_value.strip()
+    return ''
+
+
+def extract_markdown_from_annotation_result(result, label_config: str = '') -> str:
+    if not isinstance(result, list):
+        return ''
+
+    xml = str(label_config or '')
+    text_tag_name = _resolve_markdown_text_tag_name(xml)
+    body_control_name = _resolve_markdown_body_control_name(xml, text_tag_name)
+
+    for item in result:
+        if not isinstance(item, dict):
+            continue
+        item_type = str(item.get('type') or '').lower()
+        if item_type not in {'textarea', 'text'}:
+            continue
+        from_name = str(item.get('from_name') or '').split('@', 1)[0]
+        to_name = str(item.get('to_name') or '').split('@', 1)[0]
+        if to_name != text_tag_name:
+            continue
+        if from_name not in {body_control_name, text_tag_name} and item_type != 'text':
+            continue
+        text = _read_markdown_text_from_result_value(item.get('value'))
+        if text:
+            return text
+    return ''
+
+
+def sync_task_markdown_from_annotation_result(task, result, *, sync_shared_task_data: bool = True) -> bool:
+    """Persist markdown body from annotation.result into task.data when applicable."""
+    if not sync_shared_task_data:
+        return False
+
+    overlap = task.overlap or 1
+    if overlap > 1:
+        return False
+
+    task_data = dict(task.data or {})
+    if not _task_has_editable_text_content(task_data):
+        return False
+
+    markdown = extract_markdown_from_annotation_result(result, task.project.label_config)
+    if not markdown:
+        return False
+
+    render_type = _task_text_render_type(task_data)
+    task_data['text'] = markdown
+    task_data['data_file_content'] = markdown
+    if render_type == 'markdown':
+        task_data['markdown_text'] = markdown
+    elif render_type == 'code':
+        task_data['code_text'] = markdown
+
+    storage_path = _resolve_task_text_storage_path(task_data)
+    if storage_path:
+        try:
+            from data_sources.local_storage_access import is_local_storage_path, write_file
+
+            if is_local_storage_path(storage_path):
+                write_file(storage_path, markdown)
+        except Exception as exc:
+            logger.warning('Failed to write markdown to %s: %s', storage_path, exc)
+
+    task.data = task_data
+    task.save(update_fields=['data'])
+    return True
+
+
 def _annotator_can_edit_task_text(user, task) -> bool:
     role = get_user_role(user)
     if role in ('admin', 'super_admin', 'task_manager', 'project_manager'):

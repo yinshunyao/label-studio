@@ -2,18 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { cn } from "../../utils/bem";
 import { renderPdfToPageUrls, resolvePdfUrl } from "../../utils/pdfPages";
+import { isPdfMarkdownEditorTask } from "../../utils/textInfoEdit";
 import { useTextInfoEdit } from "./TextInfoEditContext";
 import { TextInfoEditPanel } from "./TextInfoEditPanel";
 import { useLinkedScroll } from "./useLinkedScroll";
 import "./TextInfoEdit.scss";
-
-function isPdfMarkdownTask(store) {
-  const dataObj = store?.task?.dataObj;
-  if (!dataObj) return false;
-
-  const renderType = String(dataObj.text_render_type || "").toLowerCase();
-  return renderType === "markdown" && Boolean(dataObj.pdf || dataObj.pdf_data_file);
-}
 
 const PdfReferencePane = ({ store }) => {
   const dataObj = store?.task?.dataObj ?? {};
@@ -78,7 +71,7 @@ export const TextInfoSplitLayout = observer(({ store, children }) => {
   const { isOpen } = useTextInfoEdit();
   const previewRef = useRef(null);
   const editorRef = useRef(null);
-  const pdfMarkdownMode = isPdfMarkdownTask(store);
+  const pdfMarkdownMode = isPdfMarkdownEditorTask(store);
 
   const { syncFromEditor } = useLinkedScroll({
     enabled: isOpen && !pdfMarkdownMode,

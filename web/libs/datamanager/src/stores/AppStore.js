@@ -123,7 +123,15 @@ export const AppStore = types
     },
 
     get labelingIsConfigured() {
-      return self.project?.config_has_control_tags === true;
+      if (self.project?.config_has_control_tags === true) return true;
+      const config = self.labelingConfig || "";
+      if (
+        /<Text\b[^>]*\bmarkdownEditor\s*=\s*["']?true["']?/i.test(config) &&
+        /<Pdf\b/i.test(config)
+      ) {
+        return true;
+      }
+      return false;
     },
 
     get labelingConfig() {

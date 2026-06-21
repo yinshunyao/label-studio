@@ -56,9 +56,9 @@ const RightContextMenu = ({ className, ...props }) => {
 // 高质量数据集放开展示，仅对管理员(admin)和超级管理员(super_admin)可见；数据集管理菜单隐藏；数据源管理、系统设置仅对 管理者(admin) 和 超级管理员(super_admin) 可见
 const getFullMenuConfig = () => [
   {
-    title: "任务管理",
-    key: "tasksCenter",
-    icon: IconClipboardCheck,
+    title: "模板管理",
+    key: "templateManagement",
+    icon: IconConfig,
     children: [
       {
         key: "annotationTemplates",
@@ -67,6 +67,20 @@ const getFullMenuConfig = () => [
         page: "AnnotationTemplateManagementPage",
         icon: IconConfig,
       },
+      {
+        key: "modelTemplates",
+        title: "模型模板管理",
+        path: "/model-templates",
+        page: "ModelTemplateManagementPage",
+        icon: IconModels,
+      },
+    ],
+  },
+  {
+    title: "任务管理",
+    key: "tasksCenter",
+    icon: IconClipboardCheck,
+    children: [
       {
         key: "modelServices",
         title: "模型服务管理",
@@ -138,7 +152,9 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     return full
       .map((group) => {
         const filteredChildren = group.children.filter((child) => {
-          if (child.key === "annotationTemplates") return menuPermissions.dataAssets;
+          if (child.key === "annotationTemplates" || child.key === "modelTemplates") {
+            return menuPermissions.dataAssets;
+          }
           if (child.key === "modelServices") return menuPermissions.systemSettings;
           return true;
         });
@@ -146,6 +162,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
       })
       .filter((group) => {
         if (group.children.length === 0) return false;
+        if (group.key === "templateManagement") return menuPermissions.dataAssets;
         if (group.key === "tasksCenter") return menuPermissions.tasksCenter;
         if (group.key === "dataAssets") return menuPermissions.dataAssets;
         if (group.key === "hqDataset") return menuPermissions.hqDataset;

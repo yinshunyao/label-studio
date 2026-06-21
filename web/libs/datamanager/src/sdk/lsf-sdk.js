@@ -13,6 +13,11 @@ import { CommentsSdk } from "./comments-sdk";
 // import { LSFHistory } from "./lsf-history";
 import { annotationToServer, taskToLSFormat } from "./lsf-utils";
 import { when } from "mobx";
+import {
+  getActiveTextInfoEditContent,
+  mergeActiveMarkdownIntoSerializedResults,
+} from "../../../editor/src/utils/textInfoEdit";
+import { reloadCurrentViewTaskList } from "../utils/classificationBatchSubmit";
 
 const DEFAULT_INTERFACES = [
   "basic",
@@ -807,8 +812,30 @@ export class LSFWrapper {
   };
 
   /** @private */
+  _dispatchAnnotationContentSaved(task, annotation, { lsfStore = null, markdownContent = null } = {}) {
+    if (typeof window === "undefined") return;
+
+    const store = lsfStore ?? (typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : this.lsf?.store ?? this.lsf);
+    const content =
+      typeof markdownContent === "string" ? markdownContent : getActiveTextInfoEditContent(store);
+
+    window.dispatchEvent(
+      new CustomEvent("annotation-content-saved", {
+        detail: {
+          taskId: task?.id,
+          annotationId: annotation?.pk,
+          markdownContent: typeof content === "string" ? content : "",
+        },
+      }),
+    );
+  }
+
+  /** @private */
   onUpdateAnnotation = async (ls, annotation, extraData) => {
     const { task } = this;
+    const lsfStore =
+      typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
+    const markdownContentBeforeSave = getActiveTextInfoEditContent(lsfStore);
     const serializedAnnotation = this.prepareData(annotation);
     const exitStream = this.shouldExitStream();
 
@@ -861,6 +888,10 @@ export class LSFWrapper {
       await this.loadTask();
     } else {
       await this.loadTask(this.task.id, annotation.pk, true);
+    }
+
+    if (typeof window !== "undefined") {
+      this._dispatchAnnotationContentSaved(task, annotation, { markdownContent: markdownContentBeforeSave });
     }
   };
 
@@ -1205,6 +1236,9 @@ export class LSFWrapper {
   async submitCurrentAnnotation(eventName, submit, includeId = false, loadNext = true) {
     const { taskID, currentAnnotation } = this;
     const unique_id = this.task.unique_lock_id;
+    const lsfStore =
+      typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
+    const markdownContentBeforeSave = getActiveTextInfoEditContent(lsfStore);
     const serializedAnnotation = this.prepareData(currentAnnotation, { includeId });
 
     if (unique_id) {
@@ -1250,6 +1284,12 @@ export class LSFWrapper {
       await this.loadTask(taskID, currentAnnotation.pk, true);
     } else {
       await this.loadTask();
+    }
+
+    if (typeof window !== "undefined") {
+      this._dispatchAnnotationContentSaved({ id: taskID }, currentAnnotation, {
+        markdownContent: markdownContentBeforeSave,
+      });
     }
 
     return result;
@@ -1306,9 +1346,13 @@ export class LSFWrapper {
     const leadTime = submittedTime + draftTime + sessionTime;
     const startedAt = this.calculateStartedAt(currentDraft, annotation.loadedDate);
 
+    const lsfStore = this.lsf?.store ?? this.lsf;
+    let serializedResult = (isNewDraft ? annotation.versions.draft : annotation.serializeAnnotation()) ?? [];
+    serializedResult = mergeActiveMarkdownIntoSerializedResults(lsfStore, serializedResult);
+
     const result = {
       lead_time: leadTime,
-      result: (isNewDraft ? annotation.versions.draft : annotation.serializeAnnotation()) ?? [],
+      result: serializedResult,
       draft_id: annotation.draftId,
       parent_prediction: annotation.parent_prediction,
       parent_annotation: annotation.parent_annotation,
@@ -1388,5 +1432,21 @@ export class LSFWrapper {
 
   get canPreloadTask() {
     return Boolean(this.preload?.interaction);
+  }
+
+  /**
+   * 质检接受/驳回成功后刷新当前任务状态与左侧数据列表，避免仍显示「质检中」需手工刷新页面。
+   * @param {number|string} taskID
+   */
+  async refreshAfterQualityCheck(taskID) {
+    if (!isDefined(taskID)) return;
+
+    const annotationID = this.lsf?.annotationStore?.selected?.pk;
+    await this.loadTask(taskID, annotationID, true);
+
+    const view = this.datamanager.store?.currentView;
+    if (view) {
+      await reloadCurrentViewTaskList(view, "refresh");
+    }
   }
 }

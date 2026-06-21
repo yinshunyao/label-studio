@@ -15,6 +15,7 @@ import { Dropdown } from "@humansignal/ui";
 import type { CustomButtonType } from "../../stores/CustomButton";
 import { cn } from "../../utils/bem";
 import { FF_REVIEWER_FLOW, isFF } from "../../utils/feature-flags";
+import { hasStagedMarkdownAnnotationPayload } from "../../utils/textInfoEdit";
 import { isDefined, toArray } from "../../utils/utilities";
 import {
   AcceptButton,
@@ -81,7 +82,8 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
     const [rejectReason, setRejectReason] = useState("");
     const [requireRejectReason, setRequireRejectReason] = useState(false);
     const disabled = !annotationEditable || store.isSubmitting || historySelected || isInProgress;
-    const submitDisabled = store.hasInterface("annotations:deny-empty") && results.length === 0;
+    const submitDisabled =
+      store.hasInterface("annotations:deny-empty") && results.length === 0 && !hasStagedMarkdownAnnotationPayload(store);
 
     // 检测 URL 模式：查看(view=1)、标注(annotation=1)、质检(quality_check=1)
     const urlParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
@@ -750,80 +752,14 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
               data,
             });
 
-            // 操作成功后，查询最新的任务信息并更新本地数据
+            // 刷新当前任务状态与左侧数据列表（TopBar/BottomBar 状态标签、列表「状态」列）
             try {
-              const urlParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
-              const taskParam = urlParams.get("task");
-              const pathMatch =
-                typeof window !== "undefined" ? window.location.pathname.match(/\/projects\/(\d+)/) : null;
-              const currentProjectId = pathMatch ? pathMatch[1] : null;
-              const currentTaskId = taskParam || taskId;
-
-              if (currentTaskId && currentProjectId) {
-                const api = (window as any)?.APP_SETTINGS?.hostname || "";
-                const taskResponse = await fetch(`${api}/api/tasks/${currentTaskId}/?project=${currentProjectId}`, {
-                  method: "GET",
-                  headers: {
-                    "Content-Type": "application/json",
-                  },
-                  credentials: "include",
-                });
-
-                if (taskResponse.ok) {
-                  const taskData = await taskResponse.json();
-                  console.log("获取到最新任务信息:", taskData);
-
-                  // 更新本地 task 对象
-                  if (task && taskData) {
-                    try {
-                      // 更新 task_status
-                      if (taskData.task_status !== undefined) {
-                        (task as any).task_status = taskData.task_status;
-                      }
-                      // 更新其他可能变化的字段
-                      if (taskData.quality_status !== undefined) {
-                        (task as any).quality_status = taskData.quality_status;
-                      }
-                      // 如果 task 对象有更新方法，调用它
-                      if (typeof (task as any).update === "function") {
-                        (task as any).update(taskData);
-                      }
-                    } catch (e) {
-                      console.warn("更新 task 对象失败:", e);
-                    }
-                  }
-
-                  // 尝试更新 DataManager 的 taskStore（如果存在）
-                  if (typeof window !== "undefined") {
-                    try {
-                      const datamanagerStore = (window as any)?.Htx?.SDK?.datamanager?.store;
-                      if (datamanagerStore?.taskStore?.selected) {
-                        const selectedTask = datamanagerStore.taskStore.selected;
-                        if (taskData.task_status !== undefined) {
-                          (selectedTask as any).task_status = taskData.task_status;
-                        }
-                        if (taskData.quality_status !== undefined) {
-                          (selectedTask as any).quality_status = taskData.quality_status;
-                        }
-                        // 触发更新
-                        if (datamanagerStore.taskStore.updateTask) {
-                          datamanagerStore.taskStore.updateTask(currentTaskId, taskData);
-                        }
-                      }
-                    } catch (e) {
-                      console.warn("更新 DataManager taskStore 失败:", e);
-                    }
-                  }
-
-                  console.log("任务状态已更新:", {
-                    task_status: taskData.task_status,
-                    quality_status: taskData.quality_status,
-                  });
-                }
+              const sdk = (window as any)?.Htx?.SDK;
+              if (sdk?.refreshAfterQualityCheck) {
+                await sdk.refreshAfterQualityCheck(taskId);
               }
             } catch (error) {
-              console.error("获取最新任务信息失败:", error);
-              // 即使获取失败，也不影响操作成功的提示
+              console.error("刷新质检状态失败:", error);
             }
 
             // 队列入口（质检所有任务）：成功后自动拉取下一任务或显示质检完成页（抽样比例已满时无下一任务）。
@@ -1278,7 +1214,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
       } else if ((userGenerate && sentUserGenerate) || (!userGenerate && store.hasInterface("update"))) {
         const isUpdate = Boolean(isFF(FF_REVIEWER_FLOW) || sentUserGenerate || versions.result);
         // no changes were made over previously submitted version — no drafts, no pending changes
-        const noChanges = isFF(FF_REVIEWER_FLOW) && !history.canUndo && !annotation.draftId && !annotation.localUpdate;
+        const noChanges = isFF(FF_REVIEWER_FLOW) && !history.canUndo && !annotation.draftId && !annotation.localUpdate && !store._textInfoEditDirty;
         const isUpdateDisabled = isDisabled || noChanges;
 
         // 根据不同的禁用原因显示不同的提示

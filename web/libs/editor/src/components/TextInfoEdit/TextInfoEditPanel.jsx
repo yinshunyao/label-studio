@@ -8,7 +8,7 @@ import { useTextInfoEdit } from "./TextInfoEditContext";
 import "./TextInfoEdit.scss";
 
 export const TextInfoEditPanel = observer(({ store, editorRef: editorRefProp, syncFromEditor }) => {
-  const { isOpen, content, setContent, isDirty, saving, error, closeEditor, save } = useTextInfoEdit();
+  const { isOpen, content, setContent, isDirty, saving, error, save, pdfMdEditorMode } = useTextInfoEdit();
   const [mode, setMode] = useState("source");
   const localEditorRef = useRef(null);
   const editorRef = editorRefProp || localEditorRef;
@@ -76,11 +76,8 @@ export const TextInfoEditPanel = observer(({ store, editorRef: editorRefProp, sy
           </button>
         </div>
         <div className={cn("text-info-edit").elem("actions").toClassName()}>
-          <Button size="small" look="string" variant="neutral" onClick={closeEditor} disabled={saving}>
-            关闭
-          </Button>
           <Button size="small" variant="primary" onClick={handleSave} waiting={saving} disabled={!isDirty || saving}>
-            保存
+            {pdfMdEditorMode ? "保存标注草稿" : "保存"}
           </Button>
         </div>
       </div>

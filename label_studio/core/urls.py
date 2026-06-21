@@ -178,6 +178,7 @@ urlpatterns = [
     re_path(r'^data-usage-requests/?$', login_required(data_usage_requests_view), name='data-usage-requests'),
     re_path(r'^quality-benchmark/?$', login_required(quality_benchmark_view), name='quality-benchmark'),
     re_path(r'^model-services/?$', login_required(model_services_view), name='model-services'),
+    re_path(r'^model-templates/?$', login_required(model_services_view), name='model-templates'),
     re_path(r'^sw\.js$', views.static_file_with_host_resolver('js/sw.js', content_type='text/javascript')),
     re_path(
         r'^sw-fallback\.js$',

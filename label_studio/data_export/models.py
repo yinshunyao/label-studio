@@ -125,6 +125,7 @@ class DataExport(object):
             'VOC': '.xml',
             'CONLL2003': '.txt',
             'ASR_MANIFEST': '.json',
+            'MD': '.zip',
         }
         if export_upper in extension_by_format:
             return extension_by_format[export_upper]
@@ -549,6 +550,8 @@ class DataExport(object):
 
     @staticmethod
     def get_export_formats(project):
+        from data_export.markdown_export import get_md_export_format_entry, project_supports_md_export
+
         converter = Converter(config=project.get_parsed_config(), project_dir=None)
         formats = []
         supported_formats = set(converter.supported_formats)
@@ -558,6 +561,8 @@ class DataExport(object):
             if format.name not in supported_formats:
                 format_info['disabled'] = True
             formats.append(format_info)
+        if project_supports_md_export(project):
+            formats.insert(0, get_md_export_format_entry())
         return sorted(formats, key=lambda f: f.get('disabled', False))
 
     @staticmethod
@@ -574,6 +579,18 @@ class DataExport(object):
         output_format_for_filename = DataExport._normalize_export_format_for_filename(output_format)
         if output_format_upper.endswith('_WITH_IMAGES'):
             download_resources = True
+
+        if output_format_upper == 'MD':
+            from data_export.markdown_export import pack_markdown_export_zip
+
+            now = datetime.now()
+            md5 = hashlib.md5(json.dumps(tasks, ensure_ascii=False).encode('utf-8')).hexdigest()  # nosec
+            name = 'project-' + str(project.id) + '-at-' + now.strftime('%Y-%m-%d-%H-%M') + f'-{md5[0:8]}'
+            with get_temp_dir() as tmp_dir:
+                zip_path = pack_markdown_export_zip(project, tasks, tmp_dir)
+                out = path_to_open_binary_file(zip_path)
+                filename = f'{name}-{output_format_for_filename}.zip'
+                return out, 'application/zip', filename
 
         # Converter 入参：媒体路径使用 basename，与数据列表/任务详情文件名一致（YOLO 标签 stem 等）
         tasks_for_converter = deepcopy(tasks)

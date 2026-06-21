@@ -616,6 +616,7 @@ const Configurator = ({
   hideBrowseTemplatesButton = false,
   readOnly = false,
   stableCodeEditor = false,
+  useNativeCodeEditor = false,
   sampleImage = "",
   previewTaskData = null,
   previewFooter = null,
@@ -818,23 +819,45 @@ const Configurator = ({
         </header>
         <div className={configClass.elem("editor")}>
           {configure === "code" && (
-            <div className={configClass.elem("code")} style={{ display: configure === "code" ? undefined : "none" }}>
-              <CodeEditor
-                key={stableCodeEditor ? "stable-config-editor" : config}
-                name="code"
-                id="edit_code"
-                value={config}
-                autoCloseTags={!readOnly}
-                smartIndent={!readOnly}
-                detach
-                border
-                extensions={readOnly ? [] : ["hint", "xml-hint"]}
-                options={{
-                  mode: "xml",
-                  theme: "default",
-                  lineNumbers: true,
-                  readOnly: readOnly ? true : false,
-                  ...(readOnly ? {} : {
+            <div
+              className={configClass.elem("code").mod({ readonly: readOnly }).toClassName()}
+              style={{ display: configure === "code" ? undefined : "none" }}
+            >
+              {readOnly ? (
+                <pre
+                  className={configClass.elem("code-view").toClassName()}
+                  tabIndex={0}
+                  aria-label="标注界面配置（只读，可选中复制）"
+                >
+                  {config}
+                </pre>
+              ) : useNativeCodeEditor ? (
+                <textarea
+                  className={configClass.elem("code-textarea").toClassName()}
+                  value={config}
+                  spellCheck={false}
+                  aria-label="标注界面配置（可选中复制）"
+                  onChange={(e) => onChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.code === "Escape") e.stopPropagation();
+                  }}
+                />
+              ) : (
+                <CodeEditor
+                  key={stableCodeEditor ? "stable-config-editor" : config}
+                  name="code"
+                  id="edit_code"
+                  value={config}
+                  autoCloseTags={!readOnly}
+                  smartIndent={!readOnly}
+                  detach
+                  border
+                  extensions={["hint", "xml-hint"]}
+                  options={{
+                    mode: "xml",
+                    theme: "default",
+                    lineNumbers: true,
+                    readOnly: false,
                     extraKeys: {
                       "'<'": completeAfter,
                       // "'/'": completeIfAfterLt,
@@ -843,14 +866,14 @@ const Configurator = ({
                       "Ctrl-Space": "autocomplete",
                     },
                     hintOptions: { schemaInfo: tags },
-                  }),
-                }}
-                // don't close modal with Escape while editing config
-                onKeyDown={(editor, e) => {
-                  if (e.code === "Escape") e.stopPropagation();
-                }}
-                onChange={readOnly ? undefined : (editor, data, value) => onChange(value)}
-              />
+                  }}
+                  // don't close modal with Escape while editing config
+                  onKeyDown={(editor, e) => {
+                    if (e.code === "Escape") e.stopPropagation();
+                  }}
+                  onChange={(editor, data, value) => onChange(value)}
+                />
+              )}
             </div>
           )}
           {visualLoaded && (
@@ -941,6 +964,7 @@ export const ConfigPage = ({
   hideDataSeriesButton = false,
   readOnly = false,
   stableCodeEditor = false,
+  useNativeCodeEditor = false,
   sampleImage = "",
   previewTaskData = null,
   hideBrowseTemplatesButton = false,
@@ -1077,6 +1101,7 @@ export const ConfigPage = ({
           hideDataSeriesButton={hideDataSeriesButton}
           readOnly={readOnly}
           stableCodeEditor={stableCodeEditor}
+          useNativeCodeEditor={useNativeCodeEditor}
           sampleImage={sampleImage}
           previewTaskData={previewTaskData}
           hideBrowseTemplatesButton={hideBrowseTemplatesButton}

@@ -109,7 +109,9 @@ class ProjectSerializer(FlexFieldsModelSerializer):
 
     @staticmethod
     def get_config_has_control_tags(project) -> bool:
-        return len(project.get_parsed_config()) > 0
+        from projects.label_config_utils import project_config_ready_for_labeling
+
+        return project_config_ready_for_labeling(project)
 
     @staticmethod
     def get_config_suitable_for_bulk_annotation(project) -> bool:

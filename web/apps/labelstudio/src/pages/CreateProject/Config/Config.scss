@@ -350,6 +350,109 @@ $scroll-width: 5px;
 
 .wizard .configure__code {
   overflow-x: hidden;
+  min-height: 0;
+
+  .CodeMirror,
+  .CodeMirror-scroll,
+  .CodeMirror-code,
+  .CodeMirror-line,
+  .CodeMirror-line > span,
+  .CodeMirror pre {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .CodeMirror-selected {
+    background: rgb(35 104 217 / 22%) !important;
+  }
+
+  .CodeMirror-focused .CodeMirror-selected {
+    background: rgb(35 104 217 / 30%) !important;
+  }
+
+  .CodeMirror-line::selection,
+  .CodeMirror-line > span::selection,
+  .CodeMirror-line > span > span::selection {
+    background: rgb(35 104 217 / 30%);
+  }
+
+  .CodeMirror-line::-moz-selection,
+  .CodeMirror-line > span::-moz-selection,
+  .CodeMirror-line > span > span::-moz-selection {
+    background: rgb(35 104 217 / 30%);
+  }
+}
+
+.wizard .configure__code_readonly {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.wizard .configure__code-view {
+  flex: 1;
+  min-height: 520px;
+  height: calc(100vh - 330px);
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid rgb(197 217 244 / 86%);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow:
+    0 16px 34px rgb(33 78 140 / 10%),
+    inset 0 1px 0 rgb(255 255 255 / 86%);
+  color: #173156;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+  tab-size: 2;
+
+  &:focus {
+    outline: none;
+    border-color: var(--app-tech-primary, #2368d9);
+    box-shadow:
+      0 0 0 3px rgb(35 104 217 / 13%),
+      0 16px 34px rgb(33 78 140 / 10%);
+  }
+}
+
+.wizard .configure__code-textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 520px;
+  height: calc(100vh - 330px);
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  resize: vertical;
+  border: 1px solid rgb(197 217 244 / 86%);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow:
+    0 16px 34px rgb(33 78 140 / 10%),
+    inset 0 1px 0 rgb(255 255 255 / 86%);
+  color: #173156;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+  tab-size: 2;
+
+  &:focus {
+    outline: none;
+    border-color: var(--app-tech-primary, #2368d9);
+    box-shadow:
+      0 0 0 3px rgb(35 104 217 / 13%),
+      0 16px 34px rgb(33 78 140 / 10%);
+  }
 }
 
 .wizard .configure__code,

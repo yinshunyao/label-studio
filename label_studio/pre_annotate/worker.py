@@ -476,6 +476,7 @@ def _process_single_task(
         try:
             result = []
             errors = []
+            pdf2md_meta = None
             if llm_enabled and predictor is not None:
                 try:
                     llm_result = predictor.predict(task_input, input_kind=input_kind)
@@ -492,7 +493,7 @@ def _process_single_task(
                         task.id,
                         effective_small_model_api_url,
                     )
-                    small_result = _predict_with_small_model(
+                    small_predict = _predict_with_small_model(
                         api_url=effective_small_model_api_url,
                         task=task,
                         project=project,
@@ -500,6 +501,16 @@ def _process_single_task(
                         host_url=host_url,
                         data_root_dir=data_root_dir,
                         session=small_model_session,
+                    )
+                    small_result = (
+                        small_predict.get('results')
+                        if isinstance(small_predict, dict)
+                        else small_predict
+                    )
+                    pdf2md_meta = (
+                        small_predict.get('pdf2md_meta')
+                        if isinstance(small_predict, dict)
+                        else None
                     )
                     small_elapsed = time.perf_counter() - small_begin
                     if small_elapsed >= 1.0:
@@ -533,8 +544,14 @@ def _process_single_task(
                     task.id,
                     "; ".join(errors),
                 )
-            if not result and errors:
+            if not result and errors and not _has_pdf2md_preannotation_output(pdf2md_meta):
                 raise RuntimeError("; ".join(errors))
+            if errors and _has_pdf2md_preannotation_output(pdf2md_meta):
+                logger.warning(
+                    "[预标注] 任务 %s 大模型失败但 pdf2md 专项 AI 模型已成功: %s",
+                    task.id,
+                    "; ".join(errors),
+                )
 
             from pre_annotate.result_utils import (
                 normalize_prediction_result_scores,
@@ -571,10 +588,15 @@ def _process_single_task(
                 return False
 
             if not result:
-                # 无推理框时也创建空 Annotation；与任务状态更新使用同一事务，避免重试造成重复写入
+                # 无推理框时也创建空 Prediction；pdf2md 同步与操作记录同一事务
                 with _sqlite_write_context():
                     with transaction.atomic():
-                        _save_pre_annotation_result(task, [], pre_annotate_user, project)
+                        _sync_pdf2md_preannotation_outputs(
+                            task, project, result=[], pdf2md_meta=pdf2md_meta
+                        )
+                        _save_pre_annotation_result(
+                            task, [], pre_annotate_user, project, pdf2md_meta=pdf2md_meta
+                        )
                         Task.objects.filter(pk=task.pk).update(
                             pre_annotate_status=PreAnnotateStatusChoices.SUCCESS,
                             pre_annotate_result=[],
@@ -584,10 +606,15 @@ def _process_single_task(
                 return True
 
             # 写入预标注结果到数据库
-            # Annotation/审计/操作记录/任务状态在同一事务提交，避免“保存成功+状态失败”触发重复预标注
+            # pdf2md 同步 / Prediction / 操作记录 / 任务状态在同一事务提交
             with _sqlite_write_context():
                 with transaction.atomic():
-                    _save_pre_annotation_result(task, result, pre_annotate_user, project)
+                    _sync_pdf2md_preannotation_outputs(
+                        task, project, result=result, pdf2md_meta=pdf2md_meta
+                    )
+                    _save_pre_annotation_result(
+                        task, result, pre_annotate_user, project, pdf2md_meta=pdf2md_meta
+                    )
 
                     # 更新子任务状态
                     Task.objects.filter(pk=task.pk).update(
@@ -859,7 +886,65 @@ def _extract_image_from_task(task) -> Optional[str]:
     return value if kind == 'image' else None
 
 
-def _save_pre_annotation_result(task, result: list, pre_annotate_user, project):
+def _has_pdf2md_preannotation_output(pdf2md_meta: Optional[dict]) -> bool:
+    """pdf 转 md 预标注是否已有可落库的 Markdown 内容。"""
+    if not isinstance(pdf2md_meta, dict) or not pdf2md_meta:
+        return False
+    markdown = pdf2md_meta.get('markdown_text') or pdf2md_meta.get('text') or ''
+    return bool(str(markdown or '').strip())
+
+
+def _extract_markdown_from_prediction_result(result: list) -> Optional[str]:
+    """从 Prediction/预标注 result 中提取 Markdown 正文（兼容旧版 pdf2md 服务）。"""
+    for item in result or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get('type') or '').lower() not in ('textarea', 'text'):
+            continue
+        value = item.get('value') or {}
+        text = value.get('text')
+        if isinstance(text, list):
+            text = text[0] if text else ''
+        if isinstance(text, str) and text.strip():
+            return text
+    return None
+
+
+def _sync_pdf2md_preannotation_outputs(
+    task,
+    project,
+    *,
+    result: list,
+    pdf2md_meta: Optional[dict],
+) -> None:
+    """pdf2md 预标注：同步 task.data，兼容 pdf2md_meta 与旧版 textarea result。"""
+    if _has_pdf2md_preannotation_output(pdf2md_meta):
+        _sync_pdf2md_preannotation_task_data(task, project, pdf2md_meta)
+        return
+
+    markdown = _extract_markdown_from_prediction_result(result)
+    if not markdown:
+        return
+
+    _sync_pdf2md_preannotation_task_data(
+        task,
+        project,
+        {
+            'markdown_text': markdown,
+            'text': markdown,
+            'data_file_content': markdown,
+            'text_render_type': 'markdown',
+        },
+    )
+
+
+def _save_pre_annotation_result(
+    task,
+    result: list,
+    pre_annotate_user,
+    project,
+    pdf2md_meta: Optional[dict] = None,
+):
     """
     将预标注结果写入数据库为 Prediction（不占用标注 overlap），供标注员直接确认提交。
     """
@@ -880,17 +965,29 @@ def _save_pre_annotation_result(task, result: list, pre_annotate_user, project):
         model_version='pre_annotate',
     )
 
+    extra_data = {
+        'prediction_id': prediction.id,
+        'task_status': str(task.task_status),
+        'source': 'pre_annotate',
+    }
+    markdown_from_result = _extract_markdown_from_prediction_result(result)
+    if _has_pdf2md_preannotation_output(pdf2md_meta):
+        extra_data['source'] = 'pdf2md_pre_annotate'
+        extra_data['pdf2md'] = True
+        markdown = pdf2md_meta.get('markdown_text') or pdf2md_meta.get('text') or ''
+        extra_data['markdown_length'] = len(str(markdown))
+    elif markdown_from_result:
+        extra_data['source'] = 'pdf2md_pre_annotate'
+        extra_data['pdf2md'] = True
+        extra_data['markdown_length'] = len(markdown_from_result)
+
     # 写入子任务操作记录，供"操作记录"Tab 展示
     TaskOperationLog.objects.create(
         task=task,
         project=project,
         user=pre_annotate_user,
         action='annotation_pre_annotated',
-        extra_data={
-            'prediction_id': prediction.id,
-            'task_status': str(task.task_status),
-            'source': 'pre_annotate',
-        },
+        extra_data=extra_data,
     )
 
     save_elapsed = time.perf_counter() - save_begin
@@ -1312,6 +1409,7 @@ def _predict_with_small_model(
         'label_config': label_config,
         'project': {
             'id': project.id,
+            'label_config': label_config,
         },
         'params': {
             # 兼容部分后端通过 params 读取阈值配置（而非解析 label_config）
@@ -1385,7 +1483,10 @@ def _predict_with_small_model(
 
     # 标准格式通常是 [{model_version, score, result:[...]}]，这里统一下沉到 result 列表
     normalized = []
+    pdf2md_meta = None
     for item in body:
+        if isinstance(item, dict) and isinstance(item.get('pdf2md_meta'), dict):
+            pdf2md_meta = item.get('pdf2md_meta')
         if isinstance(item, dict) and isinstance(item.get('result'), list):
             normalized.extend(item.get('result') or [])
         elif isinstance(item, dict):
@@ -1395,7 +1496,63 @@ def _predict_with_small_model(
             f"[预标注] 小模型返回空结果: project_id={project.id}, task_id={task.id}, "
             f"confidence_threshold={task_config.get('confidence_threshold')}, raw_items={len(body)}"
         )
-    return normalized
+    return {'results': normalized, 'pdf2md_meta': pdf2md_meta}
+
+
+def _sync_pdf2md_preannotation_task_data(task, project, pdf2md_meta: Optional[dict]) -> None:
+    """pdf 转 md 预标注完成后，将 Markdown 与附件路径同步到 task.data。"""
+    if not isinstance(pdf2md_meta, dict) or not pdf2md_meta:
+        return
+
+    from tasks.models import Task
+
+    data = dict(task.data or {})
+    for key in (
+        'markdown_data_file',
+        'data_file',
+        'markdown_attachments',
+        'text_info_converted',
+        'file_suffix',
+        'text_render_type',
+    ):
+        if key in pdf2md_meta and pdf2md_meta[key] is not None:
+            data[key] = pdf2md_meta[key]
+
+    markdown = pdf2md_meta.get('markdown_text') or pdf2md_meta.get('text') or ''
+    if markdown:
+        try:
+            ds_id = data.get('text_info_data_source_id')
+            if ds_id:
+                from data_sources.models import DataSource
+                from projects.text_info_markdown import rewrite_markdown_asset_urls
+
+                data_source = DataSource.objects.filter(id=ds_id).first()
+                md_path = (
+                    pdf2md_meta.get('markdown_data_file')
+                    or pdf2md_meta.get('data_file')
+                    or data.get('markdown_data_file')
+                    or data.get('data_file')
+                    or ''
+                )
+                if data_source:
+                    markdown = rewrite_markdown_asset_urls(markdown, md_path, data_source)
+        except Exception as exc:
+            logger.warning(
+                '[预标注] pdf2md 同步 task.data 时重写 Markdown 资源 URL 失败: task_id=%s, %s',
+                task.id,
+                exc,
+            )
+        data['text'] = markdown
+        data['markdown_text'] = markdown
+        data['data_file_content'] = markdown
+
+    Task.objects.filter(pk=task.pk).update(data=data)
+    task.data = data
+    logger.info(
+        '[预标注] pdf2md 已同步 task.data: task_id=%s, attachments=%s',
+        task.id,
+        len(data.get('markdown_attachments') or []),
+    )
 
 
 def _resolve_effective_small_model_api_url(

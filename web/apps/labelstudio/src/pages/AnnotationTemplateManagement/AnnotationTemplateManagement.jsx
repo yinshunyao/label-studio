@@ -593,6 +593,7 @@ export const AnnotationTemplateManagementPage = () => {
                 hideDataSeriesButton={true}
                 hideBrowseTemplatesButton={true}
                 stableCodeEditor={true}
+                useNativeCodeEditor={true}
                 sampleImage={previewImageUrl}
                 templatesData={templatesData}
                 previewFooter={

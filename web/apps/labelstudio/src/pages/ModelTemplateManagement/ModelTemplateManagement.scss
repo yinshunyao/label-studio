@@ -1,0 +1,154 @@
+.model-template-management {
+  margin: 16px;
+  padding: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+
+  &__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  &__subtitle {
+    margin-top: 6px;
+    color: #64748b;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  &__table-wrap {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  &__table {
+    min-width: 980px;
+  }
+
+  &__cell-text {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.45;
+    color: #111827;
+
+    &--mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      letter-spacing: -0.01em;
+    }
+
+    &--muted {
+      color: #94a3b8;
+      font-size: 12px;
+    }
+  }
+
+  &__modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgb(8 20 41 / 42%);
+    backdrop-filter: blur(5px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 24px;
+  }
+
+  &__modal {
+    width: 560px;
+    max-width: min(720px, 100%);
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    background: #fff;
+    border: 1px solid #bfd2ef;
+    border-radius: 12px;
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: 0 24px 60px rgb(15 45 92 / 24%);
+
+    &--detail {
+      width: 680px;
+    }
+  }
+
+  &__form-item {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    label {
+      color: #29476d;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    input,
+    textarea,
+    select {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #bfd2ef;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 14px;
+    }
+
+    input[type="file"] {
+      border-style: dashed;
+      padding: 8px 10px;
+    }
+  }
+
+  &__hint {
+    color: #64748b;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  &__modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  &__detail {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  &__detail-row {
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid #f2f4f7;
+    word-break: break-all;
+
+    span:first-child {
+      font-weight: 600;
+      color: #374151;
+    }
+  }
+
+  &__detail-error {
+    color: #cf1322;
+    font-size: 13px;
+  }
+}

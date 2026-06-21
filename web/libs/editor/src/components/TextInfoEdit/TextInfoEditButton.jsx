@@ -3,9 +3,13 @@ import { Button } from "@humansignal/ui";
 import { useTextInfoEdit } from "./TextInfoEditContext";
 
 export const TextInfoEditButton = observer(() => {
-  const { editable, isOpen, openEditor, closeEditor } = useTextInfoEdit();
+  const { editable, isOpen, pdfMdEditorMode, openEditor, closeEditor } = useTextInfoEdit();
 
   if (!editable) return null;
+
+  if (pdfMdEditorMode) {
+    return null;
+  }
 
   return (
     <Button

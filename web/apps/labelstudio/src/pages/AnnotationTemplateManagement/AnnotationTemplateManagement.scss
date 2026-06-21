@@ -17,7 +17,7 @@
 
   &__right-panel {
     flex: 1;
-    background: rgb(255 255 255 / 88%);
+    background: rgb(255 255 255 / 96%);
     border: 1px solid rgb(156 190 236 / 72%);
     border-radius: 18px;
     padding: 0;
@@ -29,7 +29,7 @@
     box-shadow:
       0 24px 54px rgb(33 78 140 / 14%),
       inset 0 1px 0 rgb(255 255 255 / 86%);
-    backdrop-filter: blur(10px);
+    /* backdrop-filter 会导致 CodeMirror 拖选失效，改用不透明背景 */
   }
 
   &__page-header {
@@ -139,6 +139,18 @@
       radial-gradient(circle at 16% 8%, rgb(32 184 214 / 12%), transparent 22rem),
       linear-gradient(180deg, #f8fbff 0%, #edf5ff 100%);
 
+    &:not(&_prompts) {
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+
+      > .wizard {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+      }
+    }
+
     &_prompts {
       overflow: hidden;
       display: flex;
@@ -154,6 +166,13 @@
       radial-gradient(circle at 14% 0%, rgb(32 184 214 / 14%), transparent 22rem),
       linear-gradient(180deg, #f8fbff 0%, #edf5ff 100%);
     background-size: 28px 28px, 28px 28px, auto, auto;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  .wizard .configure__editor {
+    overflow: hidden;
+    min-height: 0;
   }
 
   .wizard .configure__code {
@@ -199,7 +218,6 @@
   .wizard .configure__container > header {
     padding: 4px 0 12px;
     background: linear-gradient(180deg, rgb(248 251 255 / 96%) 0%, rgb(248 251 255 / 70%) 100%);
-    backdrop-filter: blur(10px);
   }
 
   .wizard .configure__container > header .toggle-items {
@@ -249,12 +267,6 @@
 
   .wizard .configure__code .CodeMirror-scroll {
     border-radius: 10px;
-  }
-
-  .wizard .configure__code .CodeMirror-code,
-  .wizard .configure__code .CodeMirror-line,
-  .wizard .configure__code .CodeMirror-line span {
-    background-color: transparent !important;
   }
 
   .wizard .configure__code .CodeMirror-gutters {

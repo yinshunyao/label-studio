@@ -28,7 +28,7 @@ import {
 } from "../utils/feature-flags";
 import { CommentStore } from "./Comment/CommentStore";
 import { CustomButton } from "./CustomButton";
-import { buildTextContentDataPatch } from "../utils/textInfoEdit";
+import { buildTextContentDataPatch, cacheRawTaskAnnotations, getActiveTextInfoEditContent, hasStagedMarkdownAnnotationPayload, syncMarkdownEditorBeforeSubmit } from "../utils/textInfoEdit";
 
 const hotkeys = Hotkey("AppStore", "Global Hotkeys");
 
@@ -354,11 +354,11 @@ export default types
           const annotationStore = self.annotationStore;
           const shouldDenyEmptyAnnotation = self.hasInterface("annotations:deny-empty");
           const entity = annotationStore.selected;
-          const areResultsEmpty = entity.results.length === 0;
+          const areResultsEmpty = entity.results.length === 0 && !hasStagedMarkdownAnnotationPayload(self);
           const isReview = self.hasInterface("review") || entity.canBeReviewed;
           const isUpdate = !isReview && isDefined(entity.pk);
           // no changes were made over previously submitted version — no drafts, no pending changes
-          const noChanges = !entity.history.canUndo && !entity.draftId && !entity.localUpdate;
+          const noChanges = !entity.history.canUndo && !entity.draftId && !entity.localUpdate && !self._textInfoEditDirty;
           const isUpdateDisabled = isFF(FF_REVIEWER_FLOW) && isUpdate && noChanges;
 
           if (shouldDenyEmptyAnnotation && areResultsEmpty) return;
@@ -665,6 +665,11 @@ export default types
       const entity = self.annotationStore.selected;
       const event = entity.exists ? "updateAnnotation" : "submitAnnotation";
 
+      const editorContent = getActiveTextInfoEditContent(self);
+      if (typeof editorContent === "string" && editorContent.length > 0) {
+        syncMarkdownEditorBeforeSubmit(self, editorContent);
+      }
+
       entity.beforeSend();
 
       if (!entity.validate()) return;
@@ -695,6 +700,11 @@ export default types
       if (self.isSubmitting) return;
 
       const entity = self.annotationStore.selected;
+
+      const editorContent = getActiveTextInfoEditContent(self);
+      if (typeof editorContent === "string" && editorContent.length > 0) {
+        syncMarkdownEditorBeforeSubmit(self, editorContent);
+      }
 
       entity.beforeSend();
 
@@ -902,6 +912,8 @@ export default types
         // simple logging to detect if simple init is used on users' machines
         console.log("LSF: deserialization is finished");
 
+        cacheRawTaskAnnotations(self, [...(completions ?? []), ...(annotations ?? [])]);
+
         // next line might be unclear after removing FF_SIMPLE_INIT
         // reversing the list caused problems before when task is reloaded and list is reversed again.
         // AnnotationsCarousel has its own ordering anyway, so we just keep technical order
@@ -986,6 +998,8 @@ export default types
 
         self.setHistory(annotationHistory);
       }
+
+      cacheRawTaskAnnotations(self, [...(completions ?? []), ...(annotations ?? [])]);
 
       if (!self.initialized) {
         self.initialized = true;

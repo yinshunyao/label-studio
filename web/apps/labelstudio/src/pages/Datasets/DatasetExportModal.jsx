@@ -21,6 +21,7 @@ const FORMAT_TITLE_ZH_BY_NAME = {
   BRUSH_TO_PNG: "画刷标注转 PNG",
   BRUSH_TO_COCO: "画刷标注转 COCO",
   ASR_MANIFEST: "ASR 清单",
+  MD: "Markdown 文件（含附件）",
 };
 
 const FORMAT_DESCRIPTION_ZH_BY_NAME = {
@@ -40,6 +41,7 @@ const FORMAT_DESCRIPTION_ZH_BY_NAME = {
   BRUSH_TO_PNG: "将画刷标注导出为 PNG 图像，每个标签输出为一张图像。",
   BRUSH_TO_COCO: "将画刷标注导出为 COCO 分割格式（RLE 掩码转换为 COCO 多边形）。",
   ASR_MANIFEST: "将语音转写标注导出为 NVIDIA NeMo 模型使用的 JSON Manifest 格式。",
+  MD: "将每条样本导出为 Markdown 文件，并将正文引用的图片等附件一并打入 zip 压缩包，便于离线阅读与下游文档消费。",
 };
 
 const TAG_ZH_BY_VALUE = {

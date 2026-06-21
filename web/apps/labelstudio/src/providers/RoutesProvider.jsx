@@ -11,10 +11,17 @@ const DIRECT_MENU_GROUP_KEYS = new Set(["dataAssets", "hqDataset"]);
 
 const getMenuConfig = () => [
   {
+    key: "templateManagement",
+    title: "模板管理",
+    children: [
+      { title: "标注模板管理", path: "/annotation-templates", page: "AnnotationTemplateManagementPage" },
+      { title: "模型模板管理", path: "/model-templates", page: "ModelTemplateManagementPage" },
+    ],
+  },
+  {
     key: "tasksCenter",
     title: "任务管理",
     children: [
-      { title: "标注模板管理", path: "/annotation-templates", page: "AnnotationTemplateManagementPage" },
       { title: "模型服务管理", path: "/model-services", page: "ModelServicesPage" },
       { title: "任务中心", path: "/tasks-center", page: "TasksCenterPage" },
     ],

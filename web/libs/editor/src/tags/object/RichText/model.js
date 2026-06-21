@@ -74,6 +74,9 @@ const TagAttrs = types.model("RichTextModel", {
   encoding: types.optional(types.enumeration(["none", "base64", "base64unicode"]), "none"),
 
   granularity: types.optional(types.enumeration(["symbol", "word", "sentence", "paragraph"]), "symbol"),
+
+  /** Enable platform Markdown editor overlay for PDF-MD templates */
+  markdowneditor: types.optional(types.boolean, false),
 });
 
 const Model = types
