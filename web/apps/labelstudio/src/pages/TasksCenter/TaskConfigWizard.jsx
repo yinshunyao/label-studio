@@ -23,6 +23,16 @@ const STEPS = [
   { id: 4, title: "质量配置", description: "配置质检规则与审核流程，确保标注成果质量合规（*为必填项）" },
 ];
 
+const FILE_CONVERSION_TOOL_OPTIONS = [
+  { value: "", label: "不转换" },
+  { value: "opendataloader_pdf", label: "opendataloader_pdf" },
+];
+
+const FILE_CONVERSION_OUTPUT_FORMAT_OPTIONS = [
+  { value: "markdown", label: "markdown" },
+  { value: "json", label: "json" },
+];
+
 // 千问大模型兜底列表（DashScope 在线拉取失败时使用）
 const FALLBACK_QWEN_MODEL_OPTIONS = [
   { value: "qwen-vl-max", label: "qwen-vl-max", group: "视觉理解模型" },
@@ -133,6 +143,8 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     // 步骤2: 数据源和成员管理（本步骤改为直接选择数据源）
     data_source_id: null,
     dataset_id: null, // 兼容后端，与 data_source_id 同值
+    file_conversion_tool: "",
+    file_conversion_output_formats: ["markdown"],
     task_members: [], // [{user_id, role, username, first_name, last_name}]
 
     // 步骤3: 标注配置（包含模板选择和标注配置）
@@ -370,6 +382,10 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         task_managers: data.task_managers || [],
         data_source_id: data.data_source_id || data.dataset_id || null,
         dataset_id: data.dataset_id || data.data_source_id || null, // 兼容后端，与 data_source_id 同值
+        file_conversion_tool: data.file_conversion_tool || "",
+        file_conversion_output_formats: Array.isArray(data.file_conversion_output_formats)
+          ? data.file_conversion_output_formats
+          : ["markdown"],
         task_members: data.task_members || [],
         template_category: data.template_category || "Computer Vision",
         template_id: data.template_id || "",
@@ -597,6 +613,16 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         });
         return false;
       }
+      if (
+        selectedDataSource?.data_structure === "text_info" &&
+        String(formData.file_conversion_tool || "").trim()
+      ) {
+        const formats = formData.file_conversion_output_formats;
+        if (!Array.isArray(formats) || formats.length === 0) {
+          toast?.show({ message: "启用文件转换时请至少选择一种输出格式", type: ToastType.warning });
+          return false;
+        }
+      }
     } else if (step === 3) {
       // 标注配置验证（包含模板选择和标注配置）
       if (!formData.template_id) {
@@ -670,6 +696,10 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
               setSelectedDataSource(ds);
               updateFormData("data_source_id", ds ? ds.id : null);
               updateFormData("dataset_id", ds ? ds.id : null);
+              if (ds?.data_structure !== "text_info") {
+                updateFormData("file_conversion_tool", "");
+                updateFormData("file_conversion_output_formats", ["markdown"]);
+              }
             }}
           />
         );
@@ -1141,7 +1171,7 @@ const Step2DataSource = ({
       media: "媒体文件",
       time_series: "时间序列",
       time_series_multi: "时间序列（多个）",
-      text_info: "文本信息",
+      text_info: "文本文件",
       point_matrix_3d: "3D点阵",
     };
     return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
@@ -1177,7 +1207,7 @@ const Step2DataSource = ({
               媒体文件: "media",
               时间序列: "time_series",
               "时间序列（多个）": "time_series_multi",
-              文本信息: "text_info",
+              文本文件: "text_info",
               "3D点阵": "point_matrix_3d",
             };
             params.data_structure = dataStructureMap[dataSourceCategoryFilter] || dataSourceCategoryFilter;
@@ -1231,7 +1261,7 @@ const Step2DataSource = ({
     { value: "结构化数据", label: "结构化数据" },
     { value: "时间序列", label: "时间序列" },
     { value: "时间序列（多个）", label: "时间序列（多个）" },
-    { value: "文本信息", label: "文本信息" },
+    { value: "文本文件", label: "文本文件" },
     { value: "3D点阵", label: "3D点阵" },
   ];
 
@@ -1620,6 +1650,55 @@ const Step2DataSource = ({
                   <span className={cn("task-config-wizard").elem("dataset-info-tag").toClassName()}>
                     {getDataSourceUrl(selectedDataSource) || "-"}
                   </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {selectedDataSource?.data_structure === "text_info" && (
+          <div
+            className={cn("task-config-wizard").elem("dataset-info").toClassName()}
+            style={{ marginTop: "16px" }}
+          >
+            <div className={cn("task-config-wizard").elem("section-title").toClassName()} style={{ marginBottom: "12px" }}>
+              文件转换
+            </div>
+            <div className={cn("task-config-wizard").elem("dataset-info-content").toClassName()}>
+              <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+                <label>转换工具</label>
+                <Select
+                  value={formData.file_conversion_tool || ""}
+                  onChange={(value) => updateFormData("file_conversion_tool", value || "")}
+                  options={FILE_CONVERSION_TOOL_OPTIONS}
+                  placeholder="不转换"
+                  disabled={readOnly}
+                />
+                <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+                  选择转换工具后，任务启动时将对 PDF 文件执行转换；每个 PDF 对应一条任务数据，同时保留 PDF 与 MD 信息
+                </div>
+              </div>
+              <div className={cn("task-config-wizard").elem("form-row").toClassName()} style={{ marginTop: "12px" }}>
+                <label>输出格式</label>
+                <Select
+                  multiple
+                  value={
+                    Array.isArray(formData.file_conversion_output_formats)
+                      ? formData.file_conversion_output_formats
+                      : ["markdown"]
+                  }
+                  onChange={(value) =>
+                    updateFormData(
+                      "file_conversion_output_formats",
+                      Array.isArray(value) && value.length > 0 ? value : ["markdown"],
+                    )
+                  }
+                  options={FILE_CONVERSION_OUTPUT_FORMAT_OPTIONS}
+                  placeholder="请选择输出格式"
+                  disabled={readOnly || !formData.file_conversion_tool}
+                />
+                <div className={cn("task-config-wizard").elem("field-note").toClassName()}>
+                  默认 markdown，支持多选 markdown、json
                 </div>
               </div>
             </div>
@@ -3998,7 +4077,7 @@ const DataSourceSelectModal = ({
       media: "媒体文件",
       time_series: "时间序列",
       time_series_multi: "时间序列（多个）",
-      text_info: "文本信息",
+      text_info: "文本文件",
       point_matrix_3d: "3D点阵",
     };
     return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
@@ -4047,7 +4126,7 @@ const DataSourceSelectModal = ({
                 { value: "结构化数据", label: "结构化数据" },
                 { value: "时间序列", label: "时间序列" },
                 { value: "时间序列（多个）", label: "时间序列（多个）" },
-                { value: "文本信息", label: "文本信息" },
+                { value: "文本文件", label: "文本文件" },
               ]}
               placeholder="数据结构"
               style={{ width: 150, marginLeft: 8 }}
@@ -4908,9 +4987,6 @@ const TemplateConfigModal = ({
     if (["time_series", "time_series_multi"].includes(dataStructure)) {
       return { supported: true, reason: "" };
     }
-    if (dataStructure === "text_info") {
-      return { supported: false, reason: "文本可使用统一的标注模板" };
-    }
     if (!["image", "audio", "video", "table", "structure", "text"].includes(category)) {
       return { supported: false, reason: "当前仅支持图像/音频/视频、文本、结构化和时间序列数据智能生成" };
     }
@@ -5034,6 +5110,13 @@ const TemplateConfigModal = ({
         const content = source.content_head_5k || "";
         const suffix = source.source_file_suffix || "";
         const renderType = source.render_type || "plain_text";
+        if (renderType === "pdf" && source.preview_url) {
+          return {
+            pdf: source.preview_url,
+            file_suffix: suffix,
+            text_render_type: renderType,
+          };
+        }
         const next = {
           text: content,
           data_file_content: content,

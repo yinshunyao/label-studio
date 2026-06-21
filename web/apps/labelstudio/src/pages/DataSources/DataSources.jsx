@@ -411,7 +411,7 @@ export const DataSourcesPage = () => {
       media: "媒体文件",
       time_series: "时间序列",
       time_series_multi: "时间序列（多个）",
-      text_info: "文本信息",
+      text_info: "文本文件",
       point_matrix_3d: "3D点阵",
     };
     return mapping[dataStructure] || dataStructure || "-";

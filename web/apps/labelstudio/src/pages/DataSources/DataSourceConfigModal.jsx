@@ -76,7 +76,7 @@ const DATA_STRUCTURE_OPTIONS = [
   { value: "media", label: "媒体文件" },
   { value: "time_series", label: "时间序列" },
   { value: "time_series_multi", label: "时间序列（多个）" },
-  { value: "text_info", label: "文本信息" },
+  { value: "text_info", label: "文本文件" },
   { value: "point_matrix_3d", label: "3D点阵" },
 ];
 const BOOLEAN_OPTIONS = [
@@ -413,7 +413,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       normalized.includes(ext),
     );
     if (hitPointMatrix3D) return "point_matrix_3d";
-    const hitTextInfo = ["txt", "md", "log"].some((ext) => normalized.includes(ext));
+    const hitTextInfo = ["txt", "md", "log", "pdf"].some((ext) => normalized.includes(ext));
     if (hitTextInfo) return "text_info";
     const hitStructured = ["csv", "tsv", "json", "jsonl"].some((ext) => normalized.includes(ext));
     return hitStructured ? "structured" : "media";
@@ -425,7 +425,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       media: "*.jpg,*.jpeg,*.png,*.gif,*.bmp,*.webp,*.mp4,*.avi,*.mov,*.mkv,*.mp3,*.wav,*.flac",
       time_series: "*.csv,*.tsv,*.json,*.jsonl",
       time_series_multi: "*.csv,*.tsv,*.json,*.jsonl",
-      text_info: "*.txt,*.md,*.log,*.json,*.jsonl",
+      text_info: "*.txt,*.md,*.log,*.json,*.jsonl,*.pdf",
       point_matrix_3d: "*.pcd,*.ply,*.las,*.laz,*.xyz,*.pts,*.e57,*.obj",
     };
     return mapping[dataStructure] || "";
@@ -837,9 +837,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         newErrors.ingest_token = "缺少接入令牌，请返回上一步重新选择存储类型";
       }
     } else if (step === 5) {
-      if (!formData.data_structure) {
-        newErrors.data_structure = "请选择数据结构";
-      }
       const sftpBlockReason = getSftpStep5BlockReason();
       if (sftpBlockReason) {
         newErrors.selected_folder = sftpBlockReason;
@@ -2908,28 +2905,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         <div className={rootClass.elem("step-form")}>
           <div className={rootClass.elem("step-section")}>
             <Typography variant="h5" className={rootClass.elem("section-title")}>
-              1. 数据结构
-            </Typography>
-            <div className={rootClass.elem("form-group")}>
-              <label className={rootClass.elem("form-label")}>
-                数据结构 <span className={rootClass.elem("required")}>*</span>
-              </label>
-              <div className={rootClass.elem("select-wrapper")}>
-                <Select
-                  value={formData.data_structure}
-                  onChange={(value) => {
-                    dataStructureManualRef.current = true;
-                    handleFieldChange("data_structure", value);
-                  }}
-                  options={DATA_STRUCTURE_OPTIONS}
-                  placeholder="请选择数据结构"
-                />
-              </div>
-              {errors.data_structure && <div className={rootClass.elem("error-message")}>{errors.data_structure}</div>}
-            </div>
-          </div>
-          <div className={rootClass.elem("step-section")}>
-            <Typography variant="h5" className={rootClass.elem("section-title")}>
               {title}
             </Typography>
             <Typography variant="body2">{description}</Typography>
@@ -2946,33 +2921,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       <div className={rootClass.elem("step-form")}>
         <div className={rootClass.elem("step-section")}>
           <Typography variant="h5" className={rootClass.elem("section-title")}>
-            1. 数据结构
-          </Typography>
-          <div className={rootClass.elem("form-group")}>
-            <label className={rootClass.elem("form-label")}>
-              数据结构 <span className={rootClass.elem("required")}>*</span>
-            </label>
-            <div className={rootClass.elem("select-wrapper")}>
-              <Select
-                value={formData.data_structure}
-                onChange={(value) => {
-                  dataStructureManualRef.current = true;
-                  handleFieldChange("data_structure", value);
-                }}
-                options={DATA_STRUCTURE_OPTIONS}
-                placeholder="请选择数据结构"
-              />
-            </div>
-            <div className={rootClass.elem("form-hint")}>
-              默认按文件过滤规则推断：命中 txt/md/log 时优先文本信息，命中 csv/tsv/json/jsonl 时优先结构化
-            </div>
-            {errors.data_structure && <div className={rootClass.elem("error-message")}>{errors.data_structure}</div>}
-          </div>
-        </div>
-
-        <div className={rootClass.elem("step-section")}>
-          <Typography variant="h5" className={rootClass.elem("section-title")}>
-            2. 文件选择
+            文件选择
           </Typography>
           <div className={rootClass.elem("form-group")}>
             <div className={rootClass.elem("step5-toolbar")} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
@@ -3141,7 +3090,10 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
                     (isApiInterfaceStorage(formData.storage_type)
                       ? "确认数据源并复制 HTTP POST 数据推送范例（*为必填项）"
                       : "预览可访问的数据文件列表，并最终确认创建（*为必填项）")}
-                  {currentStep === 5 && "设置数据结构（6项下拉），并选择要纳入数据源的文件（*为必填项）"}
+                  {currentStep === 5 &&
+                    (isPassiveIngestStorage(formData.storage_type)
+                      ? "确认数据源配置并完成创建"
+                      : "选择要纳入数据源的文件（可选，不选则启用时扫描全部匹配文件）")}
                 </Typography>
               </div>
 
