@@ -137,6 +137,29 @@ class TestTaskDataMediaMapping(SimpleTestCase):
         self.assertEqual(task_data['text'], "# title\n\nhello")
 
     @patch("projects.tasks.read_file")
+    def test_build_task_data_parses_text_info_converted_pdf_md(self, mock_read_file):
+        mock_read_file.return_value = "# converted\n"
+        data_source = _DummyDataSource(id=9, storage_type='client', category='text', data_structure='text_info')
+        file_info = {
+            'relative_path': 'local-storage://data-sources/9/converted/projects/1/demo01.md',
+            'file_type': 'md',
+            'text_info_converted': True,
+            'source_pdf_relative_path': 'local-storage://data-sources/9/demo01.pdf',
+            'markdown_attachment_paths': [
+                'local-storage://data-sources/9/converted/projects/1/demo01_images/imageFile1.png',
+            ],
+        }
+
+        task_data = build_task_data_from_file(project=None, file_info=file_info, data_source=data_source)
+
+        self.assertTrue(task_data['text_info_converted'])
+        self.assertEqual(task_data['text_render_type'], 'markdown')
+        self.assertEqual(task_data['pdf'], 'local-storage://data-sources/9/demo01.pdf')
+        self.assertEqual(task_data['data_file'], 'local-storage://data-sources/9/converted/projects/1/demo01.md')
+        self.assertEqual(task_data['markdown_text'], "# converted\n")
+        self.assertEqual(len(task_data['markdown_attachments']), 1)
+
+    @patch("projects.tasks.read_file")
     def test_build_task_data_parses_text_info_code_from_data_file(self, mock_read_file):
         mock_read_file.return_value = "print('ok')\n"
         data_source = _DummyDataSource(id=1, storage_type='local', category='text', data_structure='text_info')

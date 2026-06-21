@@ -2,7 +2,8 @@ import { getRoot } from "mobx-state-tree";
 import { AnnotationOverlay } from "./AnnotationOverlay";
 import { cn } from "../../utils/bem";
 import { useState, useEffect } from "react";
-import { resolveImagePreviewURLWithMode } from "../../utils/helpers";
+import { isTaskPdf, resolveImagePreviewURLWithMode } from "../../utils/helpers";
+import { PdfFilenameLabel } from "../Common/PdfFilenameLabel";
 import {
   getTaskPreviewAnnotation,
   getClassificationCornerLines,
@@ -70,8 +71,30 @@ export const ImageDataGroup = (column) => {
 
   let imgSrc = value;
   if (!imgSrc && original?.data) {
-    imgSrc = original.data.data_file || null;
+    imgSrc = original.data.data_file || original.data.pdf || null;
   }
+
+  if (isTaskPdf(original)) {
+    const minHeight = ImageDataGroup.height * Math.max(1, IMAGE_SIZE_COEFFICIENT - columnCount);
+    return (
+      <div
+        className={cn("grid-image-wrapper").toClassName()}
+        style={{
+          width: "100%",
+          height: "100%",
+          flex: 1,
+          minHeight,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 8,
+        }}
+      >
+        <PdfFilenameLabel task={original} fallbackSrc={imgSrc} centered />
+      </div>
+    );
+  }
+
   imgSrc = resolveImagePreviewURLWithMode(imgSrc, { imageMode: "preview" }) ?? imgSrc;
 
   return <ImageDataGroupComponent value={imgSrc} original={original} columnCount={columnCount} />;

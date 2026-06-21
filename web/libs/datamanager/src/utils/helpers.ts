@@ -112,10 +112,47 @@ export const extractFilenameFromDataFile = (value: string): string | null => {
   
   // Extract filename from path (last part after /)
   const parts = path.split("/");
-  const filename = parts[parts.length - 1];
-  
+  const filename = parts[parts.length - 1]?.split(/[?#]/)[0];
+
   return filename || null;
 };
+
+type TaskLike = { data?: Record<string, unknown> } | null | undefined;
+
+/** Whether task data represents a PDF document (not an image preview). */
+export const isTaskPdf = (task: TaskLike): boolean => {
+  const data = task?.data;
+  if (!data || typeof data !== "object") return false;
+
+  if (data.text_info_converted) return false;
+
+  if (String(data.text_render_type ?? "").toLowerCase() === "pdf") return true;
+  if (String(data.file_suffix ?? "").toLowerCase() === "pdf") return true;
+
+  const candidates = [data.pdf, data.data_file, data.image];
+  return candidates.some(
+    (value) => typeof value === "string" && /\.pdf($|[?#])/i.test(value.trim()),
+  );
+};
+
+/** Extract display filename for a PDF task from data_file / pdf / image fields. */
+export const getTaskPdfFilename = (task: TaskLike, fallbackSrc?: string | null): string | null => {
+  const data = task?.data;
+  const sources = [
+    data?.text_info_converted && typeof data?.pdf === "string" ? data.pdf : null,
+    typeof data?.data_file === "string" ? data.data_file : null,
+    typeof data?.pdf === "string" ? data.pdf : null,
+    typeof data?.image === "string" ? data.image : null,
+    fallbackSrc ?? null,
+  ];
+
+  for (const src of sources) {
+    const name = src ? extractFilenameFromDataFile(src) : null;
+    if (name) return name;
+  }
+  return null;
+};
+
 
 /**
  * Resolve image-like values to a browser-loadable preview URL.

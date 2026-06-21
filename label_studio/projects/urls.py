@@ -141,6 +141,7 @@ _api_urlpatterns_tasks_center = [
     path('<int:project_id>/grid-batch-lock/', tasks_center_api.GridBatchLockAPI.as_view(), name='grid-batch-lock'),
     path('<int:project_id>/files/batch-quality-check/', tasks_center_api.BatchQualityCheckAPI.as_view(), name='batch-quality-check'),
     path('<int:project_id>/files/<int:task_id>/quality-check/', tasks_center_api.TaskQualityCheckAPI.as_view(), name='task-quality-check'),
+    path('<int:project_id>/files/<int:task_id>/text-content/', tasks_center_api.TaskTextContentSaveAPI.as_view(), name='task-text-content-save'),
     path('<int:project_id>/files/<int:task_id>/operation-logs/', tasks_center_api.TaskOperationLogAPI.as_view(), name='task-operation-logs'),
     path('user-display-settings/', tasks_center_api.UserDisplaySettingsAPI.as_view(), name='user-display-settings'),
 ]

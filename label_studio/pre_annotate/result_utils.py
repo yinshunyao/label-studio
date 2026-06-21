@@ -19,6 +19,59 @@ _TEXT_OBJECT_TAG_PATTERN_ALT = re.compile(
 )
 
 
+def normalize_taxonomy_paths(taxonomy: list | None) -> list:
+    """
+    Taxonomy value must be a list of paths (list[list[str]]).
+    LLM output sometimes uses flat strings, which the editor iterates char-by-char.
+    """
+    if not isinstance(taxonomy, list) or not taxonomy:
+        return []
+
+    if all(isinstance(item, str) and item for item in taxonomy):
+        return [[str(item) for item in taxonomy]]
+
+    normalized: list = []
+    for path in taxonomy:
+        if isinstance(path, list):
+            cleaned = [str(item) for item in path if item]
+            if cleaned:
+                normalized.append(cleaned)
+        elif path:
+            normalized.append([str(path)])
+    return normalized
+
+
+def normalize_taxonomy_result_values(result: list | None) -> list:
+    """Normalize taxonomy paths inside prediction/annotation result items."""
+    if not isinstance(result, list):
+        return []
+
+    normalized: list = []
+    for item in result:
+        if not isinstance(item, dict):
+            continue
+        row = dict(item)
+        if str(row.get('type') or '').lower() != 'taxonomy':
+            normalized.append(row)
+            continue
+
+        value = row.get('value')
+        if not isinstance(value, dict):
+            normalized.append(row)
+            continue
+
+        taxonomy = value.get('taxonomy')
+        if taxonomy is None:
+            normalized.append(row)
+            continue
+
+        new_value = dict(value)
+        new_value['taxonomy'] = normalize_taxonomy_paths(taxonomy)
+        row['value'] = new_value
+        normalized.append(row)
+    return normalized
+
+
 def normalize_prediction_result_scores(result: list | None) -> list:
     """
     校验并规范化每条 result 顶层的 score（0~1 浮点）。
@@ -39,7 +92,7 @@ def normalize_prediction_result_scores(result: list | None) -> list:
             except (TypeError, ValueError):
                 row.pop('score', None)
         normalized.append(row)
-    return normalized
+    return normalize_taxonomy_result_values(normalized)
 
 
 def _parse_text_object_fields(label_config: str) -> dict[str, str]:

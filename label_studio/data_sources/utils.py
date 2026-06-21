@@ -1313,8 +1313,8 @@ def get_category_file_extensions(category: str) -> List[str]:
     category_extensions = {
         'image': ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', 
                   '.tiff', '.tif', '.ico', '.heic', '.heif'],
-        'text': ['.txt', '.log', '.json', '.xml', '.csv', '.md', '.html', 
-                 '.htm', '.css', '.js', '.py', '.java', '.cpp', '.c', '.h'],
+        'text': ['.txt', '.log', '.json', '.xml', '.csv', '.md', '.html',
+                 '.htm', '.css', '.js', '.py', '.java', '.cpp', '.c', '.h', '.pdf'],
         'audio': ['.mp3', '.wav', '.flac', '.aac', '.ogg', '.wma', '.m4a'],
         'video': ['.mp4', '.avi', '.mov', '.wmv', '.flv', '.mkv', '.webm', '.m4v'],
         'table': ['.xlsx', '.xls', '.csv', '.tsv'],
@@ -1360,7 +1360,7 @@ def get_default_file_filter_for_data_structure(data_structure: str) -> str:
         'media': '*.jpg,*.jpeg,*.png,*.gif,*.bmp,*.webp,*.mp4,*.avi,*.mov,*.mkv,*.mp3,*.wav,*.flac',
         'time_series': '*.csv,*.tsv,*.json,*.jsonl',
         'time_series_multi': '*.csv,*.tsv,*.json,*.jsonl',
-        'text_info': '*.txt,*.md,*.log,*.json,*.jsonl',
+        'text_info': '*.txt,*.md,*.log,*.json,*.jsonl,*.pdf',
         'point_matrix_3d': '*.pcd,*.ply,*.las,*.laz,*.xyz,*.pts,*.e57,*.obj',
     }
     return default_filters.get(str(data_structure).lower(), '')

@@ -1,0 +1,28 @@
+.htx-pdf-pages {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  &_loading,
+  &_error {
+    padding: 32px 16px;
+    text-align: center;
+    color: var(--color-neutral-content-subtler, #8c8c8c);
+    font-size: 14px;
+  }
+
+  &_error {
+    color: #cf1322;
+  }
+}
+
+.htx-pdf-page {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-neutral-border, #e8e8e8);
+  border-radius: 2px;
+  box-sizing: border-box;
+  background: #fff;
+}

@@ -1,5 +1,6 @@
 import { getParent, types } from "mobx-state-tree";
 import Utilities from "../utils";
+import { buildTextContentDataPatch } from "../utils/textInfoEdit";
 
 /**
  * Model for HTTP Basic Authorization
@@ -53,6 +54,12 @@ const TaskStore = types
         return self.data;
       }
       return null;
+    },
+  }))
+  .actions((self) => ({
+    updateTextContentData(content) {
+      const dataObj = buildTextContentDataPatch(self.dataObj, content);
+      self.data = JSON.stringify(dataObj);
     },
   }));
 

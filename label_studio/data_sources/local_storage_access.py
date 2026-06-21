@@ -224,6 +224,14 @@ def read_file(local_storage_path: str, mode: str = 'rb') -> Union[bytes, str]:
         return f.read()
 
 
+def write_file(local_storage_path: str, content: str, encoding: str = 'utf-8') -> None:
+    """Write text content to a local storage file."""
+    absolute_path = resolve_local_storage_path(local_storage_path)
+    absolute_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(absolute_path, 'w', encoding=encoding) as f:
+        f.write(content)
+
+
 def file_exists(local_storage_path: str) -> bool:
     """Check if a file exists in local storage
     

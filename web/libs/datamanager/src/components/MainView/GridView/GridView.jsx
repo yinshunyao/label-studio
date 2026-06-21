@@ -13,6 +13,7 @@ import { Checkbox, cnm, Button } from "@humansignal/ui";
 import { Space } from "../../Common/Space/Space";
 import { getProperty, prepareColumns } from "../../Common/Table/utils";
 import * as DataGroups from "../../DataGroups";
+import { isTaskPdf } from "../../../utils/helpers";
 import { FF_LOPS_E_3, isFF } from "../../../utils/feature-flags";
 import { SkeletonLoader } from "../../Common/SkeletonLoader";
 import { GridViewContext, GridViewProvider } from "./GridPreview";
@@ -310,7 +311,7 @@ export const GridCell = observer(({ view, selected, row, fields, onClick, column
         return;
       }
       // 如果有图片字段，点击卡片主体区域进入大图模式
-      if (hasImage && imageField && setCurrentTaskId) {
+      if (hasImage && imageField && setCurrentTaskId && !isTaskPdf(row)) {
         e.stopPropagation();
         setCurrentTaskId(row.id);
       }

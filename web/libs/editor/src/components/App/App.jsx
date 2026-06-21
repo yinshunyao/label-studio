@@ -47,6 +47,8 @@ import { SidePanels } from "../SidePanels/SidePanels";
 import { SideTabsPanels } from "../SidePanels/TabPanels/SideTabsPanels";
 import { TopBar } from "../TopBar/TopBar";
 import { ViewAll } from "./ViewAll";
+import { TextInfoEditProvider } from "../TextInfoEdit/TextInfoEditContext";
+import { TextInfoSplitLayout } from "../TextInfoEdit/TextInfoSplitLayout";
 
 /**
  * Styles
@@ -219,17 +221,21 @@ class App extends Component {
       return this.renderAllAnnotations();
     }
 
+    const store = this.props.store;
+
     return (
       <div
         key={(as.selectedHistory ?? as.selected)?.id}
         className={cn("main-view").toClassName()}
         onScrollCapture={this._notifyScroll}
       >
-        <div className={cn("main-view").elem("annotation").toClassName()}>
-          {<Annotation root={root} annotation={as.selected} />}
-          {this.renderRelations(as.selected)}
-          {this.renderCommentsOverlay(as.selected)}
-        </div>
+        <TextInfoSplitLayout store={store}>
+          <div className={cn("main-view").elem("annotation").toClassName()}>
+            {<Annotation root={root} annotation={as.selected} />}
+            {this.renderRelations(as.selected)}
+            {this.renderCommentsOverlay(as.selected)}
+          </div>
+        </TextInfoSplitLayout>
         {!isFF(FF_DEV_3873) && getRoot(as).hasInterface("infobar") && this._renderInfobar(as)}
       </div>
     );
@@ -338,7 +344,8 @@ class App extends Component {
       >
         <Settings store={store} />
         <Provider store={store}>
-          <ToastProvider>
+          <TextInfoEditProvider store={store}>
+            <ToastProvider>
             {newUIEnabled ? (
               <InstructionsModal
                 visible={store.showingDescription}
@@ -400,6 +407,7 @@ class App extends Component {
             </div>
             <ToastViewport />
           </ToastProvider>
+          </TextInfoEditProvider>
         </Provider>
         {store.hasInterface("debug") && <Debug store={store} />}
       </div>

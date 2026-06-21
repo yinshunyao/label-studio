@@ -174,7 +174,7 @@ class DataSource(models.Model):
         MEDIA = 'media', _('媒体文件')
         TIME_SERIES = 'time_series', _('时间序列')
         TIME_SERIES_MULTI = 'time_series_multi', _('时间序列（多个）')
-        TEXT_INFO = 'text_info', _('文本信息')
+        TEXT_INFO = 'text_info', _('文本文件')
         POINT_MATRIX_3D = 'point_matrix_3d', _('3D点阵')
     
     class ConnectionStatus(models.TextChoices):
@@ -203,7 +203,7 @@ class DataSource(models.Model):
         max_length=32,
         choices=DataStructure.choices,
         default=DataStructure.MEDIA,
-        help_text='数据结构类型：结构化、媒体、时间序列、时间序列（多个）、文本信息、3D点阵',
+        help_text='数据结构类型：结构化、媒体、时间序列、时间序列（多个）、文本文件、3D点阵',
     )
     group = models.CharField(_('分组'), max_length=50, choices=DataGroup.choices, default=DataGroup.GENERAL, help_text='数据源分组')
     business_scenario_ids = models.JSONField(

@@ -78,11 +78,27 @@ const markdownComponents: Components = {
 interface MarkdownProps {
   text: string;
   allowHtml?: boolean;
+  resolveImageUrl?: (src: string) => string;
 }
 
-export const Markdown = ({ text, allowHtml = false }: MarkdownProps) => {
+export const Markdown = ({ text, allowHtml = false, resolveImageUrl }: MarkdownProps) => {
+  const components: Components = {
+    ...markdownComponents,
+    img: (props) => {
+      const src = resolveImageUrl ? resolveImageUrl(String(props.src || "")) : props.src;
+      return (
+        // eslint-disable-next-line jsx-a11y/alt-text
+        <img
+          {...props}
+          src={src}
+          className="max-w-full h-auto my-base rounded-small border border-neutral-border"
+        />
+      );
+    },
+  };
+
   return (
-    <ReactMarkdown rehypePlugins={allowHtml ? [rehypeRaw] : undefined} components={markdownComponents}>
+    <ReactMarkdown rehypePlugins={allowHtml ? [rehypeRaw] : undefined} components={components}>
       {text}
     </ReactMarkdown>
   );

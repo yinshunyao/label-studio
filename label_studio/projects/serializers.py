@@ -479,6 +479,18 @@ class TaskConfigSerializer(serializers.Serializer):
         default='id_asc',
         help_text='任务排序方法：id_asc=按任务ID升序，random=随机，prediction_score=按预测得分（最低优先）'
     )
+    file_conversion_tool = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default='',
+        help_text='文本文件数据源任务级 PDF 转换工具，空表示不转换',
+    )
+    file_conversion_output_formats = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        allow_empty=True,
+        help_text='文件转换输出格式列表，如 markdown、json',
+    )
     # 步骤2 第3部分: 标注重叠配置
     annotator_count_per_task = serializers.IntegerField(
         required=False,
@@ -824,5 +836,29 @@ class TaskConfigSerializer(serializers.Serializer):
         if data.get('review_completion_condition') == 'sampling':
             if data.get('sampling_review_percentage') is None:
                 raise serializers.ValidationError({'sampling_review_percentage': '按比例抽检质检时必须设置抽检比例'})
+
+        tool = str(data.get('file_conversion_tool') or '').strip()
+        if tool:
+            from data_sources.pdf_conversion import SUPPORTED_CONVERSION_TOOLS, SUPPORTED_OUTPUT_FORMATS
+
+            if tool not in SUPPORTED_CONVERSION_TOOLS:
+                raise serializers.ValidationError({'file_conversion_tool': f'不支持的转换工具: {tool}'})
+            raw_formats = data.get('file_conversion_output_formats')
+            if isinstance(raw_formats, str):
+                formats = [f.strip() for f in raw_formats.split(',') if f.strip()]
+            elif isinstance(raw_formats, (list, tuple)):
+                formats = [str(f).strip() for f in raw_formats if str(f).strip()]
+            else:
+                formats = []
+            if not formats:
+                raise serializers.ValidationError(
+                    {'file_conversion_output_formats': '启用文件转换时请至少选择一种输出格式'}
+                )
+            invalid = [f for f in formats if f not in SUPPORTED_OUTPUT_FORMATS]
+            if invalid:
+                raise serializers.ValidationError(
+                    {'file_conversion_output_formats': f'不支持的输出格式: {", ".join(invalid)}'}
+                )
+            data['file_conversion_output_formats'] = formats
         
         return data

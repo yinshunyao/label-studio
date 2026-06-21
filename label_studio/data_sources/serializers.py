@@ -27,7 +27,7 @@ def _infer_data_structure(category: str, connection_config: dict, fallback: str 
     file_filter = str(config.get('file_filter') or '').lower()
     if any(ext in file_filter for ext in POINT_MATRIX_3D_EXT_KEYS):
         return DataSource.DataStructure.POINT_MATRIX_3D
-    if any(ext in file_filter for ext in ('txt', 'md', 'log')):
+    if any(ext in file_filter for ext in ('txt', 'md', 'log', 'pdf')):
         return 'text_info'
     if any(ext in file_filter for ext in STRUCTURED_EXT_KEYS):
         return DataSource.DataStructure.STRUCTURED
@@ -124,6 +124,18 @@ class DataSourceSerializer(serializers.ModelSerializer):
             attrs['connection_config'] = ensure_ingest_token(config)
             if not attrs.get('connection_status'):
                 attrs['connection_status'] = DataSource.ConnectionStatus.SUCCESS
+
+        data_structure = attrs.get('data_structure')
+        if self.instance and not data_structure:
+            data_structure = self.instance.data_structure
+        config = dict(attrs.get('connection_config') or {})
+        if self.instance and not attrs.get('connection_config'):
+            config = dict(self.instance.connection_config or {})
+        if str(data_structure or '').strip() == 'text_info':
+            # File conversion moved to task center; strip legacy fields from data source config.
+            config.pop('conversion_tool', None)
+            config.pop('output_formats', None)
+            attrs['connection_config'] = config
         return attrs
 
     def validate_code(self, value):

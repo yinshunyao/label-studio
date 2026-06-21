@@ -7,6 +7,8 @@ import React, { Component } from "react";
 import * as xpath from "xpath-range";
 
 import ObjectTag from "../../../components/Tags/Object";
+import { Markdown } from "../../../components/Markdown/Markdown";
+import { rewriteMarkdownImageUrls, resolveMarkdownImageSrc } from "../../../utils/textInfoMarkdown";
 import { STATE_CLASS_MODS } from "../../../mixins/HighlightMixin";
 import Utils from "../../../utils";
 import { cn } from "../../../utils/bem";
@@ -539,6 +541,34 @@ class RichTextPieceView extends Component {
     const newLineReplacement = "<br/>";
     const settings = this.props.store.settings;
     const isText = item.type === "text";
+    const dataObj = item.annotation?.task?.dataObj ?? item.store?.task?.dataObj ?? {};
+    const isMarkdownContent =
+      isText && String(dataObj.text_render_type || "").toLowerCase() === "markdown";
+
+    if (isMarkdownContent) {
+      const markdownText = rewriteMarkdownImageUrls(val, dataObj);
+      return (
+        <ObjectTag item={item} className={cn("richtext").toClassName()}>
+          <div
+            className={cn("richtext")
+              .elem("container")
+              .mod({ markdown: true })
+              .mix("htx-richtext", "htx-markdown-preview")
+              .toClassName()}
+            ref={(el) => {
+              item.mountNodeRef.current = el;
+              el && this.markObjectAsLoaded();
+            }}
+          >
+            <Markdown
+              text={markdownText}
+              allowHtml
+              resolveImageUrl={(src) => resolveMarkdownImageSrc(src, dataObj)}
+            />
+          </div>
+        </ObjectTag>
+      );
+    }
 
     if (isText) {
       const cnLine = cn("richtext", { elem: "line" });

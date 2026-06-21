@@ -89,7 +89,7 @@ export const TabColumn = types
       }
       const rootCategory = getRoot(self)?.dataSourceCategory;
       if (self.type === "Image") {
-        if (rootCategory === "image") return false;
+        if (rootCategory === "image" || rootCategory === "text") return false;
         if (rootCategory && rootCategory !== "image") return true;
       }
       return self.disabled || (self.parentView?.hiddenColumns.hasColumn(self) ?? (self.parent.hidden || false));

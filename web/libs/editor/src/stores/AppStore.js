@@ -28,6 +28,7 @@ import {
 } from "../utils/feature-flags";
 import { CommentStore } from "./Comment/CommentStore";
 import { CustomButton } from "./CustomButton";
+import { buildTextContentDataPatch } from "../utils/textInfoEdit";
 
 const hotkeys = Hotkey("AppStore", "Global Hotkeys");
 
@@ -562,6 +563,30 @@ export default types
       cs.initRoot(self.config);
     }
 
+    function applyTaskTextContentPreview(content) {
+      if (!self.task) return;
+
+      if (typeof self.task.updateTextContentData === "function") {
+        self.task.updateTextContentData(content);
+      } else {
+        const dataObj = buildTextContentDataPatch(self.task.dataObj, content);
+        self.task.data = JSON.stringify(dataObj);
+      }
+
+      const root = self.annotationStore?.selected?.root;
+      if (!root) return;
+
+      walk(root, (node) => {
+        if (typeof node.updateValue === "function") {
+          try {
+            node.updateValue(self);
+          } catch (e) {
+            console.warn("updateValue failed", e);
+          }
+        }
+      });
+    }
+
     /* eslint-disable no-unused-vars */
     function showModal(message, type = "warning") {
       InfoModal[type](message);
@@ -1085,6 +1110,7 @@ export default types
       afterCreate,
       assignTask,
       assignConfig,
+      applyTaskTextContentPreview,
       resetState,
       resetAnnotationStore,
       initializeStore,

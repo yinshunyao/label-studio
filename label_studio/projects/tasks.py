@@ -999,8 +999,64 @@ def _infer_task_data_keys(file_info: Dict[str, Any], data_source) -> List[str]:
     return keys
 
 
+def _build_text_info_converted_task_data(
+    md_url: str,
+    pdf_url: str,
+    file_info: Dict[str, Any],
+    data_source,
+) -> Dict[str, Any]:
+    """Build task data for a PDF converted to markdown (one task retains both PDF and MD)."""
+    attachment_paths = file_info.get('markdown_attachment_paths') or []
+    if not isinstance(attachment_paths, list):
+        attachment_paths = []
+
+    task_data = {
+        'data_file': md_url,
+        'markdown_data_file': md_url,
+        'pdf': pdf_url,
+        'pdf_data_file': pdf_url,
+        'file_suffix': 'md',
+        'text_render_type': 'markdown',
+        'text_info_converted': True,
+        'text_info_data_source_id': getattr(data_source, 'id', None),
+        'text_info_storage_type': getattr(data_source, 'storage_type', None),
+        'markdown_attachments': attachment_paths,
+    }
+
+    try:
+        content = read_file(md_url, mode='r')
+    except Exception:
+        content = ''
+    if not isinstance(content, str):
+        content = str(content or '')
+
+    if content:
+        from projects.text_info_markdown import rewrite_markdown_asset_urls
+
+        md_path = file_info.get('relative_path') or md_url
+        content = rewrite_markdown_asset_urls(content, md_path, data_source)
+        task_data['text'] = content
+        task_data['data_file_content'] = content
+        task_data['markdown_text'] = content
+
+    return task_data
+
+
 def _build_text_info_task_data(file_url: str, file_info: Dict[str, Any], data_source) -> Dict[str, Any]:
+    if file_info.get('text_info_converted'):
+        pdf_rel = str(file_info.get('source_pdf_relative_path') or '').strip()
+        pdf_url = get_file_url_from_data_source(data_source, pdf_rel) if pdf_rel else file_url
+        return _build_text_info_converted_task_data(file_url, pdf_url, file_info, data_source)
+
     ext = _normalize_file_extension(file_info)
+    if ext == 'pdf':
+        return {
+            'data_file': file_url,
+            'file_suffix': ext,
+            'pdf': file_url,
+            'text_render_type': 'pdf',
+        }
+
     render_type = 'plain_text'
     if ext in {'md', 'markdown'}:
         render_type = 'markdown'
@@ -1011,6 +1067,8 @@ def _build_text_info_task_data(file_url: str, file_info: Dict[str, Any], data_so
         'data_file': file_url,
         'file_suffix': ext,
         'text_render_type': render_type,
+        'text_info_data_source_id': getattr(data_source, 'id', None),
+        'text_info_storage_type': getattr(data_source, 'storage_type', None),
     }
 
     try:
@@ -1021,6 +1079,10 @@ def _build_text_info_task_data(file_url: str, file_info: Dict[str, Any], data_so
         content = str(content or '')
 
     if content:
+        if render_type == 'markdown':
+            from projects.text_info_markdown import rewrite_markdown_asset_urls
+
+            content = rewrite_markdown_asset_urls(content, file_info.get('relative_path') or file_url, data_source)
         task_data['text'] = content
         task_data['data_file_content'] = content
         if render_type == 'markdown':
@@ -1435,6 +1497,21 @@ def sync_dataset_files_to_project_background(project_id: int, user_id: int):
             logger.warning(f"No data_source for config_id {config_id}")
             _transition_to_annotating(project, user)
             return
+
+        data_structure = str(getattr(data_source, 'data_structure', '') or '').strip().lower()
+        if data_structure == 'text_info':
+            from data_sources.pdf_conversion import apply_task_text_info_pdf_conversion
+
+            files = apply_task_text_info_pdf_conversion(
+                data_source,
+                files,
+                config,
+                project_id,
+            )
+            if not files:
+                logger.warning(f"No files remain after text_info conversion for project {project_id}")
+                _transition_to_annotating(project, user)
+                return
         
         # 检查项目是否已经有任务
         # 如果项目状态是 STARTING，说明是启动操作，应该清理旧任务（如果有）

@@ -6,6 +6,72 @@
     font-size: 14px;
     line-height: 22px;
 
+    &_markdown {
+      overflow: visible;
+      font-size: 15px;
+      line-height: 1.65;
+
+      :global {
+        h1,
+        h2,
+        h3,
+        h4,
+        h5,
+        h6 {
+          display: block;
+          font-weight: 700;
+          line-height: 1.35;
+          margin: 1em 0 0.5em;
+          word-wrap: break-word;
+          overflow-wrap: anywhere;
+        }
+
+        h1 {
+          font-size: 1.75rem;
+        }
+
+        h2 {
+          font-size: 1.5rem;
+        }
+
+        h3 {
+          font-size: 1.25rem;
+          font-weight: 600;
+        }
+
+        h4,
+        h5,
+        h6 {
+          font-size: 1.1rem;
+          font-weight: 600;
+        }
+
+        p {
+          display: block;
+          line-height: 1.65;
+          margin: 0 0 0.75em;
+        }
+
+        ul,
+        ol {
+          margin: 0 0 0.75em;
+          padding-left: 1.5em;
+        }
+
+        img {
+          display: block;
+          max-width: 100%;
+          height: auto;
+          margin: 0.75em 0;
+        }
+
+        pre {
+          overflow-x: auto;
+          margin: 0 0 0.75em;
+        }
+      }
+    }
+
     &_canResizeSpans {
       overflow: unset;
       font-size: 14px;

@@ -89,7 +89,11 @@ export const ImageEntity = types
       // 占位符「待输入」/空，或已是 /static/samples/ 范例：不发起 preload，由 <img> 唯一加载，避免卡在 "Downloading" 且只发 1 次请求
       const isPlaceholder = self.src === "待输入" || (typeof self.src === "string" && self.src.trim() === "");
       const isStaticSample = resolvedSrc && typeof resolvedSrc === "string" && resolvedSrc.startsWith("/static/samples/");
-      if (isPlaceholder || isStaticSample) {
+      const isInlineSrc =
+        resolvedSrc &&
+        typeof resolvedSrc === "string" &&
+        (resolvedSrc.startsWith("data:") || resolvedSrc.startsWith("blob:"));
+      if (isPlaceholder || isStaticSample || isInlineSrc) {
         self.setCurrentSrc(resolvedSrc);
         self.setDownloaded(true);
         self.setDownloading(false);

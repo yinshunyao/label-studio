@@ -52,6 +52,7 @@ LOCAL_FILE_DATA_FIELDS = {
     'image',
     'audio',
     'video',
+    'pdf',
     'csv',
     'tsv',
     'json',
@@ -59,13 +60,24 @@ LOCAL_FILE_DATA_FIELDS = {
     'timeseriesurl',
 }
 
+# Task data keys that store metadata, not resolvable file paths.
+TASK_DATA_METADATA_FIELDS = frozenset({
+    'file_suffix',
+    'text_render_type',
+    'code_language',
+})
+
 
 def _is_probably_file_field(field_name: str) -> bool:
     normalized = str(field_name or '').strip().lower()
     if not normalized:
         return False
+    if normalized in TASK_DATA_METADATA_FIELDS:
+        return False
     if normalized in LOCAL_FILE_DATA_FIELDS:
         return True
+    if normalized.endswith('_suffix'):
+        return False
     return any(token in normalized for token in ('url', 'path', 'file'))
 
 
@@ -99,6 +111,9 @@ def _looks_like_local_relative_file_path(value: str) -> bool:
 
 def _should_resolve_to_local_preview_url(field_name: str, value: Any) -> bool:
     if not isinstance(value, str):
+        return False
+    normalized_field = str(field_name or '').strip().lower()
+    if normalized_field in TASK_DATA_METADATA_FIELDS:
         return False
     candidate = value.strip()
     if not candidate:
@@ -662,6 +677,10 @@ class Task(TaskMixin, FsmHistoryStateModel):
 
     def resolve_uri(self, task_data, project):
         from io_storages.functions import get_storage_by_url
+
+        from projects.text_info_markdown import rewrite_text_info_task_data_markdown
+
+        task_data = rewrite_text_info_task_data_markdown(task_data, project)
 
         if project.task_data_login and project.task_data_password:
             protected_data = {}

@@ -11,7 +11,7 @@ details: "<h1>直接在原生 PDF 上执行区域级 OCR</h1>\n<dl>\n  <dt>行�
   \  <dd>PDF text extraction, region-based OCR, bounding boxes, text correction, document\
   \ parsing, normalized coordinates, multi-page documents</dd>\n</dl>\n"
 config: "<View>\n  <Style>\n    .htx-pdf { calc(100vh - 250px); }\n  </Style>\n  <Header\
-  \ value=\"选择要纠正的文本（请先将PDF转为图片页）\" size=\"4\"/>\n  <RectangleLabels name=\"ocr\"\
+  \ value=\"选择要纠正的文本\" size=\"4\"/>\n  <RectangleLabels name=\"ocr\"\
   \ toName=\"page\" showInline=\"true\">\n    <Label value=\"拼写错误\" />\n    <Label\
   \ value=\"金额错误\" />\n    <Label value=\"名称错误\" />\n  </RectangleLabels>\n  <Image\
   \ name=\"page\" value=\"$image\"/>\n</View>\n\n<!-- {\n  \"data\": {\n    \"image\"\

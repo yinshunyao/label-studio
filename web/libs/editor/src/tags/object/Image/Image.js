@@ -1,6 +1,6 @@
 import { ff } from "@humansignal/core";
 import { inject } from "mobx-react";
-import { destroy, getRoot, getType, types } from "mobx-state-tree";
+import { destroy, flow, getRoot, getType, types } from "mobx-state-tree";
 
 import ImageView from "../../../components/ImageView/ImageView";
 import { customTypes } from "../../../core/CustomTypes";
@@ -33,6 +33,12 @@ import { ImageEntityMixin } from "./ImageEntityMixin";
 import { ImageSelection } from "./ImageSelection";
 import { RELATIVE_STAGE_HEIGHT, RELATIVE_STAGE_WIDTH, SNAP_TO_PIXEL_MODE } from "../../../components/ImageView/Image";
 import MultiItemObjectBase from "../MultiItemObjectBase";
+import {
+  isMissingTaskValue,
+  isPdfTaskData,
+  renderPdfToPageUrls,
+  resolvePdfUrl,
+} from "../../../utils/pdfPages";
 
 const IMAGE_PRELOAD_COUNT = 3;
 const ZOOM_INTENSITY = 0.009;
@@ -192,6 +198,9 @@ const Model = types
   .volatile(() => ({
     currentImage: undefined,
     supportSuggestions: true,
+    pdfPageUrls: null,
+    pdfPagesLoading: false,
+    pdfPagesError: null,
   }))
   .views((self) => ({
     get store() {
@@ -220,6 +229,9 @@ const Model = types
     },
 
     get parsedValueList() {
+      if (self.pdfPageUrls?.length) {
+        return self.pdfPageUrls;
+      }
       return parseValue(self.valuelist, self.store.task.dataObj);
     },
 
@@ -325,6 +337,11 @@ const Model = types
     },
 
     get imageCrossOrigin() {
+      const src = self.currentImageEntity?.src ?? self.currentSrc ?? "";
+      if (typeof src === "string" && (src.startsWith("data:") || src.startsWith("blob:"))) {
+        return undefined;
+      }
+
       const value = self.crossorigin.toLowerCase();
 
       if (!value || value === "none") return "anonymous";
@@ -622,35 +639,66 @@ const Model = types
     const manager = ToolsManager.getInstance({ name: self.name });
     const env = { manager, control: self, object: self };
 
+    function createImageEntitiesFromSources(sources) {
+      if (!self.store.task) return;
+
+      self.imageEntities.clear();
+      const idPostfix = self.annotation ? `@${self.annotation.id}` : "";
+      const normalizedSources = Array.isArray(sources) ? sources : [sources];
+
+      normalizedSources.forEach((src, index) => {
+        if (!src || src === "待输入") return;
+        self.imageEntities.push({
+          id: `${self.name}#${index}${idPostfix}`,
+          src,
+          index,
+        });
+      });
+
+      if (self.imageEntities.length > 0) {
+        self.setCurrentImage(0);
+      }
+    }
+
     function createImageEntities() {
       if (!self.store.task) return;
 
-      // Clear existing entities to prevent duplicates from React StrictMode double mounting
-      self.imageEntities.clear();
-
       const parsedValue = self.multiImage ? self.parsedValueList : self.parsedValue;
-      const idPostfix = self.annotation ? `@${self.annotation.id}` : "";
-
-      if (Array.isArray(parsedValue)) {
-        parsedValue.forEach((src, index) => {
-          self.imageEntities.push({
-            id: `${self.name}#${index}${idPostfix}`,
-            src,
-            index,
-          });
-        });
-      } else {
-        self.imageEntities.push({
-          id: `${self.name}#0${idPostfix}`,
-          src: parsedValue,
-          index: 0,
-        });
-      }
-
-      self.setCurrentImage(0);
+      createImageEntitiesFromSources(parsedValue);
     }
 
-    function afterAttach() {
+    const loadPdfPagesIfNeeded = flow(function* () {
+      const dataObj = self.store.task?.dataObj;
+      if (!dataObj || !isPdfTaskData(dataObj)) return false;
+
+      const parsedValue = self.multiImage ? parseValue(self.valuelist, dataObj) : parseValue(self.value, dataObj);
+      if (!isMissingTaskValue(parsedValue)) return false;
+      if (self.pdfPageUrls?.length) {
+        createImageEntitiesFromSources(self.pdfPageUrls);
+        return true;
+      }
+      if (self.pdfPagesLoading) return true;
+
+      const pdfUrl = resolvePdfUrl(dataObj);
+      if (!pdfUrl) return false;
+
+      self.pdfPagesLoading = true;
+      self.pdfPagesError = null;
+      try {
+        const pageUrls = yield renderPdfToPageUrls(pdfUrl, { maxPages: self.multiImage ? 100 : 1 });
+        self.pdfPageUrls = pageUrls;
+        createImageEntitiesFromSources(pageUrls);
+        return pageUrls.length > 0;
+      } catch (error) {
+        self.pdfPagesError = String(error?.message || error);
+        console.error("Failed to render PDF pages for annotation:", error);
+        return false;
+      } finally {
+        self.pdfPagesLoading = false;
+      }
+    });
+
+    const afterAttach = flow(function* () {
       if (ff.isActive(FF_DEV_3391) && !self.annotation) {
         return;
       }
@@ -664,8 +712,11 @@ const Model = types
 
       if (self.rotatecontrol) manager.addTool("RotateTool", Tools.Rotate.create({}, env), "RotateTool");
 
-      createImageEntities();
-    }
+      const loadedFromPdf = yield loadPdfPagesIfNeeded();
+      if (!loadedFromPdf) {
+        createImageEntities();
+      }
+    });
 
     function afterResultCreated(region) {
       if (!region) return;

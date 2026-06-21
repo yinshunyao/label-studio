@@ -85,6 +85,11 @@ export function resolveLocalStorageURL(url: string): string {
     return "/static/samples/sample.jpg";
   }
 
+  // Inline/binary URLs from PDF rendering or other sources — use as-is
+  if (url.startsWith("data:") || url.startsWith("blob:")) {
+    return url;
+  }
+
   // If it's already a full URL (http://, https://, or //), return as is
   if (/^https?:\/\//.test(url) || url.startsWith("//")) {
     return url;

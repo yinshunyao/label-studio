@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 # 见 core/settings/label_studio.py：生产环境 LOG_LEVEL 默认 WARNING，本 logger 单独落盘便于智能生成排障
 _label_config_smart_generate_log = logging.getLogger('labelstudio.label_config_smart_generate')
 
-SUPPORTED_CODE_GEN_CATEGORIES = {'image', 'audio', 'video', 'table', 'structure', 'media'}
+SUPPORTED_CODE_GEN_CATEGORIES = {'image', 'audio', 'video', 'table', 'structure', 'media', 'text'}
 SUPPORTED_TIME_SERIES_DATA_STRUCTURES = {'time_series', 'time_series_multi'}
 IMAGE_FILE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tiff', '.tif'}
 AUDIO_FILE_EXTENSIONS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.wma'}
@@ -53,7 +53,7 @@ POINT_CLOUD_FILE_EXTENSIONS = {'.xyz', '.pts', '.ply', '.pcd', '.las', '.laz'}
 STRUCTURED_SAMPLE_MAX_CHARS = 5 * 1024
 TEXT_INFO_SAMPLE_MAX_CHARS = 5 * 1024
 TEXT_INFO_FILE_EXTENSIONS = {
-    '.txt', '.md', '.markdown', '.log', '.json', '.jsonl',
+    '.txt', '.md', '.markdown', '.log', '.json', '.jsonl', '.pdf',
     '.py', '.js', '.jsx', '.ts', '.tsx', '.java', '.go', '.rs', '.cpp', '.c', '.h', '.hpp',
     '.css', '.scss', '.less', '.xml', '.yaml', '.yml', '.sql', '.sh',
 }
@@ -211,15 +211,15 @@ def _is_supported_for_label_code_generation(data_source):
 
     if data_structure in SUPPORTED_TIME_SERIES_DATA_STRUCTURES:
         return True, ''
-    if data_structure == 'text_info':
-        return False, '文本可使用统一的标注模板'
     if category not in SUPPORTED_CODE_GEN_CATEGORIES:
-        return False, '当前数据类型暂不支持代码智能生成，仅支持图像/音频/视频、结构化和时间序列数据'
+        return False, '当前数据类型暂不支持代码智能生成，仅支持图像/音频/视频、文本、结构化和时间序列数据'
     return True, ''
 
 
 def _infer_text_render_type(file_suffix: str) -> str:
     normalized = str(file_suffix or '').strip().lower()
+    if normalized in {'.pdf'}:
+        return 'pdf'
     if normalized in {'.md', '.markdown'}:
         return 'markdown'
     if normalized in TEXT_CODE_LANGUAGE_BY_SUFFIX:
@@ -692,6 +692,38 @@ def _load_time_series_sample(data_source):
     }
 
 
+def _build_text_info_interface_schema(*, render_type: str, include_pdf: bool = False) -> dict:
+    task_data = {}
+    notes = []
+
+    if include_pdf or render_type == 'pdf':
+        task_data['$pdf'] = 'string (原始 PDF 文件 URL，用于 <Pdf value="$pdf"> 只读预览)'
+        notes.append('Pdf 标签仅用于 PDF 预览，不可作为 toName 目标')
+
+    if render_type == 'markdown':
+        task_data['$markdown_text'] = 'string (Markdown 正文，优先用于 <Text value="$markdown_text"> 并可标注)'
+        task_data['$text'] = 'string (与 markdown_text 相同，Text value 回退字段)'
+        task_data['text_render_type'] = 'markdown (系统自动 Markdown 渲染 Text)'
+        if include_pdf:
+            task_data['text_info_converted'] = 'boolean (true 表示 PDF 已转 MD，通常 pdf 与 markdown_text 同时存在)'
+        notes.append('标注控件 toName 必须指向 Text 对象，不可指向 Pdf')
+    elif render_type == 'pdf':
+        task_data['text_render_type'] = 'pdf'
+        notes.append('纯 PDF 任务无 markdown_text，右栏可仅保留说明性 Header')
+    elif render_type == 'code':
+        task_data['$code_text'] = 'string (代码正文，用于 <Text value="$code_text">)'
+        task_data['$text'] = 'string (与 code_text 相同)'
+        task_data['text_render_type'] = 'code'
+    else:
+        task_data['$text'] = 'string (纯文本正文，用于 <Text value="$text">)'
+        task_data['text_render_type'] = 'plain_text'
+
+    return {
+        'task_data': task_data,
+        'notes': '；'.join(notes) if notes else '按样例字段名绑定 Text/Pdf 的 value 属性',
+    }
+
+
 def _load_text_info_sample(data_source):
     from data_sources.models import DataSourceFile
     from data_sources.utils import list_storage_files
@@ -735,6 +767,34 @@ def _load_text_info_sample(data_source):
         if not normalized_path:
             continue
 
+        source_file = pathlib.Path(relative_path).name or relative_path
+        render_type = _infer_text_render_type(suffix)
+        if render_type == 'pdf':
+            preview_url = _build_preview_url(data_source.id, normalized_path, _preview_storage_type)
+            return {
+                'type': 'text_info',
+                'items': [
+                    {
+                        'source_file': source_file,
+                        'source_file_suffix': suffix,
+                        'relative_path': relative_path,
+                        'render_type': render_type,
+                        'preview_url': preview_url,
+                    }
+                ],
+                'model_sample_payload': {
+                    'media_type': 'pdf',
+                    'source_file': source_file,
+                    'source_file_suffix': suffix,
+                    'render_type': render_type,
+                    'preview_url': preview_url,
+                    'interface_schema': _build_text_info_interface_schema(
+                        render_type=render_type,
+                        include_pdf=True,
+                    ),
+                },
+            }
+
         try:
             raw_text = _read_sample_file_text(data_source, relative_path, normalized_path, _preview_storage_type)
         except Exception:
@@ -743,8 +803,10 @@ def _load_text_info_sample(data_source):
             continue
 
         sample_text = raw_text[:TEXT_INFO_SAMPLE_MAX_CHARS]
-        source_file = pathlib.Path(relative_path).name or relative_path
-        render_type = _infer_text_render_type(suffix)
+        if render_type == 'markdown':
+            from projects.text_info_markdown import rewrite_markdown_asset_urls
+
+            sample_text = rewrite_markdown_asset_urls(sample_text, relative_path, data_source)
         code_language = _infer_code_language(suffix) if render_type == 'code' else ''
         return {
             'type': 'text_info',
@@ -767,6 +829,10 @@ def _load_text_info_sample(data_source):
                 'code_language': code_language,
                 'content_head_5k': sample_text,
                 'truncated': len(raw_text) > TEXT_INFO_SAMPLE_MAX_CHARS,
+                'interface_schema': _build_text_info_interface_schema(
+                    render_type=render_type,
+                    include_pdf=render_type == 'markdown',
+                ),
             },
         }
 
@@ -776,6 +842,7 @@ def _load_text_info_sample(data_source):
         'model_sample_payload': {
             'media_type': 'text',
             'render_type': 'plain_text',
+            'interface_schema': _build_text_info_interface_schema(render_type='plain_text'),
         },
     }
 
@@ -848,9 +915,12 @@ def _build_preview_task_data(sample_data):
     if sample_type == 'text_info':
         source = first_item if isinstance(first_item, dict) else model_payload
         if isinstance(source, dict):
-            content = str(source.get('content_head_5k') or '')
             suffix = str(source.get('source_file_suffix') or '').strip().lower()
             render_type = str(source.get('render_type') or 'plain_text')
+            preview_url = str(source.get('preview_url') or model_payload.get('preview_url') or '').strip()
+            if render_type == 'pdf' and preview_url:
+                return {'pdf': preview_url, 'file_suffix': suffix, 'text_render_type': render_type}
+            content = str(source.get('content_head_5k') or '')
             if content:
                 payload = {
                     'text': content,
@@ -2645,7 +2715,7 @@ class TasksCenterListAPI(generics.ListAPIView):
             'media': '媒体文件',
             'time_series': '时间序列',
             'time_series_multi': '时间序列（多个）',
-            'text_info': '文本信息',
+            'text_info': '文本文件',
             'point_matrix_3d': '3D点阵',
         }
         
@@ -3011,6 +3081,8 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'task_members': data.get('task_members', []),
             'task_managers': task_managers_raw,
             'task_sort_method': data.get('task_sort_method', 'id_asc'),
+            'file_conversion_tool': str(data.get('file_conversion_tool') or '').strip(),
+            'file_conversion_output_formats': data.get('file_conversion_output_formats') or ['markdown'],
             # 步骤2 第3部分: 标注重叠配置
             'annotator_count_per_task': data.get('annotator_count_per_task', 1),
             # 临时隐藏：一致性配置不生效，统一按关闭存储
@@ -3324,6 +3396,19 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             task_managers = []
         if not isinstance(task_managers, list):
             task_managers = list(task_managers) if task_managers else []
+
+        file_conversion_tool = str(existing_config.get('file_conversion_tool') or '').strip()
+        if data_has_field('file_conversion_tool'):
+            file_conversion_tool = str(data.get('file_conversion_tool') or '').strip()
+        elif request_has_field('file_conversion_tool'):
+            file_conversion_tool = str(request.data.get('file_conversion_tool') or '').strip()
+
+        file_conversion_output_formats = existing_config.get('file_conversion_output_formats') or ['markdown']
+        if data_has_field('file_conversion_output_formats'):
+            file_conversion_output_formats = data.get('file_conversion_output_formats') or ['markdown']
+        elif request_has_field('file_conversion_output_formats') and request.data.get('file_conversion_output_formats') is not None:
+            raw_formats = request.data.get('file_conversion_output_formats')
+            file_conversion_output_formats = raw_formats if isinstance(raw_formats, list) else ['markdown']
         
         # 合并现有配置和新数据
         # 如果验证后的数据中包含字段，使用新值；否则保留现有值
@@ -3333,6 +3418,8 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'task_members': task_members,  # 使用处理后的 task_members
             'task_managers': task_managers,  # 仅负责人，不与 task_members 混淆
             'task_sort_method': data.get('task_sort_method', 'id_asc') if data_has_field('task_sort_method') else existing_config.get('task_sort_method', 'id_asc'),
+            'file_conversion_tool': file_conversion_tool,
+            'file_conversion_output_formats': file_conversion_output_formats,
             # 步骤2 第3部分: 标注重叠配置
             'annotator_count_per_task': data.get('annotator_count_per_task', 1) if data_has_field('annotator_count_per_task') else existing_config.get('annotator_count_per_task', 1),
             # 临时隐藏：一致性配置不生效，统一按关闭存储
@@ -6879,3 +6966,103 @@ class TaskOperationLogAPI(generics.GenericAPIView):
             'count': len(results),
             'results': results,
         })
+
+
+def _task_text_render_type(task_data: dict) -> str:
+    return str((task_data or {}).get('text_render_type') or '').strip().lower()
+
+
+def _task_has_editable_text_content(task_data: dict) -> bool:
+    if not isinstance(task_data, dict):
+        return False
+    render_type = _task_text_render_type(task_data)
+    if render_type == 'pdf':
+        return False
+    for key in ('text', 'markdown_text', 'code_text', 'data_file_content'):
+        value = task_data.get(key)
+        if isinstance(value, str) and value.strip():
+            return True
+    return render_type in {'markdown', 'plain_text', 'code', 'text'}
+
+
+def _resolve_task_text_storage_path(task_data: dict) -> str:
+    if not isinstance(task_data, dict):
+        return ''
+    for key in ('markdown_data_file', 'data_file'):
+        value = str(task_data.get(key) or '').strip()
+        if value.startswith('local-storage://'):
+            return value
+    return ''
+
+
+def _annotator_can_edit_task_text(user, task) -> bool:
+    role = get_user_role(user)
+    if role in ('admin', 'super_admin', 'task_manager', 'project_manager'):
+        return True
+    if role != 'annotator':
+        return False
+    status = str(task.task_status or '').strip()
+    return status in ('标注中', '整改中')
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='保存文本文件任务内容',
+    description='标注员在编辑窗口中保存 markdown/文本内容到 task.data 及源文件',
+    request={
+        'application/json': {
+            'type': 'object',
+            'properties': {'content': {'type': 'string'}},
+            'required': ['content'],
+        },
+    },
+    responses={200: OpenApiResponse(description='保存成功')},
+)
+class TaskTextContentSaveAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+    permission_required = ViewClassPermission(POST=all_permissions.tasks_change)
+
+    def post(self, request, project_id, task_id):
+        from tasks.models import Task
+        from data_sources.local_storage_access import is_local_storage_path, write_file
+
+        project = generics.get_object_or_404(
+            Project.objects.filter(organization=request.user.active_organization),
+            pk=project_id,
+        )
+        task = generics.get_object_or_404(Task.objects.filter(project=project), pk=task_id)
+
+        if not _annotator_can_edit_task_text(request.user, task):
+            return Response({'error': '当前状态不允许编辑文本内容'}, status=status.HTTP_403_FORBIDDEN)
+
+        task_data = dict(task.data or {})
+        if not _task_has_editable_text_content(task_data):
+            return Response({'error': '当前任务不支持文本编辑'}, status=status.HTTP_400_BAD_REQUEST)
+
+        content = request.data.get('content')
+        if not isinstance(content, str):
+            return Response({'error': 'content 必须为字符串'}, status=status.HTTP_400_BAD_REQUEST)
+
+        render_type = _task_text_render_type(task_data)
+        task_data['text'] = content
+        task_data['data_file_content'] = content
+        if render_type == 'markdown':
+            task_data['markdown_text'] = content
+        elif render_type == 'code':
+            task_data['code_text'] = content
+
+        storage_path = _resolve_task_text_storage_path(task_data)
+        if storage_path and is_local_storage_path(storage_path):
+            try:
+                write_file(storage_path, content)
+            except Exception as exc:
+                logger.warning('Failed to write text content to %s: %s', storage_path, exc)
+                return Response(
+                    {'error': f'写入源文件失败: {exc}'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        task.data = task_data
+        task.save(update_fields=['data'])
+
+        return Response({'message': '保存成功', 'data': task_data})

@@ -10,6 +10,7 @@ import { FF_BULK_ANNOTATION, FF_DEV_3873, isFF } from "../../utils/feature-flags
 import { AnnotationsCarousel } from "../AnnotationsCarousel/AnnotationsCarousel";
 import { DynamicPreannotationsToggle } from "../AnnotationTab/DynamicPreannotationsToggle";
 import { TaskStatusTag } from "../BottomBar/TaskStatusTag";
+import { TextInfoEditButton } from "../TextInfoEdit/TextInfoEditButton";
 import { Actions } from "./Actions";
 import { Annotations } from "./Annotations";
 import { Controls } from "./Controls";
@@ -41,8 +42,9 @@ export const TopBar = observer(({ store }) => {
           <div className={cn("topbar").elem("group").toClassName()}>
             <CurrentTask store={store} />
             {hasNavigateToDataList && (
-              <div className={cn("topbar").elem("section").toClassName()}>
+              <div className={cn("topbar").elem("section").mod({ textTools: true }).toClassName()}>
                 <TaskStatusTag store={store} />
+                <TextInfoEditButton store={store} />
               </div>
             )}
             {store.hasInterface("annotations:view-all") && (
