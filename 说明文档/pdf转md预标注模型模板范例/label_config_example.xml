@@ -1,0 +1,10 @@
+<!--
+  文本 / PDF 转 Markdown 预标注示例配置。
+  任务 data 示例: { "pdf": "/data/upload/1/xxx.pdf" } 或 local-storage:// 路径
+-->
+<View>
+  <Header value="PDF 源文件" />
+  <HyperText name="pdf" value="$pdf" inline="true" />
+  <Header value="Markdown 预标注（由 pdf2md 服务填充）" />
+  <TextArea name="markdown" toName="pdf" rows="20" maxSubmissions="1" editable="true" />
+</View>
