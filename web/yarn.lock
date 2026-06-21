@@ -2572,11 +2572,11 @@
     tslib "^2.4.0"
 
 "@emnapi/core@^1.4.3":
-  version "1.10.0"
-  resolved "https://registry.npmmirror.com/@emnapi/core/-/core-1.10.0.tgz#380ccc8f2412ea22d1d972df7f8ee23a3b9c7467"
-  integrity sha512-yq6OkJ4p82CAfPl0u9mQebQHKPJkY7WrIuk205cTYnYe+k2Z8YBh11FrbRG/H6ihirqcacOgl2BIO8oyMQLeXw==
+  version "1.11.0"
+  resolved "https://registry.npmmirror.com/@emnapi/core/-/core-1.11.0.tgz#8a655042dbbb10d0266670c9903c34a7001c705b"
+  integrity sha512-l9Oo58x0HOP5znGzVhYW9U3e5wVuA4LAZU2AGezTmkhO1CgQRFDhDg4nneHsu/t3WniXg9QrG2nIXL/ZS8ln8Q==
   dependencies:
-    "@emnapi/wasi-threads" "1.2.1"
+    "@emnapi/wasi-threads" "1.2.2"
     tslib "^2.4.0"
 
 "@emnapi/runtime@^1.1.0":
@@ -2587,9 +2587,9 @@
     tslib "^2.4.0"
 
 "@emnapi/runtime@^1.4.3":
-  version "1.10.0"
-  resolved "https://registry.npmmirror.com/@emnapi/runtime/-/runtime-1.10.0.tgz#4b260c0d3534204e98c6110b8db1a987d26ec87c"
-  integrity sha512-ewvYlk86xUoGI0zQRNq/mC+16R1QeDlKQy21Ki3oSYXNgLb45GV1P6A0M+/s6nyCuNDqe5VpaY84BzXGwVbwFA==
+  version "1.11.0"
+  resolved "https://registry.npmmirror.com/@emnapi/runtime/-/runtime-1.11.0.tgz#ce16b3674ff7266bbf50f9668bde8a04f3014d4e"
+  integrity sha512-55coeOFKHv1ywEcUXJtWU5f+Jr/W5tZDvZig8DLKSwUN1JpROQ4rk/SNOQiFWmaR/VKF4zuFyW1B8JduOSv6Pg==
   dependencies:
     tslib "^2.4.0"
 
@@ -2600,10 +2600,10 @@
   dependencies:
     tslib "^2.4.0"
 
-"@emnapi/wasi-threads@1.2.1":
-  version "1.2.1"
-  resolved "https://registry.npmmirror.com/@emnapi/wasi-threads/-/wasi-threads-1.2.1.tgz#28fed21a1ba1ce797c44a070abc94d42f3ae8548"
-  integrity sha512-uTII7OYF+/Mes/MrcIOYp5yOtSMLBWSIoLPpcgwipoiKbli6k322tcoFsxoIIxPDqW01SQGAgko4EzZi2BNv2w==
+"@emnapi/wasi-threads@1.2.2":
+  version "1.2.2"
+  resolved "https://registry.npmmirror.com/@emnapi/wasi-threads/-/wasi-threads-1.2.2.tgz#4c93becf5bfa3b13d1bbdcc06aee38321ad8139a"
+  integrity sha512-c95qOXkHdydNKhscBTebqEC1CVAZpyqOfVfBzQ1qgzyl3gfeldUjIggDbIZgDKsHLgnsM+igH7TJ/eAasaVuMA==
   dependencies:
     tslib "^2.4.0"
 
@@ -3478,20 +3478,20 @@
     ws "8.18.0"
 
 "@module-federation/dts-plugin@0.18.4", "@module-federation/dts-plugin@0.21.4", "@module-federation/dts-plugin@>=0.18.0":
-  version "2.4.0"
-  resolved "https://registry.npmmirror.com/@module-federation/dts-plugin/-/dts-plugin-2.4.0.tgz#51287c6bb4a5b1ffd94dc221864a11dca5adfdbd"
-  integrity sha512-sa6v5ByyqMRHzpwDu0zc7s5mZ39EFIkG0jkRfZU09pzkrJEIy4uZ1Kt9SLysFB8RBMIAvAakAfqDlVWvf1lndg==
+  version "2.5.1"
+  resolved "https://registry.npmmirror.com/@module-federation/dts-plugin/-/dts-plugin-2.5.1.tgz#8d9e844f5db36cb26bce316eb27882d4d39b6bb1"
+  integrity sha512-XylIL02As+VXk4DzFb8qYQs1YYoY0MZOpIqhf06LMkZBjPdOE0wJ1GOBvhFP9kM/cfuK7QV//mNdrWlZgvEkRA==
   dependencies:
-    "@module-federation/error-codes" "2.4.0"
-    "@module-federation/managers" "2.4.0"
-    "@module-federation/sdk" "2.4.0"
-    "@module-federation/third-party-dts-extractor" "2.4.0"
+    "@module-federation/error-codes" "2.5.1"
+    "@module-federation/managers" "2.5.1"
+    "@module-federation/sdk" "2.5.1"
+    "@module-federation/third-party-dts-extractor" "2.5.1"
     adm-zip "0.5.10"
     ansi-colors "4.1.3"
     isomorphic-ws "5.0.0"
     node-schedule "2.1.1"
     undici "7.24.7"
-    ws "8.18.0"
+    ws "8.21.0"
 
 "@module-federation/enhanced@0.21.4":
   version "0.21.4"
@@ -3553,10 +3553,10 @@
   resolved "https://registry.npmjs.org/@module-federation/error-codes/-/error-codes-0.21.4.tgz"
   integrity sha512-ClpL5MereWNXh+EgDjz7w4RrC1JlisQTvXDa1gLxpviHafzNDfdViVmuhi9xXVuj+EYo8KU70Y999KHhk9424Q==
 
-"@module-federation/error-codes@2.4.0":
-  version "2.4.0"
-  resolved "https://registry.npmmirror.com/@module-federation/error-codes/-/error-codes-2.4.0.tgz#4889e605979dd258ac1d568a42a363bd0d8906a5"
-  integrity sha512-ktCZtwOoiKR1URJyBt223OsOFAUvc13rICYif55mt7+DomtELlh5FicnEz6mPLBUwmNM9vyBMvkxOdp+fQ5oUg==
+"@module-federation/error-codes@2.5.1":
+  version "2.5.1"
+  resolved "https://registry.npmmirror.com/@module-federation/error-codes/-/error-codes-2.5.1.tgz#a1f3eb6881583ea1bd384838bffe7638b7c5c620"
+  integrity sha512-3KIR8XbEW0Y+Fn8IAnxzDWMvXQWiS40Z1TE/Fft9aTeXP9dDAM7AiVhjTh5yF2csAwHSt/1LJVZbiCmS13mE8A==
 
 "@module-federation/inject-external-runtime-core-plugin@0.18.4":
   version "0.18.4"
@@ -3595,12 +3595,12 @@
     find-pkg "2.0.0"
     fs-extra "9.1.0"
 
-"@module-federation/managers@2.4.0":
-  version "2.4.0"
-  resolved "https://registry.npmmirror.com/@module-federation/managers/-/managers-2.4.0.tgz#e3353063aeaa7a80c69d709a8176efdbe90d9a23"
-  integrity sha512-Z8j6aog44G1gt4yIAaeDowwZ7xg0aAxTA1Hq69euJK9cR9MDEaLbLUk57jDoiRj6xLwlCiw7ozY+U15BQATk6Q==
+"@module-federation/managers@2.5.1":
+  version "2.5.1"
+  resolved "https://registry.npmmirror.com/@module-federation/managers/-/managers-2.5.1.tgz#065ae0666fb56e50074287e8811e4340753b9653"
+  integrity sha512-AWbkH/U76FJDbdwBOodQ1An40WOdrDGAgqUMc8RD62+Ec/ocPfda0NhFcJbPxlUIvSFPTvBv6DwTnygmNC7GPA==
   dependencies:
-    "@module-federation/sdk" "2.4.0"
+    "@module-federation/sdk" "2.5.1"
     find-pkg "2.0.0"
 
 "@module-federation/manifest@0.18.4":
@@ -3760,10 +3760,10 @@
   resolved "https://registry.npmjs.org/@module-federation/sdk/-/sdk-0.21.4.tgz"
   integrity sha512-tzvhOh/oAfX++6zCDDxuvioHY4Jurf8vcfoCbKFxusjmyKr32GPbwFDazUP+OPhYCc3dvaa9oWU6X/qpUBLfJw==
 
-"@module-federation/sdk@2.4.0":
-  version "2.4.0"
-  resolved "https://registry.npmmirror.com/@module-federation/sdk/-/sdk-2.4.0.tgz#c52ec72c39db53aaaf1300a38fbc05596ef4fa44"
-  integrity sha512-eZDdF5B69W9npuka0VL24FY7XDM+YAwwfkscSeWOSqv4/8Hm0xmcmSurlP6NIOrwbeogerRCtEcnx/TFXYjoow==
+"@module-federation/sdk@2.5.1":
+  version "2.5.1"
+  resolved "https://registry.npmmirror.com/@module-federation/sdk/-/sdk-2.5.1.tgz#ead5aa36e57bbd8ec636ba61f751f88c23c65d17"
+  integrity sha512-FDhCx81ZCxX1oT/fyt/bW+gpPt287GR156E/Thv1yhb9XyNHGNkqe8zqJOipOMfb07E22OMzSzOulCBvAOgn3g==
 
 "@module-federation/third-party-dts-extractor@0.18.0":
   version "0.18.0"
@@ -3774,10 +3774,10 @@
     fs-extra "9.1.0"
     resolve "1.22.8"
 
-"@module-federation/third-party-dts-extractor@2.4.0":
-  version "2.4.0"
-  resolved "https://registry.npmmirror.com/@module-federation/third-party-dts-extractor/-/third-party-dts-extractor-2.4.0.tgz#76f82ae654349b5980deac5aa45686732d328b60"
-  integrity sha512-4v24t6L3dET/6abMOM2fiM3roT0c8mi21/i+uDc6WG7U0i+Xp2SojBppTs6gnT0lkwMTe+u6xIpNQakdUftHsg==
+"@module-federation/third-party-dts-extractor@2.5.1":
+  version "2.5.1"
+  resolved "https://registry.npmmirror.com/@module-federation/third-party-dts-extractor/-/third-party-dts-extractor-2.5.1.tgz#d8e0bba394ef5d887f6ba33999e27c299f39f47b"
+  integrity sha512-/jD/o2IivDgg6jGUgdb9NZtlJWeoz1uKcblGL2BxYVzzlKT+1YS7Y2idTl1tqp4hNdFnDlPpQv6WLdKiLoOPNw==
   dependencies:
     find-pkg "2.0.0"
     resolve "1.22.8"
@@ -8467,7 +8467,7 @@ braces@^3.0.3, braces@~3.0.2:
 
 brotli@1.3.3:
   version "1.3.3"
-  resolved "https://registry.npmmirror.com/brotli/-/brotli-1.3.3.tgz#7365d8cc00f12cf765d2b2c898716bcf4b604d48"
+  resolved "https://registry.npmmirror.com/brotli/-/brotli-1.3.3.tgz"
   integrity sha512-oTKjJdShmDuGW94SyyaoQvAjf30dZaHnjJ8uAF+u2/vGJkJbJPJAT1gDiOJP5v1Zb6f9KEyW/1HpuaWIXtGHPg==
   dependencies:
     base64-js "^1.1.2"
@@ -16347,7 +16347,7 @@ pify@^5.0.0:
 
 pinyin-pro@^3.26.0:
   version "3.28.1"
-  resolved "https://registry.npmmirror.com/pinyin-pro/-/pinyin-pro-3.28.1.tgz#dbc54ee79ab2d3025722322712f2be5b65444707"
+  resolved "https://registry.npmmirror.com/pinyin-pro/-/pinyin-pro-3.28.1.tgz"
   integrity sha512-oqz8ulwRgtUXRi0vbqEfGNly19zpyCxYrjhkk5TibGcgSW6eNwS5woajCXRwqURi8Ehc2yOFTiB4uNoZ+NJOnA==
 
 pirates@^4.0.1:
@@ -21323,7 +21323,7 @@ write-file-atomic@^5.0.1:
     imurmurhash "^0.1.4"
     signal-exit "^4.0.1"
 
-ws@8.17.1, ws@8.18.0, ws@^8.11.0, ws@^8.13.0, ws@^8.18.0:
+ws@8.17.1, ws@8.18.0, ws@8.21.0, ws@^8.11.0, ws@^8.13.0, ws@^8.18.0:
   version "8.17.1"
   resolved "https://registry.npmmirror.com/ws/-/ws-8.17.1.tgz#9293da530bb548febc95371d90f9c878727d919b"
   integrity sha512-6XQFvXTkbfUOZOKKILFG1PDK2NDQs4azKQl26T0YS5CxqWLgXajbPZ+h4gZekJyRqFU8pvnbAbbs/3TgRPy+GQ==
