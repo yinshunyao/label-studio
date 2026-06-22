@@ -1,0 +1,4 @@
+title: PDF OCR
+group: Computer Vision
+image: /static/templates/pdf-ocr.png
+config: "<View></View>"

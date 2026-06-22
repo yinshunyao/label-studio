@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -16,6 +17,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import unquote
 
 from label_studio_ml.model import LabelStudioMLBase
+from label_studio_ml.response import ModelResponse
 
 logger = logging.getLogger(__name__)
 
@@ -120,15 +122,61 @@ class Pdf2MdOpenDataLoader(LabelStudioMLBase):
                 return item
         return None
 
+    def _resolve_data_source_id(self, task: Dict) -> Optional[int]:
+        data = task.get('data') or {}
+        raw = data.get('text_info_data_source_id')
+        if raw not in (None, ''):
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                pass
+        pdf_url = self._find_pdf_in_task_data(task) or ''
+        match = re.search(r'data-sources/(\d+)/', unquote(pdf_url))
+        if match:
+            return int(match.group(1))
+        return None
+
+    def _resolve_project_id(
+        self,
+        context: Optional[Dict] = None,
+        **kwargs,
+    ) -> Optional[int]:
+        candidates = []
+        if isinstance(context, dict):
+            candidates.append(context.get('project_id'))
+        project_payload = kwargs.get('project')
+        if isinstance(project_payload, dict):
+            candidates.append(project_payload.get('id'))
+        candidates.append(getattr(self, 'project_id', None))
+        for raw in candidates:
+            if raw in (None, ''):
+                continue
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                continue
+        return None
+
     def _persistent_output_dir(self, task: Dict, project_id: Optional[int]) -> Tuple[Path, bool]:
         """返回 (output_dir, is_persistent)。"""
-        data = task.get('data') or {}
-        ds_id = data.get('text_info_data_source_id')
+        ds_id = self._resolve_data_source_id(task)
         root = (self.DATA_ROOT_DIR or os.getenv('DATA_ROOT_DIR', '')).strip()
         if root and ds_id and project_id:
             out = Path(root) / f'data-sources/{ds_id}/converted/projects/{project_id}'
             out.mkdir(parents=True, exist_ok=True)
+            logger.info(
+                'pdf2md 持久化输出目录: %s (data_source_id=%s, project_id=%s)',
+                out,
+                ds_id,
+                project_id,
+            )
             return out, True
+        logger.warning(
+            'pdf2md 回退临时目录: DATA_ROOT_DIR=%r, data_source_id=%s, project_id=%s',
+            root or None,
+            ds_id,
+            project_id,
+        )
         out = Path(self.MODEL_DIR) / 'pdf2md_output' / 'ephemeral'
         out.mkdir(parents=True, exist_ok=True)
         return out, False
@@ -159,13 +207,25 @@ class Pdf2MdOpenDataLoader(LabelStudioMLBase):
             )
         return matches[0]
 
-    def _collect_markdown_attachment_paths(self, output_dir: Path, md_abs_path: Path) -> List[Path]:
+    def _collect_markdown_attachment_paths(
+        self,
+        output_dir: Path,
+        md_abs_path: Path,
+        pdf_path: Optional[Path] = None,
+    ) -> List[Path]:
         attachments: List[Path] = []
         md_stem = md_abs_path.stem
         candidate_dirs = [
             output_dir / f'{md_stem}_images',
             output_dir / f'{md_abs_path.name}_images',
         ]
+        if pdf_path is not None:
+            candidate_dirs.extend(
+                [
+                    output_dir / f'{pdf_path.name}_images',
+                    output_dir / f'{pdf_path.stem}_images',
+                ]
+            )
         for pdf_stem in {md_stem.split('-')[-1]}:
             candidate_dirs.append(output_dir / f'{pdf_stem}_images')
             candidate_dirs.append(output_dir / f'{md_stem.split("-", 1)[-1]}_images')
@@ -184,13 +244,36 @@ class Pdf2MdOpenDataLoader(LabelStudioMLBase):
                 attachments.append(path)
         return attachments
 
-    def _rewrite_markdown_asset_urls(self, markdown: str, md_path: str, attachment_urls: List[str]) -> str:
+    def _rewrite_markdown_asset_urls(
+        self,
+        markdown: str,
+        attachment_paths: List[Path],
+        attachment_urls: List[str],
+        output_dir: Path,
+    ) -> str:
         if not markdown or not attachment_urls:
             return markdown
         text = markdown
-        for idx, url in enumerate(attachment_urls):
-            filename = Path(unquote(url.split('local-storage://')[-1])).name
-            for token in (filename, f'./{filename}', f'images/{filename}'):
+        for path, url in zip(attachment_paths, attachment_urls):
+            try:
+                rel = path.resolve().relative_to(output_dir.resolve()).as_posix()
+            except ValueError:
+                rel = path.name
+            filename = path.name
+            parent_rel = rel
+            tokens = {
+                parent_rel,
+                filename,
+                f'./{parent_rel}',
+                f'./{filename}',
+                f'images/{filename}',
+                f'<{parent_rel}>',
+                f'({parent_rel})',
+            }
+            if Path(rel).parent.name not in {'.', ''}:
+                tokens.add(f'{Path(rel).parent.name}/{filename}')
+                tokens.add(f'<{Path(rel).parent.name}/{filename}>')
+            for token in tokens:
                 if token in text:
                     text = text.replace(token, url)
         return text
@@ -231,7 +314,7 @@ class Pdf2MdOpenDataLoader(LabelStudioMLBase):
             opendataloader_pdf.convert(**kwargs)
 
             md_path = self._collect_markdown_file(work_dir, pdf_path.stem)
-            attachments = self._collect_markdown_attachment_paths(work_dir, md_path)
+            attachments = self._collect_markdown_attachment_paths(work_dir, md_path, pdf_path)
 
             if ephemeral and cleanup_dir is not None:
                 target_md = output_dir / md_path.name
@@ -257,11 +340,7 @@ class Pdf2MdOpenDataLoader(LabelStudioMLBase):
     def predict(self, tasks: List[Dict], context: Optional[Dict] = None, **kwargs) -> ModelResponse:
         from_name, to_name, value_key, result_type = self._pick_io_tags()
         predictions = []
-        project_id = None
-        if isinstance(context, dict):
-            project_id = context.get('project_id')
-        if project_id is None and isinstance(kwargs.get('project'), dict):
-            project_id = kwargs['project'].get('id')
+        project_id = self._resolve_project_id(context, **kwargs)
 
         for task in tasks:
             raw = (task.get('data') or {}).get(value_key)
@@ -294,7 +373,7 @@ class Pdf2MdOpenDataLoader(LabelStudioMLBase):
                 continue
 
             task_data = task.get('data') or {}
-            ds_id = task_data.get('text_info_data_source_id')
+            ds_id = self._resolve_data_source_id(task)
             pdf2md_meta = None
             if ds_id and is_persistent:
                 md_url = self._format_converted_local_path(int(ds_id), md_path, output_dir)
@@ -302,7 +381,9 @@ class Pdf2MdOpenDataLoader(LabelStudioMLBase):
                     self._format_converted_local_path(int(ds_id), path, output_dir)
                     for path in attachment_paths
                 ]
-                markdown = self._rewrite_markdown_asset_urls(markdown, md_url, attachment_urls)
+                markdown = self._rewrite_markdown_asset_urls(
+                    markdown, attachment_paths, attachment_urls, output_dir
+                )
                 pdf2md_meta = {
                     'markdown_text': markdown,
                     'text': markdown,
@@ -351,7 +432,7 @@ class Pdf2MdOpenDataLoader(LabelStudioMLBase):
                 prediction_item['pdf2md_meta'] = pdf2md_meta
             predictions.append(prediction_item)
 
-        return predictions
+        return ModelResponse(predictions=predictions, model_version=self.get('model_version'))
 
     def fit(self, event, data, **kwargs):
         logger.info('PDF 转换服务不支持训练，忽略 fit event=%s', event)

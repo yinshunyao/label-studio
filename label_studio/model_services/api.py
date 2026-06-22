@@ -303,6 +303,12 @@ def _resolve_yolo_model_filename(model_name: str, inference_task: str) -> str:
 
 
 def _inject_model_env(service: ModelService, env: dict):
+    model_type = (service.model_type or '').strip().lower()
+    if model_type == 'pdf2md_opendataloader' and not env.get('DATA_ROOT_DIR'):
+        data_root = getattr(settings, 'DATA_ROOT_DIR', None)
+        if data_root:
+            env['DATA_ROOT_DIR'] = str(data_root)
+
     model_file_name = None
     if service.model_file:
         try:

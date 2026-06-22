@@ -22,12 +22,12 @@ class TaskPdfConversionConfigTests(SimpleTestCase):
     def test_should_convert_pdfs_for_data_source_always_false(self):
         self.assertFalse(should_convert_pdfs(DummyDataSource()))
 
-    def test_should_convert_pdfs_for_task(self):
+    def test_should_convert_pdfs_for_task_always_false(self):
         task_config = {
             'file_conversion_tool': 'opendataloader_pdf',
             'file_conversion_output_formats': ['markdown'],
         }
-        self.assertTrue(should_convert_pdfs_for_task(task_config, DummyDataSource()))
+        self.assertFalse(should_convert_pdfs_for_task(task_config, DummyDataSource()))
         self.assertFalse(should_convert_pdfs_for_task({}, DummyDataSource()))
 
     def test_get_task_file_conversion_config(self):

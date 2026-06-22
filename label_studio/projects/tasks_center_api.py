@@ -2047,7 +2047,41 @@ class SystemTemplatePreviewUploadAPI(generics.GenericAPIView):
 
 @extend_schema(
     tags=['Tasks Center'],
-    summary='查询系统标注模板提示词',
+    summary='获取系统标注模板预览图',
+    description='直接输出模板目录下最新 preview.*，供管理页展示，不依赖 static 缓存',
+    responses={200: OpenApiResponse(description='预览图二进制')},
+)
+class SystemTemplatePreviewImageAPI(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not _is_admin_or_super_admin(request.user):
+            return Response({'error': '仅管理员和超级管理员可查看模板预览图'}, status=status.HTTP_403_FORBIDDEN)
+
+        from django.http import FileResponse
+
+        from projects.template_preview import get_template_preview_image_for_serve
+
+        template_id = request.query_params.get('template_id')
+        if not template_id:
+            return Response({'error': 'template_id 不能为空'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            preview_path, content_type = get_template_preview_image_for_serve(template_id)
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        except Exception as exc:
+            logger.exception('Serve template preview image failed')
+            return Response({'error': f'读取预览图失败: {exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        response = FileResponse(preview_path.open('rb'), content_type=content_type)
+        response['Cache-Control'] = 'no-store, max-age=0'
+        return response
+
+
+@extend_schema(
+    tags=['Tasks Center'],
+    summary='查询系统模板提示词',
     description='查询指定模板的代码智能生成与预标注提示词模板，仅管理员和超级管理员可访问',
     responses={200: OpenApiResponse(description='提示词模板内容')},
 )

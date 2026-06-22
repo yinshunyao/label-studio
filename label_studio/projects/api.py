@@ -835,14 +835,31 @@ def read_templates_and_groups_for_management():
     系统标注模板管理页（GET /api/tasks-center/system-templates/）专用列表。
     在 read_templates_and_groups 结果上移除「社区贡献」「自定义」两类分组及下属模板。
     """
+    from projects.template_preview import management_preview_image_url
+
     data = read_templates_and_groups()
     groups = [g for g in data['groups'] if g.strip().lower() not in TEMPLATE_MANAGEMENT_HIDDEN_GROUPS]
     groups_labels = [GROUP_LABELS_ZH.get(g, g) for g in groups]
-    templates = [
-        t
-        for t in data['templates']
-        if (t.get('group') or '').strip().lower() not in TEMPLATE_MANAGEMENT_HIDDEN_GROUPS
-    ]
+    templates = []
+    for template in data['templates']:
+        if (template.get('group') or '').strip().lower() in TEMPLATE_MANAGEMENT_HIDDEN_GROUPS:
+            continue
+        enriched = dict(template)
+        template_id = enriched.get('template_key') or enriched.get('title') or enriched.get('name') or ''
+        if template_id:
+            try:
+                from projects.template_prompts import find_system_template_yaml
+
+                config_file, template_config = find_system_template_yaml(str(template_id))
+                if config_file and template_config is not None:
+                    enriched['preview_image_url'] = management_preview_image_url(
+                        str(template_id),
+                        template_config,
+                        pathlib.Path(config_file).parent,
+                    )
+            except Exception:
+                logger.debug('Failed to build preview_image_url for template %s', template_id, exc_info=True)
+        templates.append(enriched)
     return {**data, 'groups': groups, 'groups_labels': groups_labels, 'templates': templates}
 
 

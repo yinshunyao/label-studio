@@ -85,6 +85,11 @@ _api_urlpatterns_tasks_center = [
         tasks_center_api.SystemTemplatePreviewUploadAPI.as_view(),
         name='system-template-preview-upload',
     ),
+    path(
+        'system-templates/preview-image/',
+        tasks_center_api.SystemTemplatePreviewImageAPI.as_view(),
+        name='system-template-preview-image',
+    ),
     path('system-templates/export/', tasks_center_api.SystemTemplateExportAPI.as_view(), name='system-template-export'),
     path('system-templates/import/', tasks_center_api.SystemTemplateImportAPI.as_view(), name='system-template-import'),
     path('config/', tasks_center_api.TaskConfigCreateAPI.as_view(), name='task-config-create'),

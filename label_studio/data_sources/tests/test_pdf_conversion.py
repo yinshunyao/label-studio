@@ -5,6 +5,7 @@ from django.test import SimpleTestCase
 
 from data_sources.pdf_conversion import (
     _collect_converted_files,
+    _collect_markdown_attachment_paths,
     _has_converted_output_for_pdf,
 )
 
@@ -43,3 +44,22 @@ class CollectConvertedFilesTests(SimpleTestCase):
         converted = [Path('demo01.md'), Path('demo01.json')]
         self.assertTrue(_has_converted_output_for_pdf('demo01', converted))
         self.assertFalse(_has_converted_output_for_pdf('other', converted))
+
+    def test_collect_markdown_attachments_for_double_pdf_suffix(self):
+        output_dir = Path(self.tmpdir) / 'converted'
+        output_dir.mkdir()
+        pdf_name = '01b12004-1.本体规范《高质量数据集_格式要求》.pdf.pdf'
+        md_path = output_dir / '01b12004-1.本体规范《高质量数据集_格式要求》.pdf.md'
+        md_path.write_text('# title', encoding='utf-8')
+        images_dir = output_dir / f'{pdf_name}_images'
+        images_dir.mkdir()
+        image_path = images_dir / 'imageFile2.png'
+        image_path.write_bytes(b'png')
+
+        attachments = _collect_markdown_attachment_paths(
+            output_dir,
+            md_path,
+            output_dir / pdf_name,
+        )
+
+        self.assertEqual(attachments, [image_path])

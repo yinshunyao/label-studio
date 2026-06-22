@@ -51,11 +51,24 @@ def should_convert_pdfs(data_source) -> bool:
 
 
 def should_convert_pdfs_for_task(task_config: Optional[Dict[str, Any]], data_source=None) -> bool:
+    """
+    任务启动时是否批量转换 PDF。
+
+    自「PDF→MD 迁移至预标注专项 AI 模型」后，转换仅在 pdf2md 模型服务 predict 阶段执行；
+    任务同步阶段不再调用 opendataloader（即使 task_config 仍保留历史 file_conversion_tool）。
+    """
     if data_source is not None:
         if str(getattr(data_source, 'data_structure', '') or '').strip().lower() != 'text_info':
             return False
     cfg = get_task_file_conversion_config(task_config)
-    return cfg['conversion_tool'] == 'opendataloader_pdf' and bool(cfg['output_formats'])
+    if cfg['conversion_tool'] == 'opendataloader_pdf' and cfg['output_formats']:
+        logger.info(
+            'Skip task-start PDF conversion (delegated to pdf2md pre-annotate model service); '
+            'legacy file_conversion_tool=%s, formats=%s',
+            cfg['conversion_tool'],
+            cfg['output_formats'],
+        )
+    return False
 
 
 def _conversion_output_dir(data_source_id: int, project_id: Optional[int] = None) -> Path:
@@ -123,7 +136,11 @@ def _collect_converted_files(output_dir: Path, pdf_stems: Set[str], output_forma
     return found
 
 
-def _collect_markdown_attachment_paths(output_dir: Path, md_abs_path: Path) -> List[Path]:
+def _collect_markdown_attachment_paths(
+    output_dir: Path,
+    md_abs_path: Path,
+    pdf_abs_path: Optional[Path] = None,
+) -> List[Path]:
     """Collect attachment files bound to a converted markdown main file."""
     attachments: List[Path] = []
     md_stem = md_abs_path.stem
@@ -131,6 +148,13 @@ def _collect_markdown_attachment_paths(output_dir: Path, md_abs_path: Path) -> L
         output_dir / f'{md_stem}_images',
         output_dir / f'{md_abs_path.name}_images',
     ]
+    if pdf_abs_path is not None:
+        candidate_dirs.extend(
+            [
+                output_dir / f'{pdf_abs_path.name}_images',
+                output_dir / f'{pdf_abs_path.stem}_images',
+            ]
+        )
     for pdf_stem in {md_stem.split('-')[-1]}:
         candidate_dirs.append(output_dir / f'{pdf_stem}_images')
         candidate_dirs.append(output_dir / f'{md_stem.split("-", 1)[-1]}_images')
@@ -258,6 +282,7 @@ def apply_task_text_info_pdf_conversion(
         return file_infos
 
     md_by_pdf_stem: Dict[str, Path] = {}
+    pdf_abs_by_stem: Dict[str, Path] = {job['stem']: job['abs_path'] for job in pdf_jobs}
     for md_path in converted_paths:
         if md_path.suffix.lower() != '.md':
             continue
@@ -281,7 +306,11 @@ def apply_task_text_info_pdf_conversion(
         md_formatted = _format_converted_local_path(data_source.id, md_abs_path, output_dir)
         attachment_paths = [
             _format_converted_local_path(data_source.id, path, output_dir)
-            for path in _collect_markdown_attachment_paths(output_dir, md_abs_path)
+            for path in _collect_markdown_attachment_paths(
+                output_dir,
+                md_abs_path,
+                pdf_abs_by_stem.get(pdf_stem),
+            )
         ]
         result.append(
             {

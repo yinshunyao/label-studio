@@ -27,7 +27,7 @@ from typing import Optional
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 import hashlib
 from contextlib import nullcontext
 
@@ -910,6 +910,127 @@ def _extract_markdown_from_prediction_result(result: list) -> Optional[str]:
     return None
 
 
+def _resolve_pdf2md_data_source_id(task_data: dict) -> Optional[int]:
+    import re
+
+    raw = (task_data or {}).get('text_info_data_source_id')
+    if raw not in (None, ''):
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            pass
+    for key in ('pdf', 'pdf_data_file', 'data_file'):
+        value = str((task_data or {}).get(key) or '')
+        match = re.search(r'data-sources/(\d+)/', unquote(value))
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _format_converted_local_path(data_source_id: int, abs_path: Path, output_dir: Path) -> str:
+    try:
+        rel = abs_path.resolve().relative_to(output_dir.resolve()).as_posix()
+    except ValueError:
+        rel = abs_path.name
+    base = f'data-sources/{data_source_id}/converted'
+    if 'projects' in output_dir.resolve().parts:
+        project_part = output_dir.name
+        return f'local-storage://{base}/projects/{project_part}/{rel}'
+    return f'local-storage://{base}/{rel}'
+
+
+def _build_pdf2md_meta_from_converted_dir(task, project) -> Optional[dict]:
+    """predict 响应丢失 pdf2md_meta 时，从已落盘的 converted 目录回填。"""
+    from django.conf import settings
+
+    data = dict(task.data or {})
+    ds_id = _resolve_pdf2md_data_source_id(data)
+    if not ds_id or not getattr(project, 'id', None):
+        return None
+
+    root = getattr(settings, 'DATA_ROOT_DIR', None)
+    if not root:
+        return None
+
+    output_dir = Path(root) / f'data-sources/{ds_id}/converted/projects/{project.id}'
+    if not output_dir.is_dir():
+        return None
+
+    pdf_url = str(data.get('pdf') or data.get('pdf_data_file') or data.get('data_file') or '')
+    pdf_name = Path(unquote(pdf_url.replace('local-storage://', ''))).name if pdf_url else ''
+    pdf_stem = Path(pdf_name).stem if pdf_name else ''
+
+    md_path = None
+    for path in sorted(output_dir.glob('*.md')):
+        stem = path.stem
+        if pdf_stem and (stem == pdf_stem or stem.endswith(f'-{pdf_stem}')):
+            md_path = path
+            break
+    if md_path is None or not md_path.is_file():
+        return None
+
+    try:
+        from data_sources.pdf_conversion import _collect_markdown_attachment_paths
+
+        pdf_abs = None
+        if pdf_name:
+            candidate = Path(root) / f'data-sources/{ds_id}' / pdf_name
+            if candidate.is_file():
+                pdf_abs = candidate
+        attachment_paths = _collect_markdown_attachment_paths(output_dir, md_path, pdf_abs)
+    except Exception:
+        attachment_paths = []
+
+    md_url = _format_converted_local_path(ds_id, md_path, output_dir)
+    attachment_urls = [
+        _format_converted_local_path(ds_id, path, output_dir) for path in attachment_paths
+    ]
+
+    try:
+        markdown = md_path.read_text(encoding='utf-8')
+    except Exception as exc:
+        logger.warning(
+            '[预标注] 读取 converted Markdown 失败: task_id=%s, path=%s, %s',
+            task.id,
+            md_path,
+            exc,
+        )
+        return None
+
+    if attachment_urls:
+        try:
+            from data_sources.models import DataSource
+            from projects.text_info_markdown import rewrite_markdown_asset_urls
+
+            data_source = DataSource.objects.filter(id=ds_id).first()
+            if data_source:
+                markdown = rewrite_markdown_asset_urls(markdown, md_url, data_source)
+        except Exception as exc:
+            logger.warning(
+                '[预标注] converted Markdown URL 重写失败: task_id=%s, %s',
+                task.id,
+                exc,
+            )
+
+    logger.info(
+        '[预标注] 从 converted 目录回填 pdf2md_meta: task_id=%s, md=%s, attachments=%s',
+        task.id,
+        md_path.name,
+        len(attachment_urls),
+    )
+    return {
+        'markdown_text': markdown,
+        'text': markdown,
+        'data_file_content': markdown,
+        'markdown_data_file': md_url,
+        'data_file': md_url,
+        'markdown_attachments': attachment_urls,
+        'text_info_converted': True,
+        'file_suffix': 'md',
+        'text_render_type': 'markdown',
+    }
+
+
 def _sync_pdf2md_preannotation_outputs(
     task,
     project,
@@ -918,6 +1039,8 @@ def _sync_pdf2md_preannotation_outputs(
     pdf2md_meta: Optional[dict],
 ) -> None:
     """pdf2md 预标注：同步 task.data，兼容 pdf2md_meta 与旧版 textarea result。"""
+    if not _has_pdf2md_preannotation_output(pdf2md_meta):
+        pdf2md_meta = _build_pdf2md_meta_from_converted_dir(task, project)
     if _has_pdf2md_preannotation_output(pdf2md_meta):
         _sync_pdf2md_preannotation_task_data(task, project, pdf2md_meta)
         return
@@ -1044,6 +1167,35 @@ def _extract_object_value_fields(label_config: str) -> list[str]:
         if item not in fields:
             fields.append(item)
     return fields
+
+
+def _ensure_pdf2md_task_data_fields(task_data: dict, project) -> dict:
+    """补齐 pdf2md 持久化所需的数据源字段（兼容历史 PDF 任务）。"""
+    data = copy.deepcopy(task_data or {})
+    if data.get('text_info_data_source_id'):
+        return data
+
+    import re
+
+    for value in data.values():
+        if not isinstance(value, str):
+            continue
+        match = re.search(r'data-sources/(\d+)/', value)
+        if match:
+            data['text_info_data_source_id'] = int(match.group(1))
+            break
+
+    if not data.get('text_info_data_source_id'):
+        try:
+            from projects.text_info_markdown import _resolve_data_source_for_project
+
+            data_source = _resolve_data_source_for_project(project, data)
+            if data_source:
+                data['text_info_data_source_id'] = getattr(data_source, 'id', None)
+                data.setdefault('text_info_storage_type', getattr(data_source, 'storage_type', None))
+        except Exception:
+            pass
+    return data
 
 
 def _normalize_task_data_for_small_model(task_data: dict, label_config: str) -> dict:
@@ -1390,6 +1542,7 @@ def _predict_with_small_model(
     )
 
     normalized_task_data = _normalize_task_data_for_small_model(task.data or {}, label_config)
+    normalized_task_data = _ensure_pdf2md_task_data_fields(normalized_task_data, project)
     for key, value in list(normalized_task_data.items()):
         if isinstance(value, str) and _is_media_like_value(value):
             normalized_task_data[key] = _resolve_small_model_media_value(
@@ -1415,6 +1568,9 @@ def _predict_with_small_model(
             # 兼容部分后端通过 params 读取阈值配置（而非解析 label_config）
             'confidence_threshold': task_config.get('confidence_threshold'),
             'model_score_threshold': model_score_threshold,
+            'context': {
+                'project_id': project.id,
+            },
         },
     }
 

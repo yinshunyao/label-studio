@@ -29,6 +29,7 @@ RESERVED_RUNTIME_ENV_KEYS = frozenset(
 
 RUNTIME_ENV_WHITELIST_BY_MODEL_TYPE = {
     'yolo': {'DEVICE'},
+    'pdf2md_opendataloader': {'DATA_ROOT_DIR', 'PDF_OUTPUT_FORMAT', 'PDF_HYBRID', 'PDF_HYBRID_MODE', 'PDF_PASSWORD'},
 }
 
 

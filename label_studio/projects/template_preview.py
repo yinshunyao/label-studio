@@ -20,7 +20,88 @@ PREVIEW_BASENAME = 'preview'
 
 
 def get_core_static_root() -> pathlib.Path:
-    return pathlib.Path(settings.BASE_DIR) / 'core' / 'static'
+    """
+    静态资源主目录（与 Django STATICFILES_DIRS[0] / STATIC_DIR 对齐）。
+
+    客户环境常将 BASE_DIR 设为 label_studio/core，若仍用 BASE_DIR/core/static
+    会得到错误的 core/core/static；优先使用 settings.STATIC_DIR。
+    """
+    static_dir = getattr(settings, 'STATIC_DIR', None)
+    if static_dir:
+        return pathlib.Path(static_dir)
+    legacy = pathlib.Path(settings.BASE_DIR) / 'core' / 'static'
+    if legacy.is_dir():
+        return legacy
+    return pathlib.Path(settings.BASE_DIR) / 'static'
+
+
+GENERIC_PREVIEW_STATIC_RELPATHS = frozenset(
+    {
+        'samples/sample.jpg',
+        'samples/sample.png',
+        'samples/sample.jpeg',
+        'samples/sample.webp',
+    }
+)
+
+_PREVIEW_IMAGE_CONTENT_TYPES = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+}
+
+
+def _is_generic_preview_image(image_url: str) -> bool:
+    rel = image_url_to_static_relpath(image_url)
+    if not rel:
+        return True
+    return rel in GENERIC_PREVIEW_STATIC_RELPATHS
+
+
+def template_cover_static_relpath(template_dir: pathlib.Path, ext: str) -> str:
+    """模板专属预览图 static 相对路径（不与其他模板共享）。"""
+    return _default_static_preview_path(template_dir, ext).relative_to(get_core_static_root()).as_posix()
+
+
+def build_template_preview_image_api_path(template_id: str, version: int | None = None) -> str:
+    from urllib.parse import quote
+
+    query = f'template_id={quote(str(template_id).strip())}'
+    if version is not None:
+        query = f'{query}&v={int(version)}'
+    return f'/api/tasks-center/system-templates/preview-image/?{query}'
+
+
+def build_template_preview_image_api_url(template_id: str, version: int | None = None) -> str:
+    path = build_template_preview_image_api_path(template_id, version=version)
+    hostname = (getattr(settings, 'HOSTNAME', None) or '').rstrip('/')
+    return f'{hostname}{path}' if hostname else path
+
+
+def get_template_preview_image_for_serve(template_id: str) -> tuple[pathlib.Path, str]:
+    """返回模板当前预览图文件路径与 Content-Type，供管理页 API 直接输出。"""
+    from projects.template_prompts import find_system_template_yaml
+
+    config_file, template_config = find_system_template_yaml(template_id)
+    if config_file is None or template_config is None:
+        raise ValueError(f'未找到系统模板: {template_id}')
+
+    template_dir = pathlib.Path(config_file).parent
+    preview = resolve_template_preview_file(template_config, template_dir)
+    if not preview or not preview.is_file():
+        raise ValueError(f'模板 {template_id} 暂无预览图')
+
+    content_type = _PREVIEW_IMAGE_CONTENT_TYPES.get(preview.suffix.lower(), 'application/octet-stream')
+    return preview.resolve(), content_type
+
+
+def management_preview_image_url(template_id: str, template_config: dict, template_dir: pathlib.Path) -> str:
+    """标注模板管理页使用的预览 URL（优先读本地 preview.*，绕过 static/nginx 缓存）。"""
+    preview = resolve_template_preview_file(template_config, template_dir)
+    version = int(preview.stat().st_mtime * 1000) if preview and preview.is_file() else None
+    return build_template_preview_image_api_url(template_id, version=version)
 
 
 def get_static_write_roots() -> list[pathlib.Path]:
@@ -292,22 +373,33 @@ def replace_template_preview(template_id: str, uploaded_file) -> dict:
         for chunk in uploaded_file.chunks():
             dst.write(chunk)
 
-    image_url = str(template_config.get('image') or '').strip()
-    static_relpath = static_relpath_from_image(image_url, template_dir, ext)
-    if not image_url or not image_url_to_static_path(image_url):
-        static_path = get_core_static_root() / pathlib.Path(*static_relpath.split('/'))
-        image_url = static_path_to_image_url(static_path)
-        template_config['image'] = image_url
+    # 始终写入模板专属路径，不覆盖 samples/sample.jpg 等可能被多模板引用的共享静态文件
+    static_relpath = template_cover_static_relpath(template_dir, ext)
+    image_url = f'/static/{static_relpath}'
+    template_config['image'] = image_url
 
-    backup_static_asset(static_relpath)
-    static_path = copy_static_asset(local_preview, static_relpath)
+    if any(path.is_file() for path in iter_static_asset_paths(static_relpath)):
+        backup_static_asset(static_relpath)
+    copy_static_asset(local_preview, static_relpath)
 
     with open(config_file, 'w', encoding='utf-8') as file_obj:
         yaml.safe_dump(template_config, file_obj, allow_unicode=True, sort_keys=False)
 
+    from projects.template_prompts import invalidate_template_index_cache
+
+    invalidate_template_index_cache()
+
+    preview_version = int(local_preview.stat().st_mtime * 1000)
+    preview_image_url = build_template_preview_image_api_url(template_id, version=preview_version)
+    if settings.HOSTNAME and image_url.startswith('/static'):
+        image_url_with_host = settings.HOSTNAME + image_url
+    else:
+        image_url_with_host = image_url
+
     return {
         'message': '预览图已替换',
-        'image': image_url,
+        'image': image_url_with_host,
+        'preview_image_url': preview_image_url,
         'local_preview': local_preview.name,
         'static_path': static_relpath,
         'static_paths_written': [path.as_posix() for path in iter_static_asset_paths(static_relpath)],

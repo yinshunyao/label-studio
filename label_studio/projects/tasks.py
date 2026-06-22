@@ -1054,7 +1054,10 @@ def _build_text_info_task_data(file_url: str, file_info: Dict[str, Any], data_so
             'data_file': file_url,
             'file_suffix': ext,
             'pdf': file_url,
+            'pdf_data_file': file_url,
             'text_render_type': 'pdf',
+            'text_info_data_source_id': getattr(data_source, 'id', None),
+            'text_info_storage_type': getattr(data_source, 'storage_type', None),
         }
 
     render_type = 'plain_text'

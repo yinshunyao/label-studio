@@ -160,6 +160,22 @@ class TestTaskDataMediaMapping(SimpleTestCase):
         self.assertEqual(len(task_data['markdown_attachments']), 1)
 
     @patch("projects.tasks.read_file")
+    def test_build_task_data_text_info_pdf_includes_data_source_id(self, mock_read_file):
+        mock_read_file.return_value = ''
+        data_source = _DummyDataSource(id=65, storage_type='client', category='text', data_structure='text_info')
+        file_info = {
+            'relative_path': 'local-storage://data-sources/65/demo.pdf',
+            'file_type': 'pdf',
+        }
+
+        task_data = build_task_data_from_file(project=None, file_info=file_info, data_source=data_source)
+
+        self.assertEqual(task_data['text_render_type'], 'pdf')
+        self.assertEqual(task_data['text_info_data_source_id'], 65)
+        self.assertEqual(task_data['text_info_storage_type'], 'client')
+        self.assertEqual(task_data['pdf'], 'local-storage://data-sources/65/demo.pdf')
+
+    @patch("projects.tasks.read_file")
     def test_build_task_data_parses_text_info_code_from_data_file(self, mock_read_file):
         mock_read_file.return_value = "print('ok')\n"
         data_source = _DummyDataSource(id=1, storage_type='local', category='text', data_structure='text_info')
