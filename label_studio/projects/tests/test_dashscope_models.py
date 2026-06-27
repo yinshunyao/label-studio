@@ -4,6 +4,7 @@ from pre_annotate.dashscope_models import (
     FALLBACK_MODELS,
     _is_qwen_preannotation_model,
     list_preannotation_llm_models,
+    resolve_dashscope_compat_base_url,
 )
 
 
@@ -24,3 +25,25 @@ class TestDashScopeModelFilter(SimpleTestCase):
         self.assertEqual(payload['source'], 'fallback')
         self.assertEqual(payload['models'], FALLBACK_MODELS)
         self.assertIn('未配置', payload['error'] or '')
+
+    def test_resolve_dashscope_compat_base_url_priority(self):
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(
+            os.environ,
+            {
+                'DASHSCOPE_BASE_URL': 'https://maas.example.com/compatible-mode/v1',
+                'DASHSCOPE_API_BASE': 'https://api.example.com/v1',
+                'DASHSCOPE_COMPAT_BASE_URL': 'https://compat.example.com/v1',
+            },
+            clear=False,
+        ):
+            self.assertEqual(
+                resolve_dashscope_compat_base_url(),
+                'https://maas.example.com/compatible-mode/v1',
+            )
+            self.assertEqual(
+                resolve_dashscope_compat_base_url(explicit='https://explicit.example.com/v1'),
+                'https://explicit.example.com/v1',
+            )

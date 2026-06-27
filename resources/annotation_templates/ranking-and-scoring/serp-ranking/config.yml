@@ -1,0 +1,81 @@
+title: 搜索页面排名
+type: community
+group: Ranking & Scoring
+image: /static/templates/covers/ranking-and-scoring/serp-ranking.png
+details: <h1>按搜索查询对不同类型的结果进行排名</h1>
+config: "<View>\n  <View style=\"margin:5px;      width:575px;      border-radius:30px;\
+  \      border:1px solid #dcdcdc;             height:45px;      width:500px;    \
+  \  font-size:16px;             display: flex;             justify-content: center;\
+  \             padding: 8px;      outline: none;             background-image: url('https://htx-pub.s3.amazonaws.com/samples/google-search-magnifying-glass-icon-5.jpeg');\
+  \             background-position: left center;             background-size: 24px;\
+  \             background-repeat: no-repeat;             background-origin: content-box;\
+  \                \">\n    <Text name=\"text\" value=\"$text\"/>\n  </View>\n  <View\
+  \ className=\"dynamic_choices\">\n    <Choices name=\"dynamic_choices\" toName=\"\
+  text\" selection=\"checkbox\" value=\"$options\" layout=\"vertical\" choice=\"multiple\"\
+  \ allownested=\"true\"/>\n  </View>\n  <View style=\"box-shadow: 2px 2px 5px #999;\
+  \ padding: 20px; margin-top: 1em; border-radius: 5px;\">\n    <Header value=\"Search\
+  \ Quality\"/>\n    <Rating name=\"relevance\" toName=\"text\"/>\n  </View>\n  <View\
+  \ style=\"box-shadow: 2px 2px 5px #999; padding: 15px 5px 10px 20px; margin-top:\
+  \ 1.5em; margin-bottom: 1.25em; border-radius: 5px; display: flex; align-items:\
+  \ center;\">\n    <Header value=\"Labeling Confidence\" style=\"font-size: 1.25em\"\
+  />\n    <View style=\"margin: 0 1em 0.5em 1.5em\">\n      <Choices name=\"confidence\"\
+  \ toName=\"text\" choice=\"single\" showInLine=\"true\">\n        <Choice value=\"\
+  Low\" html=\"&lt;img width='40' src='https://www.iconsdb.com/icons/preview/green/thumbs-up-xxl.png'/&gt;\"\
+  />\n        <Choice value=\"High\" html=\"&lt;img width='40' src='https://www.iconsdb.com/icons/preview/red/thumbs-down-xxl.png'/&gt;\"\
+  />\n      </Choices>\n    </View>\n  </View>\n  <Style>\n  .searchresultsarea {\n\
+  \    margin-left: 10px;\n    font-family: 'Arial';\n  }\n  .searchresult {\n  \t\
+  margin-left: 8px;\n\t}\n\t.searchresult h2 {\n    font-size: 19px;\n    line-height:\
+  \ 18px;\n    font-weight: normal;\n    color: rgb(29, 1, 189);\n    margin-bottom:\
+  \ 0px;\n    margin-top: 25px;\n\t}\n\t.searchresult a {\n    font-size: 14px;\n\
+  \    line-height: 14px;\n    color: green;\n    margin-bottom: 0px;\n\t}\n  .searchresult\
+  \ button {\n    font-size: 10px;\n    line-height: 14px;\n    color: green;\n  \
+  \  margin-bottom: 0px;\n    padding: 0px;\n    border-width: 0px;\n    background-color:\
+  \ white;\n  }\n  </Style>\n</View>\n<!-- {\n  \"data\": {\n    \"text\": \"Which\
+  \ is the biggest black hole in the universe?\",\n    \"options\": [\n      {\n \
+  \       \"html\": \"<div class=\\\"searchresultsarea\\\"><div class=\\\"searchresult\\\
+  \"><h2>List of most massive black holes - Wikipedia</h2><a href='https://en.wikipedia.org/wiki/List_of_most_massive_black_holes'\
+  \ target='_blank'>https://en.wikipedia.org/wiki/List_of_most_massive_black_holes</a>\
+  \ <p>List ; Messier 59, 2.7×10 · This black hole has a retrograde rotation. ; PG\
+  \ 1411+442, (4.43±1.46)×10 · 79430000 ; Markarian 876, (2.79±1.29)×10 · 240000000\
+  \ ; Andromeda ...</p></div>\",\n        \"value\": \"result1\",\n        \"children\"\
+  : [\n          {\n            \"html\": \"<div class=\\\"searchresultsarea\\\"><div\
+  \ class=\\\"searchresult\\\"><h2>Supermassive black hole - Wikipedia</h2><a href='https://en.wikipedia.org/wiki/Supermassive_black_hole'\
+  \ target='_blank'>https://en.wikipedia.org/wiki/Supermassive_black_hole</a> <p>The\
+  \ largest supermassive black hole in the Milky Way's vicinity appears to be that\
+  \ of Messier 87 (i.e. M87*), at a mass of (6.4±0.5)×109 (c. 6.4 billion) M ☉ at\
+  \ a distance of 53.5 million light-years.</p></div>\",\n            \"value\": \"\
+  result11\",\n            \"selected\": true\n          },\n          {\n       \
+  \     \"html\": \"<div class=\\\"searchresultsarea\\\"><div class=\\\"searchresult\\\
+  \"><h2>Buraco negro supermassivo</h2><a href='https://pt.wikipedia.org/wiki/Buraco_negro_supermassivo'\
+  \ target='_blank'>https://pt.wikipedia.org/wiki/Buraco_negro_supermassivo</a> <p>Um\
+  \ buraco negro supermassivo é uma classe de buracos negros encontrados principalmente\
+  \ no centro das galáxias. Ao contrário dos buracos negros estelares, que são originados\
+  \ a partir da evolução de estrelas de massa elevada, os buracos negros supermassivos\
+  \ foram formados por imensas nuvens de gás ou por aglomerados de milhões de estrelas\
+  \ que colapsaram sobre a sua própria gravidade quando o universo ainda era bem mais\
+  \ jovem e denso.</p></div>\",\n            \"value\": \"result12\"\n          }\n\
+  \        ]\n      },\n      {\n        \"html\": \"<div class=\\\"searchresultsarea\\\
+  \"><div class=\\\"searchresult\\\"><h2>Black Hole Size Comparison Chart Gives New\
+  \ View of Universe</h2><a href='https://nerdist.com/article/biggest-black-holes-size-comparison/'\
+  \ target='_blank'>https://nerdist.com/article/biggest-black-holes-size-comparison/</a>\
+  \ <p>They can fit multiple solar systems inside of them. Ton 618, the largest ultramassive\
+  \ black hole, appears at the very end of the video, which, ...</p></div>\",\n  \
+  \      \"value\": \"result2\"\n      },\n      {\n        \"html\": \"<div class=\\\
+  \"searchresultsarea\\\"><div class=\\\"searchresult\\\"><h2>How Big Is the Largest\
+  \ Black Hole in the Universe? - Business ...</h2><a href='https://www.businessinsider.com/black-hole-how-big-largest-universe-2019-5'\
+  \ target='_blank'>https://www.businessinsider.com/black-hole-how-big-largest-universe-2019-5</a>\
+  \ <p>And the supermassive black hole at the center of Messier 87 is so huge that\
+  \ astronomers could see it from 55 million light-years away. It's 24 ...</p></div>\"\
+  ,\n        \"value\": \"result3\"\n      },\n      {\n        \"html\": \"<div class=\\\
+  \"searchresultsarea\\\"><div class=\\\"searchresult\\\"><h2>5 Most Massive Black\
+  \ Holes Discovered So Far. - The Secrets</h2><a href='https://www.secretsofuniverse.in/5-most-massive-black-holes/'\
+  \ target='_blank'>https://www.secretsofuniverse.in/5-most-massive-black-holes/</a>\
+  \ <p>The list of the most massive black holes is topped by TON 618. TON 618 is technically\
+  \ a a hyperluminous, broad-absorption line, radio-loud quasar—located near</p></div>\"\
+  ,\n        \"value\": \"result4\"\n      },\n      {\n        \"html\": \"<div class=\\\
+  \"searchresultsarea\\\"><div class=\\\"searchresult\\\"><h2>'Stupendously large'\
+  \ black holes could grow to truly monstrous ...</h2><a href='https://www.space.com/black-holes-can-reach-stupendously-large-sizes.html'\
+  \ target='_blank'>https://www.space.com/black-holes-can-reach-stupendously-large-sizes.html</a>\
+  \ <p>Currently the largest known black hole, powering the quasar TON 618, has a\
+  \ mass of 66 billion solar masses. TON 618's enormous bulk led ...</p></div>\",\n\
+  \        \"value\": \"result5\"\n      }\n    ]\n  }\n} -->\n"

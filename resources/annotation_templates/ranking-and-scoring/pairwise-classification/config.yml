@@ -1,0 +1,8 @@
+title: 成对分类
+type: community
+group: Ranking & Scoring
+image: /static/templates/covers/ranking-and-scoring/pairwise-classification.png
+details: <h1>从两个选项中选择一个</h1>
+config: "<View>\n  <Header>Select one of two items</Header>\n  <Pairwise name=\"pw\"\
+  \ toName=\"text1,text2\" />\n  <Text name=\"text1\" value=\"$pairText1\" />\n  <Text\
+  \ name=\"text2\" value=\"$pairText2\" />\n</View>\n"

@@ -1,0 +1,19 @@
+title: 视频时间线分割
+type: community
+group: Videos
+image: /static/templates/covers/videos/video-timeline-segmentation.png
+details: "<h1>选择并分类视频片段</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>video editing, broadcast\
+  \ media, sports analysis, content creation, educational videos, documentary production,\
+  \ conference recordings, training materials, entertainment industry, surveillance\
+  \ footage, highlight generation, automatic video editing, content indexing</dd>\n\
+  \  <dt>相关模型</dt>\n  <dd>temporal segmentation, scene boundary detection, video summarization,\
+  \ content-based segmentation</dd>\n  <dt>领域术语</dt>\n  <dd>video chapters, scene\
+  \ detection, temporal annotation, segment labeling, timeline markup</dd>\n</dl>\n"
+config: "<View>\n  <Header value=\"通过音频同步技巧进行视频时间线分割\"/>\n  <Video name=\"video\"\
+  \ value=\"$video_url\" sync=\"audio\"/>\n  <Labels name=\"tricks\" toName=\"audio\"\
+  \ choice=\"multiple\">\n    <Label value=\"踢翻\" background=\"#1BB500\"/>\n    <Label\
+  \ value=\"360度翻转\" background=\"#FFA91D\"/>\n    <Label value=\"技巧\" background=\"\
+  #358EF3\"/>\n  </Labels>\n  <Audio name=\"audio\" value=\"$video_url\" sync=\"video\"\
+  \ speed=\"false\"/>\n</View>\n\n<!--\n  Audio tag uses the same $video file to be\
+  \ in sync, video is muted\n-->\n\n<!--{\n \"video_url\": \"/static/samples/opossum_snow.mp4\"\
+  \n}-->\n"

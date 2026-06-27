@@ -1,0 +1,27 @@
+title: ASR假设选择
+type: community
+group: Ranking & Scoring
+image: /static/templates/covers/ranking-and-scoring/asr-hypotheses.png
+details: <h1>选择最准确的自动语音识别(ASR)假设</h1>
+config: "<View>\n  <Audio name=\"audio\" value=\"$audio\"/>\n  <Choices name=\"transcriptions\"\
+  \ toName=\"audio\" value=\"$transcriptions\" selection=\"highlight\"/>\n  <Style>\n\
+  \    .lsf-choice__item {\n      padding: var(--spacing-tighter) var(--spacing-tight);\n\
+  \      box-shadow: 0 2px 4px rgba(var(--color-neutral-shadow-raw) / calc(16% * var(--shadow-intensity)))\
+  \ ;\n      background-color: var(--color-neutral-background);\n      border-radius:\
+  \ var(--corner-radius-small);\n      margin: 0 var(--spacing-tighter) var(--spacing-tighter)\
+  \ var(--spacing-tighter);\n      line-height: 1.6rem;\n      transition: all 150ms\
+  \ ease-out;\n    }\n    \n    .lsf-choice__item:hover {\n      background-color:\
+  \ var(--color-primary-emphasis-subtle);\n    }\n  </Style>\n</View>\n<!-- { \"data\"\
+  : {\n  \"audio\": \"https://htx-pub.s3.amazonaws.com/datasets/audio/f2btrop6.0.wav\"\
+  ,\n  \"transcriptions\": [{\n    \"value\": \"potrostith points out that if school\
+  \ based clinics were established parental permission would be required for students\
+  \ to receive each service offered\"\n  }, {\n    \"value\": \"potrostith points\
+  \ out that if school-based clinics were established parental permission would be\
+  \ required for students to receive each service offered\"\n  }, {\n    \"value\"\
+  : \"purporting points out that if school based clinics were established parental\
+  \ permission would be required for students to receive each service offered\"\n\
+  \  }, {\n    \"value\": \"pork roasted points out that if school based clinics were\
+  \ establish parental permission would be required for students to receive each service\
+  \ offered\"\n  }, {\n    \"value\": \"purpose it points out that if school based\
+  \ clinics war establish parental permission would be required for students to receive\
+  \ each service offered\"\n  }]\n}} -->\n"

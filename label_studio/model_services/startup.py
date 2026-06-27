@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 # 启动阶段（细粒度，与 service_status 配合：starting/running/error/stopped）
 PHASE_IDLE = ''
 PHASE_PREPARING_RUNTIME = 'preparing_runtime'
+PHASE_INSTALLING_DEPS = 'installing_deps'
 PHASE_WARMING_WEIGHTS = 'warming_weights'
 PHASE_LAUNCHING_SERVER = 'launching_server'
 PHASE_WAITING_HEALTH = 'waiting_health'
@@ -28,6 +29,7 @@ PHASE_FAILED = 'failed'
 PHASE_LABELS = {
     PHASE_IDLE: '',
     PHASE_PREPARING_RUNTIME: '准备运行环境',
+    PHASE_INSTALLING_DEPS: '安装运行依赖',
     PHASE_WARMING_WEIGHTS: '加载/下载模型权重',
     PHASE_LAUNCHING_SERVER: '启动推理接口服务',
     PHASE_WAITING_HEALTH: '等待接口就绪',
@@ -343,12 +345,24 @@ def _launch_server_process(service_id: int, *, skip_preload: bool) -> None:
         else str(ML_BACKEND_ROOT)
     )
 
+    from .venv_runtime import ensure_service_venv
+
+    set_startup_phase(service, PHASE_INSTALLING_DEPS, '创建虚拟环境并安装依赖')
+    try:
+        python_executable = ensure_service_venv(service, service_dir, log_path)
+    except RuntimeError as exc:
+        message = str(exc)
+        _append_service_log(log_path, f'依赖环境准备失败: {message}')
+        service.mark_error(message)
+        set_startup_phase(service, PHASE_FAILED, message)
+        raise
+
     if not skip_preload:
         set_startup_phase(service, PHASE_WARMING_WEIGHTS, '预加载预训练权重（可选）')
-        _preload_model_for_start(service, model_dir, env, log_path)
+        _preload_model_for_start(service, model_dir, env, log_path, python_executable=python_executable)
 
     set_startup_phase(service, PHASE_LAUNCHING_SERVER, f'启动推理服务进程，端口 {port}')
-    cmd = [sys.executable, str(wsgi_path), '-p', str(port)]
+    cmd = [str(python_executable), str(wsgi_path), '-p', str(port)]
     with open(log_path, 'ab') as logf:
         process = subprocess.Popen(
             cmd,

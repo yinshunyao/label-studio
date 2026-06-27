@@ -33,7 +33,7 @@ from xml.dom import minidom
 
 from core.permissions import all_permissions, ViewClassPermission
 from core.utils.common import get_attr_or_item, temporary_disconnect_all_signals
-from core.utils.io import find_dir, read_yaml
+from core.utils.io import get_annotation_templates_dir, read_yaml
 from projects.api import ProjectListPagination, read_templates_and_groups, read_templates_and_groups_for_management
 from projects.models import Project, ProjectMember
 from projects.serializers import ProjectSerializer, TaskConfigSerializer
@@ -1047,22 +1047,32 @@ def _call_llm_generate_label_config(*, prompt_text: str) -> str:
         ],
     }
 
-    if model.startswith('dashscope/') and not os.environ.get('DASHSCOPE_API_KEY'):
-        _label_config_smart_generate_log.error(
-            '[label-config-smart-generate] DASHSCOPE_API_KEY not set (model=%s)',
-            model,
-        )
-        raise RuntimeError('未配置 DASHSCOPE_API_KEY，无法调用代码智能生成模型')
+    dashscope_api_base = None
+    if model.startswith('dashscope/'):
+        if not os.environ.get('DASHSCOPE_API_KEY'):
+            _label_config_smart_generate_log.error(
+                '[label-config-smart-generate] DASHSCOPE_API_KEY not set (model=%s)',
+                model,
+            )
+            raise RuntimeError('未配置 DASHSCOPE_API_KEY，无法调用代码智能生成模型')
+        from pre_annotate.dashscope_models import resolve_dashscope_compat_base_url
+
+        dashscope_api_base = resolve_dashscope_compat_base_url()
+        if dashscope_api_base:
+            kwargs['api_base'] = dashscope_api_base
+        kwargs['api_key'] = os.environ.get('DASHSCOPE_API_KEY')
 
     kwargs['messages'].append({'role': 'user', 'content': prompt_text})
 
     prompt_len = len(prompt_text or '')
     t0 = time.monotonic()
     _label_config_smart_generate_log.info(
-        '[label-config-smart-generate] LLM completion start model=%s prompt_chars=%d dashscope_key_set=%s',
+        '[label-config-smart-generate] LLM completion start model=%s prompt_chars=%d '
+        'dashscope_key_set=%s api_base=%s',
         model,
         prompt_len,
         bool(os.environ.get('DASHSCOPE_API_KEY')),
+        dashscope_api_base or '(litellm-default)',
     )
     try:
         response = completion(**kwargs)
@@ -1862,7 +1872,7 @@ def _build_template_archive_bytes():
     """将 annotation_templates 目录及界面预览图（preview.* + static/**）打包为 zip。"""
     from projects.template_preview import collect_template_archive_preview_entries
 
-    templates_root = pathlib.Path(find_dir('annotation_templates')).resolve()
+    templates_root = pathlib.Path(get_annotation_templates_dir()).resolve()
     zip_buffer = io.BytesIO()
     added_arcnames: set[str] = set()
     with zipfile.ZipFile(zip_buffer, mode='w', compression=zipfile.ZIP_DEFLATED) as zip_file:
@@ -2246,7 +2256,7 @@ class SystemTemplateImportAPI(generics.GenericAPIView):
             temp_root, imported_count = _parse_import_zip_to_temp_dir(uploaded)
             source_templates_root = pathlib.Path(temp_root) / 'annotation_templates'
             source_static_root = pathlib.Path(temp_root) / 'static'
-            target_templates_root = pathlib.Path(find_dir('annotation_templates')).resolve()
+            target_templates_root = pathlib.Path(get_annotation_templates_dir()).resolve()
 
             shutil.rmtree(target_templates_root)
             shutil.copytree(source_templates_root, target_templates_root)
@@ -6230,6 +6240,7 @@ class GridBatchLockAPI(generics.GenericAPIView):
             'properties': {
                 'action': {'type': 'string', 'enum': ['approve_all', 'reject_all']},
                 'task_ids': {'type': 'array', 'items': {'type': 'integer'}},
+                'reject_reason': {'type': 'string'},
             },
         },
     },
@@ -6262,7 +6273,16 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
         
         action = request.data.get('action')
         task_ids = request.data.get('task_ids', [])
+        reject_reason = request.data.get('reject_reason', '')
         from tasks.choices import TaskStatusChoices
+
+        task_config = project.task_config or {}
+        require_reject_reason = task_config.get('require_reject_reason', True)
+        if action == 'reject_all' and require_reject_reason and not str(reject_reason).strip():
+            return Response(
+                {'error': '请填写整改原因'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         
         if role == 'expert':
             # 专家：不校验任务状态；排除已专家驳回(reject_result=3)的任务
@@ -6401,6 +6421,7 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
                     project=project,
                     user=request.user,
                     action=batch_log_action,
+                    reject_reason=reject_reason if action == 'reject_all' else '',
                     extra_data={
                         'batch': True,
                         'quality_result': task.quality_result,

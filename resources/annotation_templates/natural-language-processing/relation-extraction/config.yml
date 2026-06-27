@@ -1,0 +1,20 @@
+title: 关系提取
+type: community
+group: Natural Language Processing
+order: 5
+image: /static/templates/covers/natural-language-processing/relation-extraction.png
+details: "<h1>预测句子中实体的属性和关系</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>knowledge base construction,\
+  \ biomedical literature mining, financial entity relationships, legal document analysis,\
+  \ news event extraction, corporate intelligence, supply chain mapping, scientific\
+  \ paper analysis, patent mining, social network analysis, genealogy research, business\
+  \ intelligence</dd>\n  <dt>相关模型</dt>\n  <dd>distant supervision, joint extraction,\
+  \ transformer models, graph neural networks</dd>\n  <dt>领域术语</dt>\n  <dd>NLP, entity\
+  \ linking, knowledge graph construction, semantic relationships, structured information\
+  \ extraction</dd>\n</dl>\n"
+config: "<View>\n   <Relations>\n    <Relation value=\"org:founded_by\"/>\n    <Relation\
+  \ value=\"org:founded\"/>\n  </Relations>\n  <Labels name=\"label\" toName=\"text\"\
+  >\n    <Label value=\"组织\" background=\"orange\"/>\n    <Label value=\"人员\" background=\"\
+  green\"/>\n    <Label value=\"日期时间\" background=\"blue\"/>\n  </Labels>\n\n  <Text\
+  \ name=\"text\" value=\"$text\"/>\n</View>\n\n<!-- {\"data\": {\n  \"text\": \"\
+  Microsoft was founded by Bill Gates and Paul Allen on April 4, 1975, to develop\
+  \ and sell BASIC interpreters for the Altair 8800.\"\n}} -->\n"

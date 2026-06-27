@@ -1,0 +1,15 @@
+title: 说话人分割
+type: community
+group: Audio/Speech Processing
+image: /static/templates/covers/audio-speech-processing/speaker-segmentation.png
+details: "<h1>执行说话人分割/说话人日志任务</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>meeting transcription,\
+  \ podcast production, call center analytics, courtroom transcription, broadcast\
+  \ news, conference calls, interview processing, lecture recordings, multi-speaker\
+  \ recordings, radio show analysis, parliamentary proceedings, teleconferencing</dd>\n\
+  \  <dt>相关模型</dt>\n  <dd>x-vectors, PLDA, VBx, pyannote.audio, speaker embedding</dd>\n\
+  \  <dt>领域术语</dt>\n  <dd>speaker diarization, voice activity detection, speaker identification,\
+  \ speaker change detection</dd>\n</dl>\n"
+config: "<View>\n  <Labels name=\"label\" toName=\"audio\" zoom=\"true\" hotkey=\"\
+  ctrl+enter\">\n    <Label value=\"说话人一\" background=\"#00FF00\"/>\n    <Label value=\"\
+  说话人二\" background=\"#12ad59\"/>\n  </Labels>\n  <Audio name=\"audio\" value=\"$audio\"\
+  \ />\n</View>\n"

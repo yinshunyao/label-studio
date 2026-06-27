@@ -27,7 +27,13 @@ const isAdminRole = (user) => {
 const getTemplateId = (template) =>
   template?.template_key || template?.title || template?.name || "";
 
-const resolvePreviewImageUrl = (image) => {
+const resolvePreviewImageUrl = (image, previewImageUrl) => {
+  const apiPreview = String(previewImageUrl || "").trim();
+  if (apiPreview) {
+    if (apiPreview.startsWith("http://") || apiPreview.startsWith("https://")) return apiPreview;
+    const host = window.APP_SETTINGS?.hostname || "";
+    return `${host}${apiPreview.startsWith("/") ? apiPreview : `/${apiPreview}`}`;
+  }
   const raw = String(image || "").trim();
   if (!raw) return "/static/samples/sample.jpg";
   if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("/")) return raw;
@@ -69,9 +75,9 @@ export const AnnotationTemplateManagementPage = () => {
   );
 
   const previewImageUrl = useMemo(() => {
-    const base = resolvePreviewImageUrl(selectedTemplate?.image);
+    const base = resolvePreviewImageUrl(selectedTemplate?.image, selectedTemplate?.preview_image_url);
     return previewVersion ? `${base}${base.includes("?") ? "&" : "?"}v=${previewVersion}` : base;
-  }, [selectedTemplate?.image, previewVersion]);
+  }, [selectedTemplate?.image, selectedTemplate?.preview_image_url, previewVersion]);
 
   const templateTitleToChinese = useMemo(
     () => ({
@@ -455,6 +461,20 @@ export const AnnotationTemplateManagementPage = () => {
         throw new Error(data?.error || `预览图替换失败 (${response.status})`);
       }
       toast?.show({ message: data?.message || "预览图已替换", type: ToastType.success });
+      if (data?.image || data?.preview_image_url) {
+        const templateId = getTemplateId(selectedTemplate);
+        setTemplates((prev) =>
+          prev.map((item) =>
+            getTemplateId(item) === templateId
+              ? {
+                  ...item,
+                  ...(data.image ? { image: data.image } : {}),
+                  ...(data.preview_image_url ? { preview_image_url: data.preview_image_url } : {}),
+                }
+              : item,
+          ),
+        );
+      }
       setPreviewVersion(Date.now());
       await fetchTemplates();
     } catch (error) {
@@ -578,10 +598,13 @@ export const AnnotationTemplateManagementPage = () => {
               .mod({ prompts: activePanel === "prompts" })
               .toClassName()}
           >
-            {activePanel === "config" ? (
+            {activePanel === "config" ? loading ? (
+              <div className={rootClass.elem("loading").toClassName()}>加载中...</div>
+            ) : (
               <ConfigPage
                 key={selectedTemplateId || "system-template-empty"}
                 config={configSnapshot}
+                defaultMode="view"
                 project={virtualProject}
                 onUpdate={handleConfigUpdate}
                 onSelectTemplate={handleSelectTemplate}
@@ -637,7 +660,6 @@ export const AnnotationTemplateManagementPage = () => {
             <div className={rootClass.elem("modal-body").mod({ list: true }).toClassName()}>
               <TemplatesList
                 case="list"
-                hideFooter
                 selectedGroup={pickerGroup || selectedGroup}
                 selectedRecipe={selectedTemplate}
                 onSelectGroup={setPickerGroup}

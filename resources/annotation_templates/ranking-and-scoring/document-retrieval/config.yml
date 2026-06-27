@@ -1,0 +1,19 @@
+title: 文档检索
+type: community
+group: Ranking & Scoring
+image: /static/templates/covers/ranking-and-scoring/document-retrieval.png
+details: "<h1>选择与查询相关的文档</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>legal research, academic\
+  \ research, customer support, knowledge management, enterprise search, medical literature,\
+  \ patent search, compliance documents, technical documentation, regulatory research,\
+  \ due diligence, case law research</dd>\n  <dt>相关模型</dt>\n  <dd>information retrieval,\
+  \ semantic search, vector search, TF-IDF, BM25, dense retrieval</dd>\n  <dt>领域术语</dt>\n\
+  \  <dd>relevance ranking, search quality, precision and recall, retrieval evaluation,\
+  \ query matching</dd>\n</dl>\n"
+config: "<View>\n  <Text name=\"query\" value=\"$query\" />\n  <Header value=\"Select\
+  \ document related to the query:\" />\n  <View style=\"display: flex\">\n    <View\
+  \ style=\"width:50%\">\n      <Text name=\"text1\" value=\"$text1\" />\n      <Text\
+  \ name=\"text2\" value=\"$text2\" />\n      <Text name=\"text3\" value=\"$text3\"\
+  \ />\n    </View>\n    <View>\n      <Choices name=\"selection\" toName=\"query\"\
+  \ required=\"true\" choice=\"multiple\">\n        <Choice value=\"One\" />\n   \
+  \     <Choice value=\"Two\" />\n        <Choice value=\"Two\" />\n      </Choices>\n\
+  \    </View>\n  </View>\n</View>\n"

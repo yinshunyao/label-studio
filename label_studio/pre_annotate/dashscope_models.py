@@ -72,6 +72,26 @@ def _build_model_option(model_id: str) -> dict[str, str]:
     return {'value': model_id, 'label': model_id, 'group': group}
 
 
+def resolve_dashscope_compat_base_url(*, explicit: str | None = None) -> str | None:
+    """
+    解析 DashScope OpenAI 兼容接口 base URL（无尾部斜杠）。
+
+    优先级：显式参数 > DASHSCOPE_BASE_URL（客户 test_bailian.py 约定）>
+    DASHSCOPE_API_BASE（LiteLLM）> DASHSCOPE_COMPAT_BASE_URL > DEFAULT_MODELS_BASE_URL。
+    """
+    for candidate in (
+        explicit,
+        os.environ.get('DASHSCOPE_BASE_URL'),
+        os.environ.get('DASHSCOPE_API_BASE'),
+        os.environ.get('DASHSCOPE_COMPAT_BASE_URL'),
+        DEFAULT_MODELS_BASE_URL,
+    ):
+        value = (candidate or '').strip()
+        if value:
+            return value.rstrip('/')
+    return None
+
+
 def _parse_models_response(raw: bytes) -> list[str]:
     payload = json.loads(raw.decode('utf-8'))
     data = payload.get('data') or []
@@ -94,7 +114,9 @@ def fetch_dashscope_model_ids(
     if not key:
         raise ValueError('未配置 DASHSCOPE_API_KEY')
 
-    root = (base_url or os.environ.get('DASHSCOPE_COMPAT_BASE_URL') or DEFAULT_MODELS_BASE_URL).rstrip('/')
+    root = resolve_dashscope_compat_base_url(explicit=base_url)
+    if not root:
+        raise ValueError('未配置 DashScope 兼容接口 base URL')
     url = f'{root}/models'
     req = urllib.request.Request(
         url,
@@ -177,3 +199,11 @@ def list_preannotation_llm_models(
         _cache_payload = payload
         _cache_at = now
     return dict(payload)
+
+
+if __name__ == '__main__':
+    payload = list_preannotation_llm_models(force_refresh=True)
+    print(payload)
+    # 对话测试
+    print(payload['models'][0]['value'])
+

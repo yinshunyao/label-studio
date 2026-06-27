@@ -1,0 +1,30 @@
+title: 不使用 LLM 微调代理
+type: enterprise
+group: Chat
+order: 3
+image: /static/templates/covers/chat/chat_eval.png
+details: "<h1>通过扮演用户和助手来模拟多轮对话</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>LLM fine-tuning,\
+  \ agent training, human-written dialogue collection, tone and persona development,\
+  \ chatbot improvement, conversational AI training, brand voice development, dialogue\
+  \ simulation, interaction pattern learning</dd>\n  <dt>相关模型</dt>\n  <dd>LLM fine-tuning,\
+  \ conversational agents, dialogue models, persona-based systems</dd>\n  <dt>领域术语</dt>\n\
+  \  <dd>multi-turn conversations, human-written dialogs, tone and style, persona\
+  \ development, dialogue simulation, agent voice, brand alignment</dd>\n</dl>\n"
+config: "<View>\n  <Style>\n    .lsf-richtext__container.lsf-htx-richtext {\n    \
+  \  font-size: 16px !important;\n      line-height: 1.6;\n      padding-top: var(--spacing-tight);\n\
+  \      padding-bottom: var(--spacing-tight);\n      background-color: var(--color-accent-canteloupe-subtlest);\n\
+  \      color: var(--color-accent-canteloupe-bold);\n      border-radius: var(--corner-radius-medium);\n\
+  \      padding: var(--spacing-tight);\n      margin-bottom: var(--spacing-base);\n\
+  \      border: 1px solid var(--color-accent-canteloupe-subtle);\n  }\n    <!-- Remove\
+  \ excess height from the chat to allow space for instruction text -->\n    .htx-chat\
+  \ { \n      --excess-height: 275px;\n    \n      background-color: var(--color-neutral-background);\n\
+  \      border-radius: var(--corner-radius-medium);\n      border: 1px solid var(--color-neutral-border);\n\
+  \      padding-bottom: var(--spacing-tight);\n    }\n\n  </Style>\n  \n  <Text name=\"\
+  instructions\" value=\"$text\" />\n  \n  <Chat name=\"chat\" value=\"$chat\" toName=\"\
+  chat\"\n        minMessages=\"4\" \n        messageroles=\"user,assistant\"\n  \
+  \      editable=\"true\" />\n</View>\n\n<!-- {\n  \"data\": {\n    \"text\": \"\
+  Simulate a conversation between a curious customer ('user') and a helpful agent\
+  \ ('assistant'). Experiment with tone and personality—make the agent sound human,\
+  \ natural, and aligned with our brand voice. Try out different quirks (humor, warmth,\
+  \ brevity) while avoiding overly 'AI-ish' habits like excessive emojis, filler words,\
+  \ or generic phrases.\",\n    \"chat\": []\n  }\n} -->\n"

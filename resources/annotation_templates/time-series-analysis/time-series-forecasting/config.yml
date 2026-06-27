@@ -1,0 +1,27 @@
+title: 时间序列预测
+type: community
+group: Time Series Analysis
+image: /static/templates/covers/time-series-analysis/time-series-forecasting.png
+details: "<h1>为时间序列预测模型准备训练数据</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>stock prediction,\
+  \ financial markets, trading algorithms, price prediction, cryptocurrency, forex,\
+  \ market trends, algorithmic trading, IoT sensors, sensor data, predictive maintenance,\
+  \ equipment monitoring, energy consumption, smart grid, temperature monitoring,\
+  \ demand forecasting, sales prediction, inventory management, supply chain, resource\
+  \ planning, capacity planning, budget forecasting</dd>\n  <dt>相关模型</dt>\n  <dd>ARIMA,\
+  \ LSTM, Prophet, seasonal decomposition, trend analysis</dd>\n  <dt>领域术语</dt>\n\
+  \  <dd>CSV, Excel, XLS, Sheet, forecasting, time series analysis, trend analysis,\
+  \ seasonality, stationarity, autocorrelation, moving averages, regression analysis,\
+  \ predictive modeling, temporal patterns, data preprocessing</dd>\n</dl>\n"
+config: "<View>\n    <!-- Control tag for region labels -->\n    <Header value=\"\
+  Select predictable region spans in time series:\"/>\n    <TimeSeriesLabels name=\"\
+  predictable\" toName=\"stock\">\n        <Label value=\"Regions\" background=\"\
+  red\" />\n    </TimeSeriesLabels>\n\n    <!-- Object tag for time series data source\
+  \ -->\n    <TimeSeries name=\"stock\" valueType=\"url\" value=\"$csv\"\n       \
+  \         sep=\",\"\n                timeColumn=\"time\"\n                timeFormat=\"\
+  %Y-%m-%d %H:%M:%S.%f\"\n                timeDisplayFormat=\"%Y-%m-%d\"\n       \
+  \         overviewChannels=\"value\">\n\n        <Channel column=\"value\"\n   \
+  \              displayFormat=\",.1f\"\n                 strokeColor=\"#1f77b4\"\n\
+  \                 legend=\"Stock Value\"/>\n    </TimeSeries>\n    <Header value=\"\
+  Forecast next trend:\"/>\n    <Choices name=\"trend_forecast\" toName=\"stock\"\
+  >\n        <Choice value=\"Up\"/>\n        <Choice value=\"Down\"/>\n        <Choice\
+  \ value=\"Steady\"/>\n    </Choices>\n</View>\n"

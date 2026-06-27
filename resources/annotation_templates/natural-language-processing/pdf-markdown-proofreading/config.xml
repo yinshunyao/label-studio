@@ -1,0 +1,69 @@
+<View>
+  <Style>
+    .pdf-md-proofread {
+      display: grid;
+      grid-template-columns: minmax(420px, 1fr) minmax(480px, 1fr);
+      gap: 16px;
+      height: calc(100vh - 180px);
+      min-height: 640px;
+    }
+    .pdf-md-proofread__pane {
+      min-width: 0;
+      min-height: 0;
+      border: 1px solid var(--color-neutral-border, #e8e8e8);
+      border-radius: 8px;
+      background: var(--color-neutral-surface, #fff);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .pdf-md-proofread__header {
+      flex: 0 0 auto;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--color-neutral-border, #e8e8e8);
+      font-weight: 600;
+      color: var(--color-neutral-content, #1f1f1f);
+    }
+    .pdf-md-proofread__body {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 14px;
+    }
+    .pdf-md-proofread__markdown {
+      padding: 18px 22px 28px;
+    }
+    .pdf-md-proofread__status {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--color-neutral-border, #e8e8e8);
+      border-radius: 8px;
+      background: var(--color-neutral-background, #fafafa);
+    }
+  </Style>
+  <View className="pdf-md-proofread">
+    <View className="pdf-md-proofread__pane">
+      <View className="pdf-md-proofread__header">
+        <Header value="原始 PDF（只读对照）" size="4" />
+      </View>
+      <View className="pdf-md-proofread__body">
+        <Pdf name="source_pdf" value="$pdf" />
+      </View>
+    </View>
+    <View className="pdf-md-proofread__pane">
+      <View className="pdf-md-proofread__header">
+        <Header value="Markdown 阅读器预览" size="4" />
+      </View>
+      <View className="pdf-md-proofread__body pdf-md-proofread__markdown">
+        <Text name="markdown_source" value="$text" />
+      </View>
+    </View>
+  </View>
+  <View className="pdf-md-proofread__status">
+    <Header value="校对结论" size="4" />
+    <Choices name="proofread_status" toName="markdown_source" choice="single" showInline="true">
+      <Choice value="已校对，可提交" />
+      <Choice value="需返工重转" />
+    </Choices>
+  </View>
+</View>

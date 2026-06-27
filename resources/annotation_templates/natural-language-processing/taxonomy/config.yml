@@ -1,0 +1,16 @@
+title: 分类法
+type: community
+group: Natural Language Processing
+order: 4
+image: /static/templates/covers/natural-language-processing/taxonomy.png
+details: "<h1>多标签层次分类</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>product categorization, content\
+  \ organization, scientific classification, library science, e-commerce tagging,\
+  \ knowledge management, information architecture, data governance, research classification,\
+  \ regulatory taxonomy, medical coding</dd>\n  <dt>相关模型</dt>\n  <dd>hierarchical\
+  \ classification, multi-label classification, ontology mapping, knowledge graphs</dd>\n\
+  \  <dt>领域术语</dt>\n  <dd>NLP, category management, structured vocabularies, controlled\
+  \ vocabularies, classification schemes</dd>\n</dl>\n"
+config: "<View>\n  <Text name=\"text\" value=\"$text\"/>\n  <Taxonomy name=\"taxonomy\"\
+  \ toName=\"text\">\n    <Choice value=\"古菌\" />\n    <Choice value=\"细菌\" />\n \
+  \   <Choice value=\"真核生物\">\n      <Choice value=\"人类\" />\n      <Choice value=\"\
+  负鼠\" />\n      <Choice value=\"外星生物\" />\n    </Choice>\n  </Taxonomy>\n</View>\n"

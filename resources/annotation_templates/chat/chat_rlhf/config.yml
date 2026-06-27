@@ -1,0 +1,76 @@
+title: 评估用于 RLHF 的生产对话
+type: enterprise
+group: Chat
+order: 5
+image: /static/templates/covers/chat/chat_rlhf.png
+details: "<h1>将生产对话带入此模板，了解您的代理成功或失败的原因</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>RLHF data\
+  \ collection, production conversation analysis, agent improvement, user preference\
+  \ learning, failure analysis, success pattern identification, fine-tuning data generation,\
+  \ quality monitoring, real-world behavior evaluation, feedback collection</dd>\n\
+  \  <dt>相关模型</dt>\n  <dd>RLHF training, preference learning, conversation evaluation,\
+  \ quality metrics</dd>\n  <dt>领域术语</dt>\n  <dd>RLHF, human feedback, preference\
+  \ labels, conversation-level evaluation, per-message evaluation, production conversations,\
+  \ agent performance, success patterns</dd>\n</dl>\n"
+config: "<View>\n  <Style>\n    .chat {\n      border: 1px solid var(--color-neutral-border);\n\
+  \      padding: var(--spacing-tight);\n      border-radius: var(--corner-radius-medium);\n\
+  \      background-color: var(--color-neutral-background);\n    }\n    .evaluation\
+  \ {\n        border: 2px solid var(--color-accent-canteloupe-base);\n        background-color:\
+  \ var(--color-accent-canteloupe-subtlest);\n        color: var(--color-accent-canteloupe-bold);\n\
+  \        padding: var(--spacing-tight);\n        border-radius: var(--corner-radius-medium);\n\
+  \        margin-bottom: var(--spacing-base);\n    }\n    <!-- Choice text -->\n\
+  \    .evaluation span {\n        color: var(--color-accent-canteloupe-bold);\n \
+  \   }\n    <!-- Star rating -->\n    .evaluation .ant-rate-star.ant-rate-star-full\
+  \ span {\n      color: var(--color-accent-canteloupe-base);\n     }\n   \n    .overall-chat\
+  \ {\n       border-bottom: 1px solid var(--color-neutral-border);\n       margin-bottom:\
+  \ var(--spacing-base);\n    }\n    .instructions {\n       color: var(--color-accent-canteloupe-bold);\n\
+  \       background-color: var(--color-accent-canteloupe-subtlest);\n       padding:\
+  \ var(--spacing-tight);\n       border-radius: var(--corner-radius-medium);\n  \
+  \     border: 1px solid var(--color-accent-canteloupe-subtle);\n    }\n    <!--\
+  \ Allow enlarging the instruction text -->\n    .lsf-richtext__container.lsf-htx-richtext\
+  \ {\n      font-size: 16px !important;\n      line-height: 1.6;\n    }\n    \n \
+  \   <!-- Remove excess height from the chat to allow space for instruction text\
+  \ -->\n    .htx-chat { \n      --excess-height: 275px;\n      background-color:\
+  \ var(--color-neutral-background);\n    }\n  </Style>\n  <View style=\"display:\
+  \ flex; gap: var(--spacing-wide);\">\n    \n    <!-- Left: conversation -->\n  \
+  \  <View className=\"chat\" style=\"flex: 2;\">\n      <View className=\"instructions\"\
+  >\n        <Text name=\"instructions\" value=\"详细审查对话。 \n                      \
+  \                   在阅读过程中，点击单个消息以 \n                                         提供关于准确性、清晰度和意图的反馈。\"\
+  \ />\n      </View>\n      \n      <Chat name=\"chat\" value=\"$chat\" \n      \
+  \      minMessages=\"2\" \n            editable=\"false\" />\n    </View>\n\n  \
+  \  <!-- Right: conversation and message evaluation -->\n    <View style=\"flex:\
+  \ 1; display: flex; flex-direction: column;\" className=\"evaluation\">\n      \n\
+  \      <!-- Evaluate the whole conversation -->\n      <View className=\"overall-chat\"\
+  >\n        <Header size=\"4\">此对话的整体质量</Header>\n        <Rating name=\"rating\"\
+  \ toName=\"chat\" />\n        \n        <View style=\"padding-top: var(--spacing-base);\"\
+  >\n          <Text name=\"add_comment\" value=\"添加评论（可选）\" />\n          <TextArea\
+  \ name=\"conversation_comment\" toName=\"chat\" />\n        </View>\n      </View>\n\
+  \n      <!-- Per-message evaluation -->\n      <View style=\"flex: 1; overflow:\
+  \ auto;\">\n      \n        <!-- Only visible when no message is selected -->\n\
+  \        <View visibleWhen=\"no-region-selected\">\n          <Header value=\"点击消息进行评估\"\
+  \ size=\"3\"/>\n        </View>\n\n        <!-- Only visible when an assistant message\
+  \ is selected -->\n        <View visibleWhen=\"region-selected\" whenRole=\"assistant\"\
+  >\n          <Header value=\"响应准确性\"/>\n          <Rating name=\"assistant_response_accuracy\"\
+  \ toName=\"chat\" perRegion=\"true\" maxRating=\"5\" icon=\"star\"/>\n         \
+  \ \n          <Header value=\"相关性\"/>\n          <Choices name=\"relevance\" toName=\"\
+  chat\" perRegion=\"true\" >\n            <Choice value=\"高度相关\" />\n           \
+  \ <Choice value=\"有些相关\" />\n            <Choice value=\"不相关\" />\n          </Choices>\n\
+  \          \n          <Header value=\"正确性\"/>\n          <Choices name=\"correctness\"\
+  \ toName=\"chat\" perRegion=\"true\" >\n            <Choice value=\"准确且符合事实\" />\n\
+  \            <Choice value=\"大部分准确，有小问题\" />\n            <Choice value=\"包含重大错误\"\
+  \ />\n          </Choices>\n          \n          <Header value=\"语调\"/>\n     \
+  \     <Choices name=\"tone\" toName=\"chat\" perRegion=\"true\" choice=\"multiple\"\
+  \ >\n            <Choice value=\"过于正式\" />\n            <Choice value=\"过于随意\" />\n\
+  \            <Choice value=\"合适\" />\n          </Choices>\n          \n       \
+  \   <Header value=\"添加评论（可选）\"/>\n          <TextArea perRegion=\"true\" name=\"\
+  message_comment\" toName=\"chat\" />\n        </View>\n      </View>\n    </View>\n\
+  \  </View>\n</View>\n\n<!-- {\n  \"data\": {\n    \"text\": \"Review the conversation\
+  \ in detail. As you read through it, click on individual messages to provide feedback\
+  \ about accuracy, clarity, and intent.\",\n    \"chat\": [\n      {\n        \"\
+  role\": \"user\",\n        \"content\": \"I'm onboarding a new annotator. What are\
+  \ the first steps to ensure quality and speed?\"\n      },\n      {\n        \"\
+  role\": \"assistant\",\n        \"content\": \"Start by creating their account and\
+  \ assigning the Annotator role so permissions are scoped correctly. Add concise\
+  \ labeling instructions that appear before labeling. Use a small ground-truth set\
+  \ and require overlap (e.g., 2 annotators per task) with a reviewer to resolve disagreements.\
+  \ Enable comments so reviewers can leave precise, in-task feedback.\"\n      }\n\
+  \    ]\n  }\n} -->\n"

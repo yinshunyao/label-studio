@@ -652,7 +652,25 @@ def _get_model_health_startup_timeout_sec() -> float:
     return min(max(value, 5.0), 900.0)
 
 
-def _preload_model_for_start(service: ModelService, model_dir: Path, env: dict, log_path: Path):
+def _hint_for_yolo_preload_log(log_tail: str) -> str:
+    text = (log_tail or '').lower()
+    if 'libgl.so' in text or 'cannot open shared object file' in text and 'cv2' in text:
+        return (
+            '无桌面环境缺少 OpenCV 系统库。请在服务器执行: '
+            'apt install -y libgl1 libglib2.0-0 ；'
+            '或 pip uninstall -y opencv-python && pip install opencv-python-headless'
+        )
+    return ''
+
+
+def _preload_model_for_start(
+    service: ModelService,
+    model_dir: Path,
+    env: dict,
+    log_path: Path,
+    *,
+    python_executable=None,
+):
     """
     预加载模型权重，避免首次 predict 时才触发下载/初始化。
     目前主要覆盖 YOLO 的预训练模型场景。
@@ -670,8 +688,9 @@ def _preload_model_for_start(service: ModelService, model_dir: Path, env: dict, 
 
     model_filename = _resolve_yolo_model_filename(service.model_name or 'yolov8n', service.inference_task or '')
     timeout_sec = _get_model_preload_timeout_sec()
+    python_bin = str(python_executable or sys.executable)
     preload_cmd = [
-        sys.executable,
+        python_bin,
         '-c',
         (
             'import os,sys;'
@@ -726,6 +745,9 @@ def _preload_model_for_start(service: ModelService, model_dir: Path, env: dict, 
         elapsed = time.time() - preload_begin
         log_tail = _read_log_tail(log_path)
         details = f'模型预加载失败，退出码 {completed.returncode}: {model_filename}（elapsed={elapsed:.1f}s）'
+        headless_hint = _hint_for_yolo_preload_log(log_tail)
+        if headless_hint:
+            details = f'{details}。{headless_hint}'
         if log_tail:
             details = f'{details}；日志尾部: {log_tail}'
         raise RuntimeError(details)
@@ -755,9 +777,11 @@ def _prepare_service_runtime_files(instance: ModelService):
     runtime_dir = instance.get_runtime_dir()
     runtime_dir.mkdir(parents=True, exist_ok=True)
 
-    # 保留 models 目录中的历史权重缓存，避免每次重启都重新下载
+    # 保留 models、venv 目录，避免每次重启都重新下载权重或重装依赖
+    from .venv_runtime import PRESERVED_RUNTIME_DIR_NAMES
+
     for child in runtime_dir.iterdir():
-        if child.name == 'models':
+        if child.name in PRESERVED_RUNTIME_DIR_NAMES:
             continue
         if child.is_dir():
             shutil.rmtree(child, ignore_errors=True)
@@ -999,7 +1023,22 @@ def _start_model_service_response(service: ModelService, *, skip_preload: bool =
     )
     current_pythonpath = env.get('PYTHONPATH', '')
     env['PYTHONPATH'] = f"{ML_BACKEND_ROOT}:{current_pythonpath}" if current_pythonpath else str(ML_BACKEND_ROOT)
-    cmd = [sys.executable, str(wsgi_path), '-p', str(port)]
+
+    from .startup import PHASE_FAILED, PHASE_INSTALLING_DEPS, set_startup_phase
+    from .venv_runtime import ensure_service_venv
+
+    set_startup_phase(service, PHASE_INSTALLING_DEPS, '创建虚拟环境并安装依赖')
+    try:
+        python_executable = ensure_service_venv(service, service_dir, log_path)
+    except RuntimeError as exc:
+        message = str(exc)
+        _append_service_log(log_path, f'依赖环境准备失败: {message}')
+        service.mark_error(message)
+        set_startup_phase(service, PHASE_FAILED, message)
+        logger.warning('模型服务启动失败，依赖环境异常: id=%s, error=%s', service.id, message)
+        return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+
+    cmd = [str(python_executable), str(wsgi_path), '-p', str(port)]
 
     if skip_preload:
         _append_service_log(
@@ -1008,7 +1047,9 @@ def _start_model_service_response(service: ModelService, *, skip_preload: bool =
         )
     else:
         try:
-            _preload_model_for_start(service, model_dir, env, log_path)
+            _preload_model_for_start(
+                service, model_dir, env, log_path, python_executable=python_executable
+            )
         except RuntimeError as exc:
             message = str(exc)
             log_tail = _read_log_tail(log_path)

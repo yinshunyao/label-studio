@@ -465,46 +465,9 @@ export const ImportPage = ({
                     <div className="tips">
                       <b>重要提示：</b>
                       <ul className="mt-2 ml-4 list-disc font-normal">
-                        <li>
-                          由于{" "}
-                          <a
-                            href="https://labelstud.io/guide/tasks.html#Import-data-from-the-Label-Studio-UI"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="上传限制文档（在新标签页中打开）"
-                          >
-                            上传限制
-                          </a>
-                          ，我们推荐使用{" "}
-                          <a
-                            href="https://labelstud.io/guide/storage.html"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="云存储文档（在新标签页中打开）"
-                          >
-                            云存储
-                          </a>{" "}
-                          而不是直接上传。
-                        </li>
-                        <li>
-                          对于 PDF，请使用{" "}
-                          <a
-                            href="https://labelstud.io/templates/multi-page-document-annotation"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="多图像标注文档（在新标签页中打开）"
-                          >
-                            多图像标注
-                          </a>
-                          。JSONL 或 Parquet（仅企业版）文件需要云存储。
-                        </li>
-                        <li>
-                          查看文档以{" "}
-                          <a target="_blank" href="https://labelstud.io/guide/predictions.html" rel="noreferrer">
-                            导入预标注数据
-                          </a>
-                          。
-                        </li>
+                        <li>由于上传限制，推荐使用云存储而不是直接上传。</li>
+                        <li>对于 PDF，请使用多图像标注。JSONL 或 Parquet（仅企业版）文件需要云存储。</li>
+                        <li>可导入预标注数据以加速标注流程。</li>
                       </ul>
                     </div>
                   </div>

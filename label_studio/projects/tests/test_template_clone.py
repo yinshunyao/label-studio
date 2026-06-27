@@ -10,8 +10,8 @@ from projects.template_prompts import find_system_template_yaml, invalidate_temp
 
 
 class TestTemplateClone(TestCase):
-    @patch('projects.template_prompts.find_dir')
-    def test_clone_system_template_copies_dir_and_updates_title(self, mock_find_dir):
+    @patch('projects.template_prompts.get_annotation_templates_dir')
+    def test_clone_system_template_copies_dir_and_updates_title(self, mock_get_templates_dir):
         base = pathlib.Path.cwd() / f'test_template_clone_{uuid.uuid4().hex}'
         if base.exists():
             shutil.rmtree(base)
@@ -31,7 +31,7 @@ class TestTemplateClone(TestCase):
             encoding='utf-8',
         )
 
-        mock_find_dir.return_value = str(base / 'annotation_templates')
+        mock_get_templates_dir.return_value = str(base / 'annotation_templates')
         with override_settings(BASE_DIR=str(base)):
             invalidate_template_index_cache()
             payload = clone_system_template('demo-clone', 'Demo Clone 副本')
@@ -56,8 +56,8 @@ class TestTemplateClone(TestCase):
         self.assertEqual(cloned_config.get('title'), 'Demo Clone 副本')
         shutil.rmtree(base, ignore_errors=True)
 
-    @patch('projects.template_prompts.find_dir')
-    def test_clone_system_template_increments_copy_suffix(self, mock_find_dir):
+    @patch('projects.template_prompts.get_annotation_templates_dir')
+    def test_clone_system_template_increments_copy_suffix(self, mock_get_templates_dir):
         base = pathlib.Path.cwd() / f'test_template_clone_{uuid.uuid4().hex}'
         if base.exists():
             shutil.rmtree(base)
@@ -70,7 +70,7 @@ class TestTemplateClone(TestCase):
                 encoding='utf-8',
             )
 
-        mock_find_dir.return_value = str(base / 'annotation_templates')
+        mock_get_templates_dir.return_value = str(base / 'annotation_templates')
         with override_settings(BASE_DIR=str(base)):
             invalidate_template_index_cache()
             payload = clone_system_template('demo-clone', 'Second Copy')
@@ -79,8 +79,8 @@ class TestTemplateClone(TestCase):
         self.assertTrue((group_dir / 'demo-clone-copy-2').exists())
         shutil.rmtree(base, ignore_errors=True)
 
-    @patch('projects.template_prompts.find_dir')
-    def test_clone_system_template_rejects_empty_name(self, mock_find_dir):
+    @patch('projects.template_prompts.get_annotation_templates_dir')
+    def test_clone_system_template_rejects_empty_name(self, mock_get_templates_dir):
         base = pathlib.Path.cwd() / f'test_template_clone_{uuid.uuid4().hex}'
         source_dir = base / 'annotation_templates' / 'computer-vision' / 'demo-clone'
         source_dir.mkdir(parents=True)
@@ -88,7 +88,7 @@ class TestTemplateClone(TestCase):
             'title: Demo Clone\ngroup: Computer Vision\nconfig: "<View></View>"\n',
             encoding='utf-8',
         )
-        mock_find_dir.return_value = str(base / 'annotation_templates')
+        mock_get_templates_dir.return_value = str(base / 'annotation_templates')
         with override_settings(BASE_DIR=str(base)):
             invalidate_template_index_cache()
             with self.assertRaises(ValueError):

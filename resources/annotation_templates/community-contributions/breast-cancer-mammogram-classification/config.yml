@@ -1,0 +1,128 @@
+title: 乳腺癌乳腺X光片分类
+type: community
+group: Community Contributions
+image: /static/templates/community-contributions/breast-cancer-mammogram-classification.jpg
+details: <h1>乳腺癌乳腺X光片分类</h1>
+source_repo: https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/breast-cancer-mammogram-classification
+config: "<View>\n<!-- Template sourced from awesome-label-studio-config repository:\
+  \ https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/breast-cancer-mammogram-classification\
+  \ -->\n\n  <Style>\n    .mammogram-container {\n      padding: var(--spacing-600);\n\
+  \      box-shadow: 0 2px 8px rgba(var(--color-neutral-shadow-raw) / 0.15);\n   \
+  \   border-radius: var(--corner-radius-medium);\n      margin-bottom: var(--spacing-800);\n\
+  \    }\n    \n    .mammogram-grid {\n      display: grid;\n      grid-template-columns:\
+  \ 1fr 1fr;\n      grid-template-rows: 1fr 1fr;\n      grid-template-areas: \n  \
+  \      'left-cc right-cc'\n        'left-mlo right-mlo';\n      gap: var(--spacing-600);\n\
+  \      margin: var(--spacing-600) 0;\n      max-width: 1000px;\n      margin-left:\
+  \ auto;\n      margin-right: auto;\n    }\n    \n    .mammogram-view {\n      text-align:\
+  \ center;\n      border: 2px solid var(--color-neutral-border);\n      border-radius:\
+  \ var(--corner-radius-medium);\n      padding: var(--spacing-500);\n      background:\
+  \ var(--color-neutral-background);\n      transition: border-color 0.3s ease;\n\
+  \      min-height: 480px;\n      display: flex;\n      flex-direction: column;\n\
+  \    }\n    \n    .mammogram-view:hover {\n      border-color: var(--color-primary-border-subtle);\n\
+  \    }\n    \n    .left-cc { grid-area: left-cc; }\n    .right-cc { grid-area: right-cc;\
+  \ }\n    .left-mlo { grid-area: left-mlo; }\n    .right-mlo { grid-area: right-mlo;\
+  \ }\n    \n    .mammogram-image {\n      width: 100%;\n      height: 400px;\n  \
+  \    object-fit: contain;\n      border-radius: var(--corner-radius-small);\n  \
+  \    background: var(--color-neutral-background);\n    }\n    \n    .view-header\
+  \ {\n      font-size: var(--font-size-16);\n      font-weight: var(--font-weight-semibold);\n\
+  \      color: var(--color-neutral-content);\n      margin-bottom: var(--spacing-300);\n\
+  \      padding: var(--spacing-200) var(--spacing-300);\n      background: var(--color-neutral-surface);\n\
+  \      border: 1px solid var(--color-neutral-border-subtle);\n      border-radius:\
+  \ var(--corner-radius-small);\n      text-align: center;\n    }\n    \n    .instructions\
+  \ {\n      background: var(--color-primary-background);\n      padding: var(--spacing-500);\n\
+  \      border-radius: var(--corner-radius-medium);\n      border-left: 4px solid\
+  \ var(--color-primary-border);\n      margin-bottom: var(--spacing-600);\n     \
+  \ line-height: var(--line-height-body-medium);\n    }\n    \n    .instructions-header\
+  \ {\n      font-size: var(--font-size-16);\n      margin-bottom: var(--spacing-400);\n\
+  \      line-height: var(--line-height-body-medium);\n      color: var(--color-neutral-content);\n\
+  \    }\n    \n    .birads-legend {\n      background: var(--color-warning-background);\n\
+  \      color: var(--color-warning-content);\n      padding: var(--spacing-400);\n\
+  \      border-radius: var(--corner-radius-small);\n      border: 1px solid var(--color-warning-border-subtler);\n\
+  \      margin-top: var(--spacing-400);\n      font-size: var(--font-size-14);\n\
+  \      line-height: var(--line-height-body-small);\n    }\n    \n    .classification-section\
+  \ {\n      background: var(--color-neutral-background);\n      color: var(--color-neutral-content);\n\
+  \      padding: var(--spacing-600);\n      border-radius: var(--corner-radius-medium);\n\
+  \      box-shadow: 0 2px 4px rgba(var(--color-neutral-shadow-raw) / 0.1);\n    \
+  \  margin: var(--spacing-500) 0;\n      border: 1px solid var(--color-neutral-border-subtle);\n\
+  \    }\n  </Style>\n\n  <!-- Header for context -->\n  <Header value=\"Breast Cancer\
+  \ Mammogram Classification\" style=\"text-align: center; font-size: var(--font-size-24);\
+  \ color: var(--color-neutral-content); margin-bottom: var(--spacing-500);\" />\n\
+  \n  <!-- Instructions -->\n  <View className=\"instructions\">\n    <Header value=\"\
+  Please review the standard mammographic views (CC and MLO) of both breasts. Compare\
+  \ corresponding views (e.g., L-CC with R-CC). Label each breast individually, and\
+  \ report any findings.\" style=\"font-size: 16px; margin-bottom: 10px; height:auto;\"\
+  \ />\n    <View className=\"birads-legend\">\n      <Text name=\"birads_legend\"\
+  \ value=\"BI-RADS: 0 = Incomplete, 1 = Negative, 2 = Benign, 3 = Probably Benign,\
+  \ 4 = Suspicious, 5 = Highly Suggestive of Malignancy, 6 = Known Cancer\" />\n \
+  \   </View>\n  </View>\n\n  <!-- Mammogram Views Grid -->\n  <View className=\"\
+  mammogram-container\">\n    <View className=\"mammogram-grid\">\n      <!-- Left\
+  \ CC -->\n      <View className=\"mammogram-view left-cc\">\n        <Header value=\"\
+  Left CC\" className=\"view-header\" />\n        <Image name=\"left_cc\" value=\"\
+  $img1\" className=\"mammogram-image\" />\n      </View>\n      \n      <!-- Right\
+  \ CC -->\n      <View className=\"mammogram-view right-cc\">\n        <Header value=\"\
+  Right CC\" className=\"view-header\" />\n        <Image name=\"right_cc\" value=\"\
+  $img3\" className=\"mammogram-image\" />\n      </View>\n      \n      <!-- Left\
+  \ MLO -->\n      <View className=\"mammogram-view left-mlo\">\n        <Header value=\"\
+  Left MLO\" className=\"view-header\" />\n        <Image name=\"left_mlo\" value=\"\
+  $img2\" className=\"mammogram-image\" />\n      </View>\n      \n      <!-- Right\
+  \ MLO -->\n      <View className=\"mammogram-view right-mlo\">\n        <Header\
+  \ value=\"Right MLO\" className=\"view-header\" />\n        <Image name=\"right_mlo\"\
+  \ value=\"$img4\" className=\"mammogram-image\" />\n      </View>\n    </View>\n\
+  \  </View>\n\n  <!-- Left Breast Classification -->\n  <View className=\"classification-section\"\
+  >\n    <Header value=\"Left Breast: BI-RADS Classification\" style=\"font-size:\
+  \ var(--font-size-20); color: var(--color-neutral-content); margin-bottom: var(--spacing-400);\"\
+  \ />\n    <Choices name=\"birads_left\" toName=\"left_cc,right_cc,left_mlo,right_mlo\"\
+  \ choice=\"single\" required=\"true\">\n      <Choice value=\"0 - Incomplete\" />\n\
+  \      <Choice value=\"1 - Negative\" />\n      <Choice value=\"2 - Benign\" />\n\
+  \      <Choice value=\"3 - Probably Benign\" />\n      <Choice value=\"4 - Suspicious\
+  \ Abnormality\" />\n      <Choice value=\"5 - Highly Suggestive of Malignancy\"\
+  \ />\n      <Choice value=\"6 - Known Biopsy-Proven Malignancy\" />\n    </Choices>\n\
+  \n    <Header value=\"Left Breast: Density\" style=\"font-size: var(--font-size-16);\
+  \ color: var(--color-neutral-content-subtle); margin: var(--spacing-500) 0 var(--spacing-200)\
+  \ 0;\" />\n    <Choices name=\"density_left\" toName=\"left_cc,right_cc,left_mlo,right_mlo\"\
+  \ choice=\"single\">\n      <Choice value=\"A - Almost entirely fatty\" />\n   \
+  \   <Choice value=\"B - Scattered fibroglandular densities\" />\n      <Choice value=\"\
+  C - Heterogeneously dense\" />\n      <Choice value=\"D - Extremely dense\" />\n\
+  \    </Choices>\n\n    <Header value=\"Left Breast: Findings (Optional)\" style=\"\
+  font-size: var(--font-size-16); color: var(--color-neutral-content-subtle); margin:\
+  \ var(--spacing-500) 0 var(--spacing-200) 0;\" />\n    <Choices name=\"findings_left\"\
+  \ toName=\"left_cc,right_cc,left_mlo,right_mlo\" choice=\"multiple\">\n      <Choice\
+  \ value=\"Mass\" />\n      <Choice value=\"Calcifications\" />\n      <Choice value=\"\
+  Architectural Distortion\" />\n      <Choice value=\"Asymmetry\" />\n      <Choice\
+  \ value=\"Skin/Nipple Retraction\" />\n    </Choices>\n  </View>\n\n  <!-- Right\
+  \ Breast Classification -->\n  <View className=\"classification-section\">\n   \
+  \ <Header value=\"Right Breast: BI-RADS Classification\" style=\"font-size: var(--font-size-20);\
+  \ color: var(--color-neutral-content); margin-bottom: var(--spacing-400);\" />\n\
+  \    <Choices name=\"birads_right\" toName=\"left_cc,right_cc,left_mlo,right_mlo\"\
+  \ choice=\"single\" required=\"true\">\n      <Choice value=\"0 - Incomplete\" />\n\
+  \      <Choice value=\"1 - Negative\" />\n      <Choice value=\"2 - Benign\" />\n\
+  \      <Choice value=\"3 - Probably Benign\" />\n      <Choice value=\"4 - Suspicious\
+  \ Abnormality\" />\n      <Choice value=\"5 - Highly Suggestive of Malignancy\"\
+  \ />\n      <Choice value=\"6 - Known Biopsy-Proven Malignancy\" />\n    </Choices>\n\
+  \n    <Header value=\"Right Breast: Density\" style=\"font-size: var(--font-size-16);\
+  \ color: var(--color-neutral-content-subtle); margin: var(--spacing-500) 0 var(--spacing-200)\
+  \ 0;\" />\n    <Choices name=\"density_right\" toName=\"left_cc,right_cc,left_mlo,right_mlo\"\
+  \ choice=\"single\">\n      <Choice value=\"A - Almost entirely fatty\" />\n   \
+  \   <Choice value=\"B - Scattered fibroglandular densities\" />\n      <Choice value=\"\
+  C - Heterogeneously dense\" />\n      <Choice value=\"D - Extremely dense\" />\n\
+  \    </Choices>\n\n    <Header value=\"Right Breast: Findings (Optional)\" style=\"\
+  font-size: var(--font-size-16); color: var(--color-neutral-content-subtle); margin:\
+  \ var(--spacing-500) 0 var(--spacing-200) 0;\" />\n    <Choices name=\"findings_right\"\
+  \ toName=\"left_cc,right_cc,left_mlo,right_mlo\" choice=\"multiple\">\n      <Choice\
+  \ value=\"Mass\" />\n      <Choice value=\"Calcifications\" />\n      <Choice value=\"\
+  Architectural Distortion\" />\n      <Choice value=\"Asymmetry\" />\n      <Choice\
+  \ value=\"Skin/Nipple Retraction\" />\n    </Choices>\n  </View>\n\n  <!-- Additional\
+  \ Observations -->\n  <View className=\"classification-section\">\n    <Header value=\"\
+  Additional Observations / Notes (Optional)\" style=\"font-size: var(--font-size-20);\
+  \ color: var(--color-neutral-content); margin-bottom: var(--spacing-400);\" />\n\
+  \    <TextArea\n      name=\"notes\"\n      toName=\"left_cc,right_cc,left_mlo,right_mlo\"\
+  \n      rows=\"5\"\n      placeholder=\"Describe any notable findings, technical\
+  \ issues, or comparison to prior exams.\"\n      style=\"width: 100%; padding: var(--spacing-300);\
+  \ border: 2px solid var(--color-neutral-border); border-radius: var(--corner-radius-small);\
+  \ font-size: var(--font-size-14); background: var(--color-neutral-background); color:\
+  \ var(--color-neutral-content);\"\n    />\n  </View>\n</View>\n\n<!-- {\n  \"data\"\
+  : {\n    \"img1\": \"https://raw.githubusercontent.com/HumanSignal/awesome-label-studio-configs/refs/heads/main/label-configs/breast-cancer-mammogram-classification/assets/l-cc.png\"\
+  ,\n    \"img2\": \"https://raw.githubusercontent.com/HumanSignal/awesome-label-studio-configs/refs/heads/main/label-configs/breast-cancer-mammogram-classification/assets/r-cc.png\"\
+  ,\n    \"img3\": \"https://raw.githubusercontent.com/HumanSignal/awesome-label-studio-configs/refs/heads/main/label-configs/breast-cancer-mammogram-classification/assets/l-mlo.png\"\
+  ,\n    \"img4\": \"https://raw.githubusercontent.com/HumanSignal/awesome-label-studio-configs/refs/heads/main/label-configs/breast-cancer-mammogram-classification/assets/r-mlo.png\"\
+  \n  }\n}\n-->\n"

@@ -17,8 +17,8 @@ class TestTemplatePreviewReplace(TestCase):
     def setUp(self):
         invalidate_template_index_cache()
 
-    @patch('projects.template_prompts.find_dir')
-    def test_replace_template_preview_writes_all_static_roots(self, mock_find_dir):
+    @patch('projects.template_prompts.get_annotation_templates_dir')
+    def test_replace_template_preview_writes_all_static_roots(self, mock_get_templates_dir):
         slug = f'demo-replace-{uuid.uuid4().hex}'
         base = pathlib.Path.cwd() / f'test_template_replace_{uuid.uuid4().hex}'
         if base.exists():
@@ -36,7 +36,7 @@ class TestTemplatePreviewReplace(TestCase):
             encoding='utf-8',
         )
 
-        mock_find_dir.return_value = str(base / 'annotation_templates')
+        mock_get_templates_dir.return_value = str(base / 'annotation_templates')
 
         class Uploaded:
             name = 'preview.png'
@@ -59,8 +59,8 @@ class TestTemplatePreviewReplace(TestCase):
         self.assertIn('preview_image_url', payload)
         shutil.rmtree(base, ignore_errors=True)
 
-    @patch('projects.template_prompts.find_dir')
-    def test_replace_does_not_modify_shared_sample_jpg(self, mock_find_dir):
+    @patch('projects.template_prompts.get_annotation_templates_dir')
+    def test_replace_does_not_modify_shared_sample_jpg(self, mock_get_templates_dir):
         slug = f'demo-shared-{uuid.uuid4().hex}'
         base = pathlib.Path.cwd() / f'test_template_replace_{uuid.uuid4().hex}'
         templates_root = base / 'annotation_templates' / 'natural-language-processing' / slug
@@ -78,7 +78,7 @@ class TestTemplatePreviewReplace(TestCase):
             encoding='utf-8',
         )
 
-        mock_find_dir.return_value = str(base / 'annotation_templates')
+        mock_get_templates_dir.return_value = str(base / 'annotation_templates')
 
         class Uploaded:
             name = 'preview.jpg'
@@ -101,8 +101,8 @@ class TestTemplatePreviewReplace(TestCase):
         self.assertIn(f'/static/{expected_rel}', updated)
         shutil.rmtree(base, ignore_errors=True)
 
-    @patch('projects.template_prompts.find_dir')
-    def test_preview_image_api_reads_local_preview(self, mock_find_dir):
+    @patch('projects.template_prompts.get_annotation_templates_dir')
+    def test_preview_image_api_reads_local_preview(self, mock_get_templates_dir):
         slug = f'demo-preview-api-{uuid.uuid4().hex}'
         base = pathlib.Path.cwd() / f'test_template_replace_{uuid.uuid4().hex}'
         templates_root = base / 'annotation_templates' / 'computer-vision' / slug
@@ -116,7 +116,7 @@ class TestTemplatePreviewReplace(TestCase):
         )
         (templates_root / 'preview.png').write_bytes(b'local-preview')
 
-        mock_find_dir.return_value = str(base / 'annotation_templates')
+        mock_get_templates_dir.return_value = str(base / 'annotation_templates')
 
         with override_settings(BASE_DIR=str(base), STATIC_DIR=str(base / 'static'), STATIC_ROOT=str(base / 'static_build')):
             preview_path, content_type = get_template_preview_image_for_serve(slug)

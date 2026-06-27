@@ -10,7 +10,7 @@ import shutil
 from datetime import datetime
 
 import yaml
-from core.utils.io import find_dir, iter_annotation_template_configs, read_yaml
+from core.utils.io import get_annotation_templates_dir, iter_annotation_template_configs, read_yaml
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
@@ -408,7 +408,7 @@ def replace_template_preview(template_id: str, uploaded_file) -> dict:
 
 def sync_template_previews_to_static(templates_root: pathlib.Path | None = None) -> int:
     """将各模板目录下的 preview.* 同步到 yaml.image 指向的全部 static 根目录。"""
-    root = templates_root or pathlib.Path(find_dir('annotation_templates')).resolve()
+    root = templates_root or pathlib.Path(get_annotation_templates_dir()).resolve()
     synced = 0
     for config_file in iter_annotation_template_configs(root):
         template_config = read_yaml(config_file) or {}
@@ -431,7 +431,7 @@ def sync_template_previews_to_static(templates_root: pathlib.Path | None = None)
 
 def sync_static_previews_to_local(templates_root: pathlib.Path | None = None) -> int:
     """导入后：模板目录无 preview.* 时，从 static/image 回写本地 preview.*。"""
-    root = templates_root or pathlib.Path(find_dir('annotation_templates')).resolve()
+    root = templates_root or pathlib.Path(get_annotation_templates_dir()).resolve()
     restored = 0
     for config_file in iter_annotation_template_configs(root):
         template_config = read_yaml(config_file) or {}
@@ -496,7 +496,7 @@ def finalize_imported_template_previews(templates_root: pathlib.Path | None = No
     """
     导入后修复预览图：规范化 yaml.image，并确保本地 preview.* 与全部 static 根目录资源一致。
     """
-    root = templates_root or pathlib.Path(find_dir('annotation_templates')).resolve()
+    root = templates_root or pathlib.Path(get_annotation_templates_dir()).resolve()
     repaired = 0
     for config_file in iter_annotation_template_configs(root):
         template_config = read_yaml(config_file) or {}

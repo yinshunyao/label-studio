@@ -62,6 +62,46 @@ def find_dir(directory):
     return find_node('label_studio', directory, 'dir')
 
 
+def get_annotation_templates_dir() -> str:
+    """
+    系统标注模板根目录（annotation_templates）。
+
+    优先级：
+    1. settings.ANNOTATION_TEMPLATES_DIR（或环境变量 ANNOTATION_TEMPLATES_DIR）
+    2. settings.ANNOTATION_RESOURCES_DIR / annotation_templates
+    3. 代码包内 label_studio/annotation_templates（与旧版本一致）
+    """
+    from django.conf import settings
+
+    explicit = getattr(settings, 'ANNOTATION_TEMPLATES_DIR', None)
+    if explicit:
+        path = good_path(explicit)
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    resources_root = getattr(settings, 'ANNOTATION_RESOURCES_DIR', None)
+    if resources_root:
+        path = good_path(os.path.join(resources_root, 'annotation_templates'))
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    return find_dir('annotation_templates')
+
+
+def get_annotation_template_groups_file() -> str:
+    """groups.txt：与外置/包内模板目录一致，不再混读两个来源。"""
+    groups_file = os.path.join(get_annotation_templates_dir(), 'groups.txt')
+    if os.path.isfile(groups_file):
+        return groups_file
+
+    from django.conf import settings
+
+    if getattr(settings, 'ANNOTATION_TEMPLATES_DIR', None) or getattr(settings, 'ANNOTATION_RESOURCES_DIR', None):
+        return groups_file
+
+    return find_file(os.path.join('annotation_templates', 'groups.txt'))
+
+
 @contextmanager
 def get_temp_file():
     fd, path = mkstemp()

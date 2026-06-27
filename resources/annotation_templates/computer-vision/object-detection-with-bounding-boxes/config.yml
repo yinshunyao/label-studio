@@ -1,0 +1,15 @@
+title: 使用边界框进行目标检测
+type: community
+group: Computer Vision
+order: 3
+image: /static/templates/covers/computer-vision/object-detection-with-bounding-boxes.png
+details: "<h1>在对象周围绘制边界框</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>autonomous driving, self\
+  \ driving cars, traffic monitoring, aviation, flight tracking, airport security,\
+  \ surveillance, security cameras, retail analytics, inventory management, warehouse\
+  \ automation, logistics, fleet management, pedestrian detection, obstacle detection,\
+  \ license plate detection, baggage screening, quality control, defect detection,\
+  \ medical imaging</dd>\n  <dt>相关模型</dt>\n  <dd>YOLO, R-CNN, SSD, Faster R-CNN, RetinaNet,\
+  \ FCOS</dd>\n  <dt>领域术语</dt>\n  <dd>bbox</dd>\n</dl>\n"
+config: "<View>\n  <Image name=\"image\" value=\"$image\"/>\n  <RectangleLabels name=\"\
+  label\" toName=\"image\">\n    <Label value=\"飞机\" background=\"green\"/>\n    <Label\
+  \ value=\"汽车\" background=\"blue\"/>\n  </RectangleLabels>\n</View>\n"

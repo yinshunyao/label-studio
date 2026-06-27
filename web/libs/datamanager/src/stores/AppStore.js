@@ -640,7 +640,14 @@ export const AppStore = types
         },
       });
 
-      self.users.push(...list);
+      if (!Array.isArray(list) || list.length === 0) return;
+
+      const existingIds = new Set(self.users.map((user) => user.id));
+      const newUsers = list.filter((user) => user?.id != null && !existingIds.has(user.id));
+
+      if (newUsers.length > 0) {
+        self.users.push(...newUsers);
+      }
     }),
 
     fetchData: flow(function* ({ isLabelStream } = {}) {
@@ -650,12 +657,14 @@ export const AppStore = types
 
       self.viewsStore.fetchColumns();
 
-      const requests = [self.fetchProject()];
+      const projectFetched = yield self.fetchProject();
 
-      // Only fetch all users if not disabled globally
+      // 须在加载任务列表前完成用户列表拉取，否则 annotators 的 User 引用会在渲染时解析失败
       if (!isFF(FF_DISABLE_GLOBAL_USER_FETCHING)) {
-        requests.push(self.fetchUsers());
+        yield self.fetchUsers();
       }
+
+      const requests = [];
 
       if (!isLabelStream || (self.project?.show_annotation_history && task)) {
         if (self.SDK.settings?.onlyVirtualTabs && self.project?.show_annotation_history && !task) {
@@ -689,7 +698,9 @@ export const AppStore = types
         requests.push(self.viewsStore.fetchSingleTab(tab, selectedItems ?? {}));
       }
 
-      const [projectFetched] = yield Promise.all(requests);
+      if (requests.length > 0) {
+        yield Promise.all(requests);
+      }
 
       if (projectFetched) {
         self.resolveURLParams();

@@ -27,6 +27,7 @@ import {
 } from "../../../utils/classificationQuickLabel";
 import { inject } from "mobx-react";
 import { formatGridLockBadge } from "../../../utils/gridBatchLock";
+import { useQualityCheckRejectPrompt } from "../../../hooks/useQualityCheckRejectPrompt";
 
 const NO_IMAGE_CELL_HEIGHT = 250;
 const CELL_HEADER_HEIGHT = 32;
@@ -108,35 +109,40 @@ export const GridHeader = gridHeaderInjector(
   const fileQualityStatus = qualityStatus.status || qualityStatus.file_status || "pending";
 
   const [processing, setProcessing] = useState(false);
+  const { requestReject, rejectModal } = useQualityCheckRejectPrompt(projectId, store?.project);
 
-  // 处理质检操作
-  const handleQualityCheck = useCallback(
-    async (action) => {
-      // 必须检查 task.task_status，只有为 QUALITY_CHECKING 或 RECHECK 时才允许操作
+  const executeQualityCheck = useCallback(
+    async (action, rejectReason = "") => {
       if ((!isQualityInspector && !isQualityCheckMode) || !isTaskInQualityCheckState || processing) return;
 
       setProcessing(true);
       try {
-        const projectId = view?.root?.project?.id;
-        if (!projectId) return;
+        const currentProjectId = view?.root?.project?.id;
+        if (!currentProjectId) return;
 
         const api = window.APP_SETTINGS?.hostname || "";
-        const response = await fetch(`${api}/api/tasks-center/${projectId}/files/${row.id}/quality-check/`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
+        const pageSearch =
+          typeof window !== "undefined" && window.location.search ? window.location.search : "";
+        const response = await fetch(
+          `${api}/api/tasks-center/${currentProjectId}/files/${row.id}/quality-check/${pageSearch}`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            credentials: "include",
+            body: JSON.stringify({
+              action,
+              reject_reason: action === "reject" ? rejectReason : "",
+            }),
           },
-          credentials: "include",
-          body: JSON.stringify({ action }),
-        });
+        );
 
         if (response.ok) {
-          const data = await response.json();
           // 操作成功后，同时勾选该文件
           if (!isSelected) {
             onSelect?.(row.id);
           }
-          // 刷新数据
           view?.dataStore?.reload();
         } else {
           const error = await response.json();
@@ -149,7 +155,29 @@ export const GridHeader = gridHeaderInjector(
         setProcessing(false);
       }
     },
-    [isQualityInspector, isQualityCheckMode, isTaskInQualityCheckState, processing, row.id, view, isSelected, onSelect],
+    [
+      isQualityInspector,
+      isQualityCheckMode,
+      isTaskInQualityCheckState,
+      processing,
+      row.id,
+      view,
+      isSelected,
+      onSelect,
+    ],
+  );
+
+  const handleQualityCheck = useCallback(
+    (action) => {
+      if (action === "reject") {
+        requestReject((rejectReason) => {
+          executeQualityCheck("reject", rejectReason);
+        });
+        return;
+      }
+      executeQualityCheck(action);
+    },
+    [executeQualityCheck, requestReject],
   );
 
   return (
@@ -237,6 +265,7 @@ export const GridHeader = gridHeaderInjector(
           </Button>
         </Space>
       )}
+      {rejectModal}
     </div>
   );
   }),

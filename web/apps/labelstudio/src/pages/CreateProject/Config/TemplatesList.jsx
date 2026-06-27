@@ -3,8 +3,6 @@ import { Spinner } from "../../../components";
 import { useAPI } from "../../../providers/ApiProvider";
 import { cn } from "../../../utils/bem";
 import "./Config.scss";
-import { IconInfo } from "@humansignal/icons";
-
 const listClass = cn("templates-list");
 
 /** 与接口返回的 group 键一致；浏览模板侧栏不展示这些分类 */
@@ -80,7 +78,6 @@ export const TemplatesList = ({
   templates: externalTemplates,
   groups: externalGroups,
   groupsLabels: externalGroupsLabels,
-  hideFooter = false,
 }) => {
   const [groups, setGroups] = React.useState(externalGroups ?? []);
   const [groupsLabels, setGroupsLabels] = React.useState(externalGroupsLabels ?? []);
@@ -146,18 +143,6 @@ export const TemplatesList = ({
           onCloneRecipe={onCloneRecipe}
         />
       </main>
-      {!hideFooter && (
-        <footer className="flex items-center justify-center gap-1">
-          <IconInfo className={listClass.elem("info-icon")} width="20" height="20" />
-          <span>
-            查看文档以{" "}
-            <a href="https://labelstud.io/guide" target="_blank" rel="noreferrer">
-              贡献模板
-            </a>
-            。
-          </span>
-        </footer>
-      )}
     </div>
   );
 };

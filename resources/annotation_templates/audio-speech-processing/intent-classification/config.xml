@@ -1,0 +1,50 @@
+<View>
+  <Labels name="labels" toName="audio">
+    <Label value="分段" />
+  </Labels>
+
+  <Audio name="audio" value="$audio"/>
+
+  <Choices name="intent" toName="audio" perRegion="true" required="true">
+    <Choice value="问题" />
+    <Choice value="请求" />
+    <Choice value="满意" />
+    <Choice value="感兴趣" />
+    <Choice value="不满意" />
+  </Choices>
+</View>
+
+<!-- { "data": {"audio": "/static/samples/game.wav"},
+ "annotations": [{
+"result": [
+    {
+        "original_length": 3.77437641723356,
+        "value": {
+            "start": 0.9230468290051922,
+            "end": 3.255952855737493,
+            "labels": [
+                "Segment"
+            ]
+        },
+        "id": "wavesurfer_ehuml5fu82",
+        "from_name": "labels",
+        "to_name": "audio",
+        "type": "labels"
+    },
+    {
+        "original_length": 3.77437641723356,
+        "value": {
+            "start": 0.9230468290051922,
+            "end": 3.255952855737493,
+            "choices": [
+                "Question"
+            ]
+        },
+        "id": "wavesurfer_ehuml5fu82",
+        "from_name": "intent",
+        "to_name": "audio",
+        "type": "choices"
+    }
+]
+}]
+} -->

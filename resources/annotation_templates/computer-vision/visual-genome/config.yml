@@ -1,0 +1,30 @@
+title: 视觉基因组
+type: community
+group: Computer Vision
+image: /static/templates/covers/computer-vision/visual-genome.png
+details: "<h1>标注不同的描述特征</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>scene understanding, visual\
+  \ reasoning, computer vision research, multimodal AI, robotics training, autonomous\
+  \ systems, visual question answering, image captioning, visual relationship detection,\
+  \ scene graph generation, complex scene analysis</dd>\n  <dt>相关模型</dt>\n  <dd>region\
+  \ detection, attribute classification, relationship extraction, structured scene\
+  \ representation</dd>\n  <dt>领域术语</dt>\n  <dd>scene graphs, visual knowledge, spatial\
+  \ relationships, object interactions, contextual understanding</dd>\n</dl>\n"
+config: "<View>\n  <View style=\"display: flex; flex-wrap: wrap;\">\n    <View className=\"\
+  label-column\">\n      <Header value=\"区域\"/>\n      <RectangleLabels name=\"regions\"\
+  \ toName=\"image\" value=\"$regions\"/>\n  </View>\n    <View className=\"label-column\"\
+  >\n      <Header value=\"属性\"/>\n    <RectangleLabels name=\"attributes\" toName=\"\
+  image\" value=\"$attributes\"/>\n    </View>\n    <View className=\"label-column\"\
+  >\n      <Header value=\"关系\"/>\n    <RectangleLabels name=\"relationships\" toName=\"\
+  image\" value=\"$relationships\"/>\n    </View>\n \n  </View>\n  <Image name=\"\
+  image\" value=\"$image\"/>\n  <Style>\n  .label-column .lsf-labels {\n    display:\
+  \ flex;\n    flex-direction: column;\n    align-items: flex-start;\n  }\n  </Style>\n\
+  </View>\n<!-- { \"data\": {\n  \"image\": \"https://htx-pub.s3.amazonaws.com/templates/visual-genome/panda.jpeg\"\
+  ,\n  \"regions\": [{\n    \"value\": \"panda bear holding something in it's paw\"\
+  \n  }, {\n    \"value\": \"trees behind the panda out of focus\"\n  }, {\n     \
+  \ \"value\": \"piece of bamboo in panda's paw\"\n    }, {\n      \"value\": \"bamboo\
+  \ next to panda\"\n    }, {\n      \"value\": \"the panda is cute\"\n    }],\n \
+  \ \"attributes\": [{\n    \"value\": \"markings is black\"\n  }, {\n    \"value\"\
+  : \"nose is black\"\n  }, {\n    \"value\": \"face is round\"\n  }, {\n      \"\
+  value\": \"wood is round\"\n    }],\n  \"relationships\": [{\n    \"value\": \"\
+  hole ON log\"\n  }, {\n    \"value\": \"tree BEHIND bear\"\n  }, {\n      \"value\"\
+  : \"mouth OF panda\"\n    }]\n}}-->\n"

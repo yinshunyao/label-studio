@@ -1,0 +1,29 @@
+title: 信号质量
+type: community
+group: Time Series Analysis
+image: /static/templates/covers/time-series-analysis/signal-quality.png
+details: "<h1>评估信号质量</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>Industrial equipment, medical\
+  \ device monitoring, telecommunications, audio signal processing, vibration analysis,\
+  \ environmental monitoring, power systems, automotive diagnostics, aerospace, manufacturing\
+  \ quality control, predictive maintenance, IoT sensor monitoring</dd>\n  <dt>相关模型</dt>\n\
+  \  <dd>signal-to-noise ratio, data quality assessment, sensor validation, signal\
+  \ integrity</dd>\n  <dt>领域术语</dt>\n  <dd>CSV, Excel, XLS, Sheet, signal degradation,\
+  \ noise detection, data reliability, measurement quality, sensor calibration</dd>\n\
+  </dl>\n"
+config: "<View>\n    <!-- No region selected section -->\n    <View visibleWhen=\"\
+  no-region-selected\"\n          style=\"height:120px\">\n\n        <!-- Control\
+  \ tag for region labels -->\n        <TimeSeriesLabels name=\"label\" toName=\"\
+  ts\">\n            <Label value=\"Region\" background=\"#5b5\"/>\n        </TimeSeriesLabels>\n\
+  \    </View>\n\n    <!-- Region selected section with choices and rating -->\n \
+  \   <View visibleWhen=\"region-selected\" style=\"height:120px\">\n\n        <!--\
+  \ Per region Rating -->\n        <Rating name=\"rating\" toName=\"ts\"\n       \
+  \         maxRating=\"10\" icon=\"star\"\n                perRegion=\"true\"/>\n\
+  \        <!-- Per region Choices  -->\n        <Choices name=\"choices\" toName=\"\
+  ts\"\n                 showInline=\"true\" required=\"true\"\n                 perRegion=\"\
+  true\">\n            <Choice value=\"Good\"/>\n            <Choice value=\"Medium\"\
+  />\n            <Choice value=\"Poor\"/>\n        </Choices>\n    </View>\n\n  \
+  \  <!-- Object tag for time series data source -->\n    <TimeSeries name=\"ts\"\
+  \ valueType=\"url\" value=\"$csv\"\n                sep=\",\" timeColumn=\"time\"\
+  >\n        <Channel column=\"signal_1\"\n                 strokeColor=\"#17b\" legend=\"\
+  Signal 1\"/>\n        <Channel column=\"signal_2\"\n                 strokeColor=\"\
+  #f70\" legend=\"Signal 2\"/>\n    </TimeSeries>\n</View>\n"

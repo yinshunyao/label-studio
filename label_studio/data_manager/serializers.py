@@ -532,7 +532,7 @@ class DataManagerTaskSerializer(TaskSerializer):
             logger.warning(f"Failed to get task_status for task {obj.id}: {e}")
             ret['task_status'] = None
         
-        # 添加质检人字段：返回所有质检员的用户ID列表（与 annotators 格式一致）
+        # 添加质检人字段：返回嵌入用户详情的 assignee 列表（与 annotators 格式一致）
         # 顺序质检模式从 quality_check_records 收集，并行质检从 quality_status.checked_by 获取
         try:
             inspector_ids = []
@@ -549,7 +549,7 @@ class DataManagerTaskSerializer(TaskSerializer):
                 checked_by_id = quality_status.get('checked_by')
                 if checked_by_id:
                     inspector_ids = [checked_by_id]
-            ret['quality_inspector'] = inspector_ids
+            ret['quality_inspector'] = self._embed_assignee_users(inspector_ids)
         except Exception as e:
             import logging
             logger = logging.getLogger(__name__)
@@ -608,6 +608,57 @@ class DataManagerTaskSerializer(TaskSerializer):
     def get_updated_by(obj):
         return [{'user_id': obj.updated_by_id}] if obj.updated_by_id else []
 
+    @staticmethod
+    def _assignee_user_payload(user, **extra):
+        """Return embedded user fields for DataManager Assignee columns (MST)."""
+        last_activity = getattr(user, 'last_activity_cached', None)
+        payload = {
+            'user_id': user.id,
+            'id': user.id,
+            'first_name': user.first_name or '',
+            'last_name': user.last_name or '',
+            'username': user.username or '',
+            'email': user.email or '',
+            'last_activity': last_activity.isoformat() if last_activity else '',
+            'avatar': user.avatar_url if hasattr(user, 'avatar_url') else None,
+            'initials': user.get_initials(False) if hasattr(user, 'get_initials') else '',
+        }
+        payload.update(extra)
+        return payload
+
+    def _embed_assignee_users(self, user_ids, **extra):
+        """Resolve user ids to embedded assignee objects for DataManager MST columns."""
+        if not user_ids:
+            return []
+        if isinstance(user_ids, str):
+            user_ids = [int(v) for v in user_ids.split(',')]
+
+        ordered_ids = []
+        seen = set()
+        for uid in user_ids:
+            if uid is not None and uid not in seen:
+                ordered_ids.append(uid)
+                seen.add(uid)
+        if not ordered_ids:
+            return []
+
+        users_qs = User.objects.filter(id__in=ordered_ids)
+        request = self.context.get('request') if hasattr(self, 'context') else None
+        active_org_id = getattr(getattr(request, 'user', None), 'active_organization_id', None)
+        if active_org_id:
+            users_qs = users_qs.filter(
+                Q(active_organization_id=active_org_id) | Q(organizations__id=active_org_id)
+            ).distinct()
+        users_qs = users_qs.filter(Q(is_active=True) | Q(email__endswith='@system.local'))
+        users_by_id = {user.id: user for user in users_qs}
+
+        result = []
+        for uid in ordered_ids:
+            user = users_by_id.get(uid)
+            if user is not None:
+                result.append(self._assignee_user_payload(user, **extra))
+        return result
+
     def get_annotators(self, obj):
         if not hasattr(obj, 'annotators'):
             return []
@@ -623,19 +674,7 @@ class DataManagerTaskSerializer(TaskSerializer):
         if not annotators:
             return []
 
-        # 仅返回有效用户；同时允许系统预标注用户（@system.local）在列表中展示
-        users_qs = User.objects.filter(id__in=annotators)
-        request = self.context.get('request') if hasattr(self, 'context') else None
-        active_org_id = getattr(getattr(request, 'user', None), 'active_organization_id', None)
-        if active_org_id:
-            users_qs = users_qs.filter(
-                Q(active_organization_id=active_org_id) | Q(organizations__id=active_org_id)
-            ).distinct()
-        users_qs = users_qs.filter(Q(is_active=True) | Q(email__endswith='@system.local'))
-        valid_user_ids = set(users_qs.values_list('id', flat=True))
-
-        filtered = [uid for uid in annotators if uid in valid_user_ids]
-        return filtered
+        return self._embed_assignee_users(annotators, annotated=True)
 
     def get_annotations_ids(self, task):
         return self._pretty_results(task, 'annotations_ids', unique=True)

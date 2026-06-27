@@ -134,7 +134,7 @@ class AnnotationSubmittedTransition(ModelChangeTransition):
             StateManager.execute_transition(entity=task, transition_name='task_completed', user=context.current_user)
 
         # Update project state based on task changes
-        update_project_state_after_task_change(project, user=context.current_user)
+        update_project_state_after_task_change(task.project, user=context.current_user)
 
 
 @register_state_transition(

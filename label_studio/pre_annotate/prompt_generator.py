@@ -858,3 +858,12 @@ def validate_pre_annotate_config(project) -> Optional[str]:
         return service_error
     
     return None
+
+if __name__ == '__main__':
+    # 只测试提示词生成
+    label_config = """
+    <RectangleLabels name="label" toName="image">
+        <Label value="label1" />
+    </RectangleLabels>
+    """
+    generate_system_prompt(label_config)

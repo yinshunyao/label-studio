@@ -1,0 +1,11 @@
+title: PDF分类
+type: community
+group: Structured Data Parsing
+image: /static/templates/covers/structured-data-parsing/pdf-classification.png
+details: <h1>对PDF文档进行分类</h1>
+config: "<View>\n  <Header value=\"Rate this article\"/>\n  <Rating name=\"rating\"\
+  \ toName=\"pdf\" maxRating=\"10\" icon=\"star\" size=\"medium\" />\n\n  <Choices\
+  \ name=\"choices\" choice=\"single-radio\" toName=\"pdf\" showInline=\"true\">\n\
+  \    <Choice value=\"Important article\"/>\n    <Choice value=\"Yellow press\"/>\n\
+  \  </Choices>\n  <Pdf name=\"pdf\" value=\"$pdf\"/>\n</View>\n\n\n<!-- {\n  \"data\"\
+  : {\n    \"pdf\": \"/static/samples/sample.pdf\"\n  }\n} -->\n"

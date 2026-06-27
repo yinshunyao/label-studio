@@ -1,0 +1,19 @@
+  <View>
+    <RectangleLabels name="rectangles" toName="pdf" showInline="true">
+      <Label value="标题" background="green" />
+      <Label value="日期" background="blue" />
+      <Label value="作者" background="gold"/>
+      <Label value="组织" background="pink"/>
+      <Label value="金额" background="red"/>
+    </RectangleLabels>
+    <Image valueList="$pages" name="pdf"/>
+  </View>
+
+
+  <!-- {
+    "pages": [
+      "https://htx-pub.s3.amazonaws.com/demo/images/demo_stock_purchase_agreement/0001.jpg",
+      "https://htx-pub.s3.amazonaws.com/demo/images/demo_stock_purchase_agreement/0002.jpg",
+      "https://htx-pub.s3.amazonaws.com/demo/images/demo_stock_purchase_agreement/0003.jpg"
+    ]
+  } -->

@@ -5299,6 +5299,7 @@ const TemplateConfigModal = ({
             hideDataSeriesButton={true}
             hideBrowseTemplatesButton={true}
             stableCodeEditor={true}
+            useNativeCodeEditor={true}
             readOnly={readOnly}
             sampleImage={template?.image || "/static/samples/sample.jpg"}
             previewTaskData={previewTaskData}

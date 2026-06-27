@@ -1,0 +1,21 @@
+title: 库存跟踪
+type: community
+group: Computer Vision
+image: /static/templates/covers/computer-vision/inventory-tracking.png
+details: "<h1>标注货架上的确切产品</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>retail automation, shelf\
+  \ monitoring, stock management, grocery stores, convenience stores, warehouse management,\
+  \ supply chain optimization, planogram compliance, out-of-stock detection, price\
+  \ compliance, visual merchandising, loss prevention, store auditing</dd>\n  <dt>相关模型</dt>\n\
+  \  <dd>product recognition, shelf detection, automated inventory, computer vision\
+  \ retail</dd>\n  <dt>领域术语</dt>\n  <dd>SKU detection, planogram analysis, shelf analytics,\
+  \ merchandising compliance, retail intelligence</dd>\n</dl>\n"
+config: "<View>\n  <View style=\"display:flex;justify-content:center\">\n    <PolygonLabels\
+  \ name=\"objects\" toName=\"image\" value=\"$objects\"/>\n  </View>\n  <Image name=\"\
+  image\" value=\"$image\"/>\n</View>\n<!-- {\n  \"data\": {\n    \"image\": \"https://htx-pub.s3.amazonaws.com/templates/inventory-tracking/shelf.jpeg\"\
+  ,\n    \"objects\": [{\n      \"value\": \"CocaCola\",\n      \"html\": \"<img width='100'\
+  \ src='https://htx-pub.s3.amazonaws.com/templates/inventory-tracking/cocacola.png'/>\"\
+  \n    }, {\n      \"value\": \"RedBull\",\n      \"html\": \"<img width='100' src='https://htx-pub.s3.amazonaws.com/templates/inventory-tracking/redbull.png'/>\"\
+  \n    }, {\n      \"value\": \"Burn\",\n      \"html\": \"<img width='100' src='https://htx-pub.s3.amazonaws.com/templates/inventory-tracking/burn.png'/>\"\
+  \n    }, {\n      \"value\": \"Breezer\",\n      \"html\": \"<img width='100' src='https://htx-pub.s3.amazonaws.com/templates/inventory-tracking/breezer.png'/>\"\
+  \n    }, {\n      \"value\": \"Monster\",\n      \"html\": \"<img width='100' src='https://htx-pub.s3.amazonaws.com/templates/inventory-tracking/monster.png'/>\"\
+  \n    }]\n  }\n} -->\n"

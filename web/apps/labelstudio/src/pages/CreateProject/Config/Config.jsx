@@ -193,13 +193,7 @@ const generateSampleTaskFromConfig = (config, sampleImage = "") => {
 const EmptyConfigPlaceholder = () => (
   <div className={configClass.elem("empty-config")}>
     <p>您的标注配置为空。标注数据需要配置。</p>
-    <p>
-      从我们的预定义模板开始，或在代码面板上创建自己的配置。标注配置基于 XML，您可以{" "}
-      <a href="https://labelstud.io/tags/" target="_blank" rel="noreferrer">
-        在我们的文档中阅读可用的标签
-      </a>
-      。
-    </p>
+    <p>从预定义模板开始，或在代码面板上创建自己的 XML 标注配置。</p>
   </div>
 );
 
@@ -787,16 +781,7 @@ const Configurator = ({
     });
   }
 
-  const extra = (
-    <p className={configClass.elem("tags-link")}>
-      使用标签配置标注界面。
-      <br />
-      <a href="https://labelstud.io/tags/" target="_blank" rel="noreferrer">
-        查看所有可用标签
-      </a>
-      。
-    </p>
-  );
+  const extra = <p className={configClass.elem("tags-link")}>使用 XML 标签配置标注界面。</p>;
 
   return (
     <div className={configClass}>
@@ -970,9 +955,12 @@ export const ConfigPage = ({
   hideBrowseTemplatesButton = false,
   templatesData,
   previewFooter = null,
+  defaultMode,
 }) => {
   const [config, _setConfig] = React.useState("");
-  const [mode, setMode] = React.useState("list"); // view | list
+  const resolvedDefaultMode =
+    defaultMode ?? (hideBrowseTemplatesButton || initialConfig ? "view" : "list");
+  const [mode, setMode] = React.useState(resolvedDefaultMode); // view | list
   const [selectedGroup, _setSelectedGroup] = React.useState(null);
   const [selectedRecipe, setSelectedRecipe] = React.useState(null);
   const [template, setCurrentTemplate] = React.useState(null);
@@ -1054,21 +1042,26 @@ export const ConfigPage = ({
   });
 
   const onBrowse = React.useCallback(() => {
+    if (hideBrowseTemplatesButton) return;
     setMode("list");
     __lsa("labeling_setup.list.browse");
-  }, []);
+  }, [hideBrowseTemplatesButton]);
 
   React.useEffect(() => {
     if (initialConfig) {
       setTemplate(initialConfig);
       setMode("view");
+      return;
     }
-  }, []);
+    if (hideBrowseTemplatesButton) {
+      setMode("view");
+    }
+  }, [initialConfig, hideBrowseTemplatesButton, setTemplate]);
 
   if (!show) return null;
 
   return (
-    <div className={wizardClass} data-mode="list" id="config-wizard">
+    <div className={wizardClass} data-mode={mode} id="config-wizard">
       {mode === "list" && (
         <TemplatesList
           case="list"

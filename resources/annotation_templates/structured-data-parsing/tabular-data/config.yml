@@ -1,0 +1,15 @@
+title: 表格数据
+type: community
+group: Structured Data Parsing
+image: /static/templates/covers/structured-data-parsing/tabular-data.png
+details: "<h1>标注表格中的数据</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>data validation, spreadsheet\
+  \ processing, database annotation, financial reporting, inventory management, survey\
+  \ data analysis, research data collection, business intelligence, data quality assessment,\
+  \ structured data extraction, regulatory compliance, audit preparation</dd>\n  <dt>相关模型</dt>\n\
+  \  <dd>tabular neural networks, XGBoost, random forest, gradient boosting, deep\
+  \ learning for tabular data</dd>\n  <dt>领域术语</dt>\n  <dd>CSV, Excel, XLS, Sheet,\
+  \ data table, spreadsheet analysis, data validation, structured data</dd>\n</dl>\n"
+config: "<View>\n    <Header value=\"Table with {key: value} pairs\"/>\n    <Table\
+  \ name=\"table\" value=\"$item\"/>\n    <Choices name=\"choice\" toName=\"table\"\
+  >\n        <Choice value=\"Correct\"/>\n        <Choice value=\"Incorrect\"/>\n\
+  \    </Choices>\n</View>\n"

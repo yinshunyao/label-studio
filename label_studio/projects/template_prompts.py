@@ -13,7 +13,7 @@ import pathlib
 import re
 
 import yaml
-from core.utils.io import find_dir, iter_annotation_template_configs, read_yaml
+from core.utils.io import get_annotation_templates_dir, iter_annotation_template_configs, read_yaml
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ def _slugify_lookup_key(value: str) -> str:
 
 
 def _build_template_index() -> dict[str, tuple[pathlib.Path, dict]]:
-    templates_root = pathlib.Path(find_dir('annotation_templates')).resolve()
+    templates_root = pathlib.Path(get_annotation_templates_dir()).resolve()
     index: dict[str, tuple[pathlib.Path, dict]] = {}
 
     def _register(key: str | None, config_file: pathlib.Path, config: dict) -> None:

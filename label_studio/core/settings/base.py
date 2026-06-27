@@ -492,6 +492,20 @@ os.makedirs(STATIC_BUILD_DIR, exist_ok=True)
 logger.info('=> Static files source directory: %s', STATIC_DIR)
 logger.info('=> Static files collect directory: %s', STATIC_BUILD_DIR)
 
+# 系统标注模板外置目录（可选）。未设置时仍使用代码包内 annotation_templates/。
+ANNOTATION_RESOURCES_DIR = get_env('ANNOTATION_RESOURCES_DIR', None)
+ANNOTATION_TEMPLATES_DIR = get_env('ANNOTATION_TEMPLATES_DIR', None)
+if ANNOTATION_TEMPLATES_DIR:
+    logger.info('=> Annotation templates directory (explicit): %s', ANNOTATION_TEMPLATES_DIR)
+elif ANNOTATION_RESOURCES_DIR:
+    logger.info(
+        '=> Annotation resources root: %s (templates: %s/annotation_templates)',
+        ANNOTATION_RESOURCES_DIR,
+        ANNOTATION_RESOURCES_DIR.rstrip('/'),
+    )
+else:
+    logger.info('=> Annotation templates: package default (annotation_templates/)')
+
 STATIC_ROOT = STATIC_BUILD_DIR
 STATICFILES_DIRS = [STATIC_DIR]
 STATICFILES_FINDERS = (

@@ -1,0 +1,30 @@
+title: 视觉问答
+type: community
+group: Computer Vision
+image: /static/templates/covers/computer-vision/visual-question-answering.png
+details: "<h1>回答与您在图片中看到的内容相关的问题</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>accessibility\
+  \ tools, educational assessment, autonomous systems, robotics navigation, medical\
+  \ image analysis, surveillance intelligence, content moderation, e-commerce search,\
+  \ museum guide systems, smart home automation, industrial quality control, retail\
+  \ analytics</dd>\n  <dt>相关模型</dt>\n  <dd>ViLBERT, LXMERT, VisualBERT, UNITER, BLIP,\
+  \ GPT-4V, Flamingo</dd>\n  <dt>领域术语</dt>\n  <dd>multimodal reasoning, visual reasoning,\
+  \ scene understanding, visual intelligence, cross-modal fusion</dd>\n</dl>\n"
+config: "<View>\n  <Image name=\"image\" value=\"$image\"/>\n  <Labels name=\"aspect\"\
+  \ toName=\"q1\">\n    <Label value=\"属性识别\" background=\"#F39C12\"/>\n    <Label\
+  \ value=\"计数\" background=\"#E74C3C\"/>\n    <Label value=\"比较\" background=\"#3498DB\"\
+  />\n    <Label value=\"多重注意力\" background=\"#2ECC71\"/>\n    <Label value=\"逻辑运算\"\
+  \ background=\"#8E44AD\"/>\n  </Labels>\n  <Header value=\"请回答以下问题：\"/>\n\n  <View\
+  \ style=\"display: grid; grid-template-columns: 1fr 10fr 1fr 3fr; column-gap: 1em\"\
+  >\n    <Header value=\"问题1：\"/>\n  <Text name=\"q1\" value=\"$q1\"/>\n   <Header\
+  \ value=\"答案1：\"/>\n    <TextArea name=\"answer1\" toName=\"q1\" rows=\"1\" maxSubmissions=\"\
+  1\"/>\n  </View>\n\n  <View style=\"display: grid; grid-template-columns: 1fr 10fr\
+  \ 1fr 3fr; column-gap: 1em\">\n    <Header value=\"问题2：\"/>\n  <Text name=\"q2\"\
+  \ value=\"$q2\"/>\n   <Header value=\"答案2：\"/>\n    <TextArea name=\"answer2\" toName=\"\
+  q2\" rows=\"1\" maxSubmissions=\"1\"/>\n  </View>\n  <View style=\"display: grid;\
+  \ grid-template-columns: 1fr 10fr 1fr 3fr; column-gap: 1em\">\n    <Header value=\"\
+  问题3：\"/>\n  <Text name=\"q3\" value=\"$q3\"/>\n   <Header value=\"答案3：\"/>\n   \
+  \ <TextArea name=\"answer3\" toName=\"q3\" rows=\"1\" maxSubmissions=\"1\"/>\n \
+  \   </View>\n  <View style=\"display: grid; grid-template-columns: 1fr 10fr 1fr\
+  \ 3fr; column-gap: 1em\">\n    <Header value=\"问题4：\"/>\n  <Text name=\"q4\" value=\"\
+  $q4\"/>\n   <Header value=\"答案4：\"/>\n    <TextArea name=\"answer4\" toName=\"q4\"\
+  \ rows=\"1\" maxSubmissions=\"1\"/>\n    </View>\n</View>\n"

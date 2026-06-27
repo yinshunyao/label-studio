@@ -26,6 +26,7 @@ import {
 } from "../../../utils/classificationQuickLabel";
 import { batchSubmitSelectedClassification } from "../../../utils/classificationBatchSubmit";
 import { getSelectedTaskIds } from "../../../utils/getSelectedTaskIds";
+import { useQualityCheckRejectPrompt } from "../../../hooks/useQualityCheckRejectPrompt";
 
 const style = {
   minWidth: "80px",
@@ -473,55 +474,78 @@ export const instruments = {
       const urlParams = new URLSearchParams(window.location.search);
       const isQualityCheckMode = urlParams.get("quality_check") === "1";
       const showButton = isQualityInspector || isQualityCheckMode;
+      const { requestReject, rejectModal } = useQualityCheckRejectPrompt(store.project?.id, store.project);
 
-      const handleRejectAll = useCallback(async () => {
-        if (!showButton || !store.project?.id) return;
+      const executeRejectAll = useCallback(
+        async (rejectReason = "") => {
+          if (!showButton || !store.project?.id) return;
 
+          const selectedTasks = getSelectedTaskIds(store);
+          if (selectedTasks.length === 0) {
+            alert("请先选择要驳回的文件");
+            return;
+          }
+
+          setLoading(true);
+          try {
+            const api = store.SDK?.apiGateway || window.APP_SETTINGS?.hostname;
+            const pageSearch =
+              typeof window !== "undefined" && window.location.search ? window.location.search : "";
+            const response = await fetch(
+              `${api}/api/tasks-center/${store.project.id}/files/batch-quality-check/${pageSearch}`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                },
+                credentials: "include",
+                body: JSON.stringify({
+                  action: "reject_all",
+                  task_ids: selectedTasks,
+                  reject_reason: rejectReason,
+                }),
+              },
+            );
+
+            if (response.ok) {
+              const data = await response.json();
+              alert(data.message || "全部驳回成功");
+              store.currentView?.dataStore?.reload();
+            } else {
+              const error = await response.json();
+              alert(error.error || "操作失败");
+            }
+          } catch (error) {
+            console.error("Reject all failed:", error);
+            alert("操作失败，请稍后重试");
+          } finally {
+            setLoading(false);
+          }
+        },
+        [showButton, store],
+      );
+
+      const handleRejectAll = useCallback(() => {
         const selectedTasks = getSelectedTaskIds(store);
         if (selectedTasks.length === 0) {
           alert("请先选择要驳回的文件");
           return;
         }
 
-        if (!confirm("确定要驳回选中文件吗？")) return;
-
-        setLoading(true);
-        try {
-          const api = store.SDK?.apiGateway || window.APP_SETTINGS?.hostname;
-          const response = await fetch(`${api}/api/tasks-center/${store.project.id}/files/batch-quality-check/`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            credentials: "include",
-            body: JSON.stringify({
-              action: "reject_all",
-              task_ids: selectedTasks,
-            }),
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            alert(data.message || "全部驳回成功");
-            store.currentView?.dataStore?.reload();
-          } else {
-            const error = await response.json();
-            alert(error.error || "操作失败");
-          }
-        } catch (error) {
-          console.error("Reject all failed:", error);
-          alert("操作失败，请稍后重试");
-        } finally {
-          setLoading(false);
-        }
-      }, [showButton, store]);
+        requestReject((rejectReason) => {
+          executeRejectAll(rejectReason);
+        });
+      }, [executeRejectAll, requestReject, store]);
 
       if (!showButton) return null;
 
       return (
-        <Button size={size} onClick={handleRejectAll} disabled={loading}>
-          {loading ? "处理中..." : "全部驳回"}
-        </Button>
+        <>
+          <Button size={size} onClick={handleRejectAll} disabled={loading}>
+            {loading ? "处理中..." : "全部驳回"}
+          </Button>
+          {rejectModal}
+        </>
       );
     })(observer(() => null));
 

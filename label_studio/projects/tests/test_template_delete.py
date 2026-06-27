@@ -10,8 +10,8 @@ from projects.template_prompts import find_system_template_yaml, invalidate_temp
 
 
 class TestTemplateDelete(TestCase):
-    @patch('projects.template_prompts.find_dir')
-    def test_delete_system_template_removes_dir_and_static_preview(self, mock_find_dir):
+    @patch('projects.template_prompts.get_annotation_templates_dir')
+    def test_delete_system_template_removes_dir_and_static_preview(self, mock_get_templates_dir):
         base = pathlib.Path.cwd() / f'test_template_delete_{uuid.uuid4().hex}'
         if base.exists():
             shutil.rmtree(base)
@@ -29,7 +29,7 @@ class TestTemplateDelete(TestCase):
             encoding='utf-8',
         )
 
-        mock_find_dir.return_value = str(base / 'annotation_templates')
+        mock_get_templates_dir.return_value = str(base / 'annotation_templates')
         with override_settings(BASE_DIR=str(base)):
             invalidate_template_index_cache()
             payload = delete_system_template('demo-delete')

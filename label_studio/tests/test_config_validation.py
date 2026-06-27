@@ -9,6 +9,7 @@ import os
 import pytest
 import yaml
 from core.label_config import parse_config, parse_config_to_json, validate_label_config
+from core.utils.io import get_annotation_templates_dir
 from projects.models import Project
 
 from label_studio.tests.utils import make_annotation, make_prediction, make_task, project_id  # noqa
@@ -117,7 +118,7 @@ def test_change_label_config_repeater(tasks_count, annotations_count, prediction
 
 @pytest.mark.django_db
 def test_parse_all_configs():
-    folder_wildcard = './label_studio/annotation_templates'
+    folder_wildcard = get_annotation_templates_dir()
     result = [y for x in os.walk(folder_wildcard) for y in glob.glob(os.path.join(x[0], '*.xml'))]
     for file in result:
         print(f'Parsing config: {file}')

@@ -1,0 +1,8 @@
+title: 共指消解和实体链接
+type: community
+group: Conversational AI
+image: /static/templates/covers/conversational-ai/coreference-resolution-and-entity-linking.jpg
+details: <h1>在词性之间进行共指消解并链接文本中的实体</h1>
+config: "<View>\n  <Labels name=\"label\" toName=\"text\">\n    <Label value=\"名词\"\
+  \ background=\"red\"/>\n    <Label value=\"代词\" background=\"darkorange\"/>\n  </Labels>\n\
+  \n  <Text name=\"text\" value=\"$corefText\"/>\n</View>\n"

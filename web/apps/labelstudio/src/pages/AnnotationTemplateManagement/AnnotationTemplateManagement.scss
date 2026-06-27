@@ -159,6 +159,16 @@
     }
   }
 
+  &__loading {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 240px;
+    color: #5b7399;
+    font-size: 14px;
+  }
+
   .wizard .configure__container {
     background:
       linear-gradient(90deg, rgb(35 104 217 / 4%) 1px, transparent 1px),

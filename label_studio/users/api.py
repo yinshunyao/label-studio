@@ -232,10 +232,13 @@ class UserAPI(viewsets.ModelViewSet):
         
         # 获取基础查询集
         if is_for_task_members:
-            # 任务中心场景：与 get_queryset() 一致，按组织成员（organizations）过滤，确保与用户管理列表范围一致
+            # 任务中心/数据列表场景：与 data_manager.get_annotators 一致，同时包含
+            # organizations 成员与 active_organization 归属用户，避免 annotators 引用无法解析。
             organization = request.user.active_organization
             if organization:
-                queryset = User.objects.filter(organizations=organization).select_related('role')
+                queryset = User.objects.filter(
+                    Q(organizations=organization) | Q(active_organization_id=organization.id)
+                ).select_related('role').distinct()
                 # 默认排除预标注系统用户，避免被误选为任务成员；
                 # 仅数据列表场景显式传 include_system_users=true 时包含系统用户，供标注人列展示与引用解析。
                 if not include_system_users:

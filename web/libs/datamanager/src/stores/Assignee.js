@@ -71,11 +71,13 @@ export const Assignee = types
       const userId = user_id ?? userField;
       const id = idField ?? userId;
 
-      // When global user fetching is disabled, always create user objects, otherwise use references via user id
+      // 当 API 已返回用户详情时直接嵌入 User 节点，避免仅 id 引用时 users 尚未加载导致 MST 解析失败
       const hasUserProperties = Object.keys(user).length > 0;
+      const shouldEmbedUser =
+        hasUserProperties && (isFF(FF_DISABLE_GLOBAL_USER_FETCHING) || user.first_name || user.username || user.email);
       result = {
         id: id ?? userId,
-        user: isFF(FF_DISABLE_GLOBAL_USER_FETCHING) && hasUserProperties ? { id: userId, ...user } : (userId ?? user_id),
+        user: shouldEmbedUser ? { id: userId, ...user } : (userId ?? user_id),
         annotated,
         review,
         reviewed,

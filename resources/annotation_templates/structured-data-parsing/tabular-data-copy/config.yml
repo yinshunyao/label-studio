@@ -1,0 +1,406 @@
+title: 台账类型单条sql结构化数据
+type: community
+group: Structured Data Parsing
+image: /static/templates/covers/structured-data-parsing/tabular-data-copy.png
+details: "<h1>标注表格中的数据</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>data validation, spreadsheet\
+  \ processing, database annotation, financial reporting, inventory management, survey\
+  \ data analysis, research data collection, business intelligence, data quality assessment,\
+  \ structured data extraction, regulatory compliance, audit preparation</dd>\n  <dt>相关模型</dt>\n\
+  \  <dd>tabular neural networks, XGBoost, random forest, gradient boosting, deep\
+  \ learning for tabular data</dd>\n  <dt>领域术语</dt>\n  <dd>CSV, Excel, XLS, Sheet,\
+  \ data table, spreadsheet analysis, data validation, structured data</dd>\n</dl>\n"
+config: "<View>\n  <Header value=\"建筑基础信息治理复核\" style=\"font-size: 28px; font-weight:\
+  \ 800; color: #0f172a; margin-bottom: 16px; letter-spacing: 0.2px;\"/>\n\n  <Text\
+  \ name=\"record_anchor\" value=\"$building_name\" style=\"font-size: 1px; color:\
+  \ transparent; height: 1px; margin: 0; padding: 0;\"/>\n\n  <View style=\"display:\
+  \ grid; grid-template-columns: minmax(0, 1.55fr) minmax(330px, 0.75fr); column-gap:\
+  \ 18px; align-items: stretch; margin-bottom: 18px;\">\n\n```\n<View style=\"height:\
+  \ 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 18px;\
+  \ padding: 24px 26px; background: #ffffff; box-shadow: 0 8px 22px rgba(15,23,42,0.08);\"\
+  >\n  <View style=\"display: flex; align-items: center; justify-content: space-between;\
+  \ margin-bottom: 18px;\">\n    <View style=\"display: flex; align-items: center;\
+  \ gap: 12px;\">\n      <View style=\"width: 6px; height: 28px; border-radius: 999px;\
+  \ background: #2f5fb3;\"></View>\n      <Header value=\"原始 JSON 字段信息\" style=\"\
+  font-size: 24px; font-weight: 800; color: #0f172a; margin: 0;\"/>\n    </View>\n\
+  \    <Header value=\"主复核依据\" style=\"font-size: 13px; font-weight: 700; color: #1e3a8a;\
+  \ background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 999px; padding:\
+  \ 5px 12px; margin: 0;\"/>\n  </View>\n\n  <View style=\"display: grid; grid-template-columns:\
+  \ repeat(2, minmax(0, 1fr)); gap: 13px;\">\n\n    <View style=\"grid-column: span\
+  \ 2; background: #f8fafc; border: 1px solid #cbd5e1; border-left: 5px solid #2f5fb3;\
+  \ border-radius: 14px; padding: 15px 17px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 14px;\">\n        <View style=\"width: 42px; height:\
+  \ 42px; border-radius: 10px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ▥\" style=\"font-size: 25px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"building_name\" style=\"\
+  font-size: 13px; color: #475569; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"building_name_text\" value=\"$building_name\" style=\"font-size:\
+  \ 22px; color: #0f172a; font-weight: 800;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #f8fafc; border: 1px solid #d6dee9;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ▣\" style=\"font-size: 22px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"building_id\" style=\"\
+  font-size: 13px; color: #475569; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"building_id_text\" value=\"$building_id\" style=\"font-size:\
+  \ 18px; color: #0f172a; font-weight: 700;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #f8fafc; border: 1px solid #d6dee9;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ◎\" style=\"font-size: 23px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"community_id\" style=\"\
+  font-size: 13px; color: #475569; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"community_id_text\" value=\"$community_id\" style=\"font-size:\
+  \ 18px; color: #0f172a; font-weight: 700;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #f8fafc; border: 1px solid #d6dee9;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ◧\" style=\"font-size: 23px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"building_type\" style=\"\
+  font-size: 13px; color: #475569; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"building_type_text\" value=\"$building_type\" style=\"font-size:\
+  \ 18px; color: #0f172a; font-weight: 700;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #f8fafc; border: 1px solid #d6dee9;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ⬡\" style=\"font-size: 22px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"structure_type\" style=\"\
+  font-size: 13px; color: #475569; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"structure_type_text\" value=\"$structure_type\" style=\"font-size:\
+  \ 18px; color: #0f172a; font-weight: 700;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #fbfcfe; border: 1px solid #e2e8f0;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ▤\" style=\"font-size: 22px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"total_floors\" style=\"\
+  font-size: 13px; color: #64748b; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"total_floors_text\" value=\"$total_floors\" style=\"font-size:\
+  \ 17px; color: #1f2937; font-weight: 600;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #fbfcfe; border: 1px solid #e2e8f0;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ▦\" style=\"font-size: 22px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"total_units\" style=\"\
+  font-size: 13px; color: #64748b; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"total_units_text\" value=\"$total_units\" style=\"font-size:\
+  \ 17px; color: #1f2937; font-weight: 600;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #fbfcfe; border: 1px solid #e2e8f0;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ◴\" style=\"font-size: 23px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"build_year\" style=\"\
+  font-size: 13px; color: #64748b; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"build_year_text\" value=\"$build_year\" style=\"font-size:\
+  \ 17px; color: #1f2937; font-weight: 600;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #fbfcfe; border: 1px solid #e2e8f0;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ◇\" style=\"font-size: 23px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"building_area\" style=\"\
+  font-size: 13px; color: #64748b; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"building_area_text\" value=\"$building_area\" style=\"font-size:\
+  \ 17px; color: #1f2937; font-weight: 600;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #fbfcfe; border: 1px solid #e2e8f0;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ◷\" style=\"font-size: 23px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"usage_years\" style=\"\
+  font-size: 13px; color: #64748b; font-weight: 800; margin-bottom: 5px;\"/>\n   \
+  \       <Text name=\"usage_years_text\" value=\"$usage_years\" style=\"font-size:\
+  \ 17px; color: #1f2937; font-weight: 600;\"/>\n        </View>\n      </View>\n\
+  \    </View>\n\n    <View style=\"background: #fbfcfe; border: 1px solid #e2e8f0;\
+  \ border-radius: 12px; padding: 13px 15px;\">\n      <View style=\"display: flex;\
+  \ align-items: center; gap: 13px;\">\n        <View style=\"width: 38px; height:\
+  \ 38px; border-radius: 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display:\
+  \ flex; align-items: center; justify-content: center;\">\n          <Header value=\"\
+  ●\" style=\"font-size: 20px; color: #254a96; font-weight: 900; margin: 0;\"/>\n\
+  \        </View>\n        <View>\n          <Header value=\"status\" style=\"font-size:\
+  \ 13px; color: #64748b; font-weight: 800; margin-bottom: 5px;\"/>\n          <Text\
+  \ name=\"status_text\" value=\"$status\" style=\"font-size: 17px; color: #1f2937;\
+  \ font-weight: 600;\"/>\n        </View>\n      </View>\n    </View>\n\n    <View\
+  \ style=\"grid-column: span 2; background: #fbfcfe; border: 1px solid #e2e8f0; border-radius:\
+  \ 12px; padding: 13px 15px;\">\n      <View style=\"display: flex; align-items:\
+  \ center; gap: 13px;\">\n        <View style=\"width: 38px; height: 38px; border-radius:\
+  \ 9px; background: #f1f5f9; border: 1px solid #dbe3ef; display: flex; align-items:\
+  \ center; justify-content: center;\">\n          <Header value=\"◷\" style=\"font-size:\
+  \ 23px; color: #254a96; font-weight: 900; margin: 0;\"/>\n        </View>\n    \
+  \    <View>\n          <Header value=\"create_time\" style=\"font-size: 13px; color:\
+  \ #64748b; font-weight: 800; margin-bottom: 5px;\"/>\n          <Text name=\"create_time_text\"\
+  \ value=\"$create_time\" style=\"font-size: 17px; color: #1f2937; font-weight: 600;\"\
+  />\n        </View>\n      </View>\n    </View>\n\n  </View>\n</View>\n\n<View style=\"\
+  height: 100%; box-sizing: border-box; border: 1px solid #e2e8f0; border-radius:\
+  \ 18px; padding: 18px 18px; background: #f8fafc; box-shadow: 0 4px 12px rgba(15,23,42,0.04);\"\
+  >\n  <View style=\"display: flex; align-items: center; justify-content: space-between;\
+  \ margin-bottom: 14px;\">\n    <Header value=\"治理平台记录与提醒\" style=\"font-size: 16px;\
+  \ font-weight: 800; color: #334155; margin: 0;\"/>\n    <Header value=\"辅助参考\" style=\"\
+  font-size: 11px; font-weight: 700; color: #64748b; background: #ffffff; border:\
+  \ 1px solid #e2e8f0; border-radius: 999px; padding: 3px 8px; margin: 0;\"/>\n  </View>\n\
+  \n  <View style=\"background: #ffffff; border: 1px solid #edf2f7; border-radius:\
+  \ 13px; padding: 12px 13px; margin-bottom: 10px;\">\n    <View style=\"display:\
+  \ flex; align-items: flex-start; gap: 10px;\">\n      <View style=\"width: 26px;\
+  \ height: 26px; border-radius: 7px; background: #eef2ff; border: 1px solid #dbe4ff;\
+  \ display: flex; align-items: center; justify-content: center;\">\n        <Header\
+  \ value=\"▢⇄▢\" style=\"font-size: 11px; color: #4f46e5; font-weight: 900; margin:\
+  \ 0;\"/>\n      </View>\n      <View>\n        <Header value=\"字段映射记录\" style=\"\
+  font-size: 12px; color: #475569; font-weight: 800; margin-bottom: 4px;\"/>\n   \
+  \     <Text name=\"governance_mapping_text_view\" value=\"$governance_mapping_text\"\
+  \ style=\"font-size: 12px; color: #334155; line-height: 1.55;\"/>\n      </View>\n\
+  \    </View>\n  </View>\n\n  <View style=\"background: #ffffff; border: 1px solid\
+  \ #edf2f7; border-radius: 13px; padding: 12px 13px; margin-bottom: 10px;\">\n  \
+  \  <View style=\"display: flex; align-items: flex-start; gap: 10px;\">\n      <View\
+  \ style=\"width: 26px; height: 26px; border-radius: 7px; background: #eef2ff; border:\
+  \ 1px solid #dbe4ff; display: flex; align-items: center; justify-content: center;\"\
+  >\n        <Header value=\"◇\" style=\"font-size: 15px; color: #64748b; font-weight:\
+  \ 900; margin: 0;\"/>\n      </View>\n      <View>\n        <Header value=\"候选治理标签\"\
+  \ style=\"font-size: 12px; color: #475569; font-weight: 800; margin-bottom: 4px;\"\
+  />\n        <Text name=\"governance_candidate_tags_text_view\" value=\"$governance_candidate_tags_text\"\
+  \ style=\"font-size: 12px; color: #334155; line-height: 1.55;\"/>\n      </View>\n\
+  \    </View>\n  </View>\n\n  <View style=\"background: #ffffff; border: 1px solid\
+  \ #edf2f7; border-radius: 13px; padding: 12px 13px; margin-bottom: 10px;\">\n  \
+  \  <View style=\"display: flex; align-items: flex-start; gap: 10px;\">\n      <View\
+  \ style=\"width: 26px; height: 26px; border-radius: 7px; background: #eef2ff; border:\
+  \ 1px solid #dbe4ff; display: flex; align-items: center; justify-content: center;\"\
+  >\n        <Header value=\"◈\" style=\"font-size: 15px; color: #2563eb; font-weight:\
+  \ 900; margin: 0;\"/>\n      </View>\n      <View>\n        <Header value=\"规则命中结果\"\
+  \ style=\"font-size: 12px; color: #475569; font-weight: 800; margin-bottom: 4px;\"\
+  />\n        <Text name=\"governance_rule_hit_text_view\" value=\"$governance_rule_hit_text\"\
+  \ style=\"font-size: 12px; color: #334155; line-height: 1.55;\"/>\n      </View>\n\
+  \    </View>\n  </View>\n\n  <View style=\"background: #ffffff; border: 1px solid\
+  \ #edf2f7; border-radius: 13px; padding: 12px 13px; margin-bottom: 10px;\">\n  \
+  \  <View style=\"display: flex; align-items: flex-start; gap: 10px;\">\n      <View\
+  \ style=\"width: 26px; height: 26px; border-radius: 7px; background: #ecfdf5; border:\
+  \ 1px solid #bbf7d0; display: flex; align-items: center; justify-content: center;\"\
+  >\n        <Header value=\"●\" style=\"font-size: 14px; color: #16a34a; font-weight:\
+  \ 900; margin: 0;\"/>\n      </View>\n      <View>\n        <Header value=\"治理检查结果\"\
+  \ style=\"font-size: 12px; color: #475569; font-weight: 800; margin-bottom: 4px;\"\
+  />\n        <Text name=\"governance_check_result_text_view\" value=\"$governance_check_result_text\"\
+  \ style=\"font-size: 12px; color: #334155; line-height: 1.55;\"/>\n      </View>\n\
+  \    </View>\n  </View>\n\n  <View style=\"background: #fffbeb; border: 1px solid\
+  \ #fde68a; border-radius: 13px; padding: 12px 13px;\">\n    <View style=\"display:\
+  \ flex; align-items: flex-start; gap: 10px;\">\n      <View style=\"width: 26px;\
+  \ height: 26px; border-radius: 7px; background: #fef3c7; border: 1px solid #fde68a;\
+  \ display: flex; align-items: center; justify-content: center;\">\n        <Header\
+  \ value=\"△\" style=\"font-size: 16px; color: #d97706; font-weight: 900; margin:\
+  \ 0;\"/>\n      </View>\n      <View>\n        <Header value=\"疑点提示\" style=\"font-size:\
+  \ 12px; color: #92400e; font-weight: 800; margin-bottom: 4px;\"/>\n        <Text\
+  \ name=\"governance_suspected_issues_text_view\" value=\"$governance_suspected_issues_text\"\
+  \ style=\"font-size: 12px; color: #92400e; line-height: 1.55;\"/>\n      </View>\n\
+  \    </View>\n  </View>\n</View>\n```\n\n  </View>\n\n  <View style=\"border: 1px\
+  \ solid #cbd5e1; border-radius: 18px; padding: 20px 22px; background: #ffffff; box-shadow:\
+  \ 0 6px 18px rgba(15,23,42,0.06);\">\n    <View style=\"display: flex; align-items:\
+  \ center; justify-content: space-between; margin-bottom: 14px;\">\n      <View style=\"\
+  display: flex; align-items: center; gap: 12px;\">\n        <View style=\"width:\
+  \ 6px; height: 26px; border-radius: 999px; background: #2f5fb3;\"></View>\n    \
+  \    <Header value=\"人工标注内容\" style=\"font-size: 21px; font-weight: 800; color:\
+  \ #0f172a; margin: 0;\"/>\n      </View>\n      <Header value=\"人工确认\" style=\"\
+  font-size: 12px; font-weight: 700; color: #1e3a8a; background: #eff6ff; border:\
+  \ 1px solid #bfdbfe; border-radius: 999px; padding: 4px 10px; margin: 0;\"/>\n \
+  \   </View>\n\n```\n<View style=\"margin-bottom: 11px; padding: 12px 14px; background:\
+  \ #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0;\">\n  <View style=\"\
+  display: flex; align-items: center; gap: 10px; margin-bottom: 7px;\">\n    <View\
+  \ style=\"width: 24px; height: 24px; border-radius: 7px; background: #eef2ff; border:\
+  \ 1px solid #dbe4ff; display: flex; align-items: center; justify-content: center;\"\
+  >\n      <Header value=\"◇\" style=\"font-size: 14px; color: #2563eb; font-weight:\
+  \ 900; margin: 0;\"/>\n    </View>\n    <Header value=\"1. 候选治理标签确认\" style=\"font-size:\
+  \ 15px; font-weight: 800; color: #1f2937; margin: 0;\"/>\n  </View>\n  <Choices\
+  \ name=\"tag_confirmation\" toName=\"record_anchor\" choice=\"single\" showInLine=\"\
+  true\">\n    <Choice value=\"全部正确\"/>\n    <Choice value=\"部分修正\"/>\n    <Choice\
+  \ value=\"全部驳回\"/>\n    <Choice value=\"无法判断\"/>\n    <Choice value=\"需专家复核\"/>\n\
+  \  </Choices>\n</View>\n\n<View style=\"margin-bottom: 11px; padding: 12px 14px;\
+  \ background: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0;\">\n  <View\
+  \ style=\"display: flex; align-items: center; gap: 10px; margin-bottom: 7px;\">\n\
+  \    <View style=\"width: 24px; height: 24px; border-radius: 7px; background: #eef2ff;\
+  \ border: 1px solid #dbe4ff; display: flex; align-items: center; justify-content:\
+  \ center;\">\n      <Header value=\"◎\" style=\"font-size: 14px; color: #2563eb;\
+  \ font-weight: 900; margin: 0;\"/>\n    </View>\n    <Header value=\"2. 对象匹配确认\"\
+  \ style=\"font-size: 15px; font-weight: 800; color: #1f2937; margin: 0;\"/>\n  </View>\n\
+  \  <Choices name=\"object_match_review\" toName=\"record_anchor\" choice=\"single\"\
+  \ showInLine=\"true\">\n    <Choice value=\"匹配\"/>\n    <Choice value=\"不匹配\"/>\n\
+  \    <Choice value=\"存疑\"/>\n    <Choice value=\"无法判断\"/>\n  </Choices>\n</View>\n\
+  \n<View style=\"margin-bottom: 11px; padding: 12px 14px; background: #f8fafc; border-radius:\
+  \ 12px; border: 1px solid #e2e8f0;\">\n  <View style=\"display: flex; align-items:\
+  \ center; gap: 10px; margin-bottom: 7px;\">\n    <View style=\"width: 24px; height:\
+  \ 24px; border-radius: 7px; background: #eef2ff; border: 1px solid #dbe4ff; display:\
+  \ flex; align-items: center; justify-content: center;\">\n      <Header value=\"\
+  □\" style=\"font-size: 14px; color: #2563eb; font-weight: 900; margin: 0;\"/>\n\
+  \    </View>\n    <Header value=\"3. 字段完整性确认\" style=\"font-size: 15px; font-weight:\
+  \ 800; color: #1f2937; margin: 0;\"/>\n  </View>\n  <Choices name=\"field_completeness_review\"\
+  \ toName=\"record_anchor\" choice=\"single\" showInLine=\"true\">\n    <Choice value=\"\
+  完整\"/>\n    <Choice value=\"不完整\"/>\n    <Choice value=\"存疑\"/>\n    <Choice value=\"\
+  无法判断\"/>\n  </Choices>\n</View>\n\n<View style=\"margin-bottom: 11px; padding: 12px\
+  \ 14px; background: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0;\">\n\
+  \  <View style=\"display: flex; align-items: center; gap: 10px; margin-bottom: 7px;\"\
+  >\n    <View style=\"width: 24px; height: 24px; border-radius: 7px; background:\
+  \ #eef2ff; border: 1px solid #dbe4ff; display: flex; align-items: center; justify-content:\
+  \ center;\">\n      <Header value=\"◷\" style=\"font-size: 14px; color: #2563eb;\
+  \ font-weight: 900; margin: 0;\"/>\n    </View>\n    <Header value=\"4. 时间逻辑确认\"\
+  \ style=\"font-size: 15px; font-weight: 800; color: #1f2937; margin: 0;\"/>\n  </View>\n\
+  \  <Choices name=\"time_logic_review\" toName=\"record_anchor\" choice=\"single\"\
+  \ showInLine=\"true\">\n    <Choice value=\"成立\"/>\n    <Choice value=\"不成立\"/>\n\
+  \    <Choice value=\"存疑\"/>\n    <Choice value=\"不适用\"/>\n  </Choices>\n</View>\n\
+  \n<View style=\"margin-bottom: 11px; padding: 12px 14px; background: #f8fafc; border-radius:\
+  \ 12px; border: 1px solid #e2e8f0;\">\n  <View style=\"display: flex; align-items:\
+  \ center; gap: 10px; margin-bottom: 7px;\">\n    <View style=\"width: 24px; height:\
+  \ 24px; border-radius: 7px; background: #eef2ff; border: 1px solid #dbe4ff; display:\
+  \ flex; align-items: center; justify-content: center;\">\n      <Header value=\"\
+  ◈\" style=\"font-size: 14px; color: #2563eb; font-weight: 900; margin: 0;\"/>\n\
+  \    </View>\n    <Header value=\"5. 标准化结果确认\" style=\"font-size: 15px; font-weight:\
+  \ 800; color: #1f2937; margin: 0;\"/>\n  </View>\n  <Choices name=\"standardization_review\"\
+  \ toName=\"record_anchor\" choice=\"single\" showInLine=\"true\">\n    <Choice value=\"\
+  正确\"/>\n    <Choice value=\"需要修正\"/>\n    <Choice value=\"存疑\"/>\n    <Choice value=\"\
+  无法判断\"/>\n  </Choices>\n</View>\n\n<View style=\"margin-bottom: 11px; padding: 12px\
+  \ 14px; background: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0;\">\n\
+  \  <View style=\"display: flex; align-items: center; gap: 10px; margin-bottom: 7px;\"\
+  >\n    <View style=\"width: 24px; height: 24px; border-radius: 7px; background:\
+  \ #eef2ff; border: 1px solid #dbe4ff; display: flex; align-items: center; justify-content:\
+  \ center;\">\n      <Header value=\"●\" style=\"font-size: 13px; color: #2563eb;\
+  \ font-weight: 900; margin: 0;\"/>\n    </View>\n    <Header value=\"6. 样本可用性\"\
+  \ style=\"font-size: 15px; font-weight: 800; color: #1f2937; margin: 0;\"/>\n  </View>\n\
+  \  <Choices name=\"sample_usability\" toName=\"record_anchor\" choice=\"single\"\
+  \ showInLine=\"true\">\n    <Choice value=\"可入库\"/>\n    <Choice value=\"待复核\"/>\n\
+  \    <Choice value=\"难例样本\"/>\n    <Choice value=\"不可入库\"/>\n  </Choices>\n</View>\n\
+  \n<View style=\"margin-bottom: 11px; padding: 12px 14px; background: #f8fafc; border-radius:\
+  \ 12px; border: 1px solid #e2e8f0;\">\n  <View style=\"display: flex; align-items:\
+  \ center; gap: 10px; margin-bottom: 7px;\">\n    <View style=\"width: 24px; height:\
+  \ 24px; border-radius: 7px; background: #fff7ed; border: 1px solid #fed7aa; display:\
+  \ flex; align-items: center; justify-content: center;\">\n      <Header value=\"\
+  △\" style=\"font-size: 15px; color: #c2410c; font-weight: 900; margin: 0;\"/>\n\
+  \    </View>\n    <Header value=\"7. 问题类型\" style=\"font-size: 15px; font-weight:\
+  \ 800; color: #1f2937; margin: 0;\"/>\n  </View>\n  <Choices name=\"issue_type\"\
+  \ toName=\"record_anchor\" choice=\"multiple\" showInLine=\"true\">\n    <Choice\
+  \ value=\"无明显问题\"/>\n    <Choice value=\"对象疑似错配\"/>\n    <Choice value=\"字段缺失\"\
+  />\n    <Choice value=\"枚举值转换存疑\"/>\n    <Choice value=\"时间逻辑异常\"/>\n    <Choice\
+  \ value=\"规则依据不足\"/>\n    <Choice value=\"候选标签错误\"/>\n    <Choice value=\"需要专家判断\"\
+  />\n    <Choice value=\"其他\"/>\n  </Choices>\n</View>\n\n<View style=\"padding:\
+  \ 12px 14px; background: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0;\"\
+  >\n  <View style=\"display: flex; align-items: center; gap: 10px; margin-bottom:\
+  \ 7px;\">\n    <View style=\"width: 24px; height: 24px; border-radius: 7px; background:\
+  \ #eef2ff; border: 1px solid #dbe4ff; display: flex; align-items: center; justify-content:\
+  \ center;\">\n      <Header value=\"▱\" style=\"font-size: 15px; color: #2563eb;\
+  \ font-weight: 900; margin: 0;\"/>\n    </View>\n    <Header value=\"8. 标注说明\" style=\"\
+  font-size: 15px; font-weight: 800; color: #1f2937; margin: 0;\"/>\n  </View>\n \
+  \ <TextArea name=\"review_comment\" toName=\"record_anchor\" rows=\"3\" placeholder=\"\
+  填写判断依据、疑点原因、规则说明或专家复核建议\"/>\n</View>\n```\n\n  </View>\n</View>"
+smart_generate_prompt_template: '你将基于以下信息生成 XML 标注界面配置代码。
+
+
+  【模板类型】
+
+  {template_category}
+
+
+  【模板名称】
+
+  {template_name}
+
+
+  【模板用途描述】
+
+  {template_description}
+
+
+  【当前标注配置代码】
+
+  {label_config}
+
+
+  【当前标签列表】
+
+  {labels}
+
+
+  【媒体类型】
+
+  {media_type}
+
+
+  【接口数据结构】
+
+  {interface_schema}
+
+
+  【数据样例】
+
+  {sample_items}
+
+
+  严格要求：
+
+  1) 只输出 XML 代码，不输出解释、markdown、注释。
+
+  2) 输出必须以 <View> 开始并可被 XML 解析。
+
+  3) 保持标签语义与当前标签列表一致，不新增无关标签。
+
+  4) 生成代码必须符合本系统标注界面 XML 配置规范。
+
+  5）一定关注"接口数据结构"中的变量名称，需要适配，不然会获取不到数据
+
+  6) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
+
+  7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增
+  <Paragraphs>，应沿用或选择更匹配的对象标签。
+
+  8）html的Table支持行数据自动从Header关键字获取'
+pre_annotate_prompt_template: '{role_definition}
+
+
+  ## 任务目标
+
+  {task_goal}
+
+
+  ## 标注界面定义
+
+  以下是标注界面的 HTML 配置代码，定义了标注任务的目标类型和结构：
+
+  ```xml
+
+  {label_config}
+
+  ```
+
+
+  ## 标注对象
+
+  根据标注界面定义，你需要检测以下标注对象：
+
+  {label_descriptions}
+
+
+  ## 输出格式要求
+
+  {format_instructions}
+
+
+  ## 注意事项
+
+  1. {coordinate_note}
+
+  2. 严格按照上述 JSON 格式输出，不要输出其他任何文字说明或 markdown 标记
+
+  3. 如果样本中未识别到任何可标注目标，返回空数组 []
+
+  4. 每个检测结果中的 from_name、to_name、type 必须与标注界面定义一致
+
+  5. **每个标注项顶层必须包含 `score` 字段**：0~1 的浮点数，表示该条结果的置信度（如 `0.87`）；分类、检测框、关键点、分割等均须给出
+
+  '

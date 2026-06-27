@@ -1,0 +1,18 @@
+<View>
+  <Header value="通过音频同步技巧进行视频时间线分割"/>
+  <Video name="video" value="$video_url" sync="audio"/>
+  <Labels name="tricks" toName="audio" choice="multiple">
+    <Label value="踢翻" background="#1BB500"/>
+    <Label value="360度翻转" background="#FFA91D"/>
+    <Label value="技巧" background="#358EF3"/>
+  </Labels>
+  <Audio name="audio" value="$video_url" sync="video" speed="false"/>
+</View>
+
+<!--
+  Audio tag uses the same $video file to be in sync, video is muted
+-->
+
+<!--{
+ "video_url": "/static/samples/opossum_snow.mp4"
+}-->

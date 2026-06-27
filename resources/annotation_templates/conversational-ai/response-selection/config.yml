@@ -1,0 +1,12 @@
+title: 响应选择
+type: community
+group: Conversational AI
+image: /static/templates/covers/conversational-ai/response-selection.jpg
+details: <h1>通过选择下一个对话响应来收集聊天机器人训练数据</h1>
+config: "<View>\n  <Paragraphs name=\"prg\" value=\"$humanMachineDialogue\" layout=\"\
+  dialogue\" />\n  <Header value=\"选择响应\" />\n  <View style=\"display: flex;\">\n\
+  \    <View>\n    <Text name=\"resp1\" value=\"$respone\" />\n    <Text name=\"resp2\"\
+  \ value=\"$resptwo\" />\n    <Text name=\"resp3\" value=\"$respthree\" />\n    </View>\n\
+  \    <View style=\"padding: 50px;\">\n    <Choices name=\"resp\" toName=\"prg\"\
+  \ required=\"true\">\n      <Choice value=\"一\" />\n      <Choice value=\"二\" />\n\
+  \      <Choice value=\"三\" />\n    </Choices>\n    </View>\n  </View>\n</View>\n"

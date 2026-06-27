@@ -1,0 +1,15 @@
+title: 关键点标注
+type: community
+group: Computer Vision
+order: 10000
+image: /static/templates/covers/computer-vision/keypoints.png
+details: "<h1>添加带标签的关键点</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>human pose estimation,\
+  \ facial landmark detection, sports performance analysis, medical diagnosis, augmented\
+  \ reality, motion capture, fitness tracking, gesture recognition, automotive safety,\
+  \ driver monitoring, biometric authentication, animation industry</dd>\n  <dt>相关模型</dt>\n\
+  \  <dd>OpenPose, MediaPipe, PoseNet, DensePose, Face++, Dlib</dd>\n  <dt>领域术语</dt>\n\
+  \  <dd>anatomical landmarks, joint detection, skeletal tracking, facial keypoints,\
+  \ body pose analysis</dd>\n</dl>\n"
+config: "<View>\n  <KeyPointLabels name=\"kp-1\" toName=\"img-1\">\n    \n    \n \
+  \ <Label value=\"引擎\" background=\"#FFA39E\"/><Label value=\"机翼\" background=\"\
+  #D4380D\"/></KeyPointLabels>\n  <Image name=\"img-1\" value=\"$img\"/>\n</View>"

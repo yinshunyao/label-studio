@@ -1,0 +1,20 @@
+title: 多页文档标注
+type: community
+group: Computer Vision
+image: /static/templates/covers/computer-vision/multipage-documents.png
+details: "<h1>标注 PDF 文档</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>legal document processing,\
+  \ contract analysis, financial document review, insurance claims processing, regulatory\
+  \ compliance, tax document processing, medical record analysis, audit documentation,\
+  \ due diligence, patent analysis, academic paper processing, government document\
+  \ digitization</dd>\n  <dt>相关模型</dt>\n  <dd>document understanding, layout analysis,\
+  \ form extraction, table detection</dd>\n  <dt>领域术语</dt>\n  <dd>multi-page annotation,\
+  \ document intelligence, structured document extraction, PDF processing</dd>\n</dl>\n"
+config: "<View>\n  <RectangleLabels name=\"rectangles\" toName=\"pdf\" showInline=\"\
+  true\">\n    <Label value=\"标题\" background=\"green\" />\n    <Label value=\"日期\"\
+  \ background=\"blue\" />\n    <Label value=\"作者\" background=\"gold\"/>\n    <Label\
+  \ value=\"组织\" background=\"pink\"/>\n    <Label value=\"金额\" background=\"red\"\
+  />\n  </RectangleLabels>\n  <Image valueList=\"$pages\" name=\"pdf\"/>\n</View>\n\
+  \n\n<!-- {\n\"pages\": [\n    \"https://htx-pub.s3.amazonaws.com/demo/images/demo_stock_purchase_agreement/0001.jpg\"\
+  ,\n    \"https://htx-pub.s3.amazonaws.com/demo/images/demo_stock_purchase_agreement/0002.jpg\"\
+  ,\n    \"https://htx-pub.s3.amazonaws.com/demo/images/demo_stock_purchase_agreement/0003.jpg\"\
+  \n  ]\n} -->\n"

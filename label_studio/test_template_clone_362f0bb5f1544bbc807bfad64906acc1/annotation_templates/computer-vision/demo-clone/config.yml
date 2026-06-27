@@ -1,0 +1,5 @@
+title: Demo Clone
+group: Computer Vision
+image: /static/templates/covers/computer-vision/demo-clone.png
+config: "<View><Image name=\"image\" value=\"$image\"/></View>"
+smart_generate_prompt_template: "prompt"

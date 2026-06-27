@@ -1,0 +1,158 @@
+title: RLHF人类偏好收集
+type: community
+group: Generative AI
+order: 2
+image: /static/templates/covers/generative-ai/human-feedback-collection.png
+details: "<h1>收集比较数据以建立人类对模型生成响应的偏好</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>AI alignment,\
+  \ chatbot optimization, conversational AI improvement, content generation fine-tuning,\
+  \ customer service AI, educational AI tutoring, creative writing AI, code assistant\
+  \ optimization, AI safety research, responsible AI development, LLM evaluation,\
+  \ human-AI collaboration</dd>\n  <dt>相关模型</dt>\n  <dd>RLHF, reward modeling, preference\
+  \ learning, pairwise comparison, constitutional AI</dd>\n  <dt>领域术语</dt>\n  <dd>gen\
+  \ AI, human feedback, preference elicitation, reward signal, alignment research,\
+  \ value learning</dd>\n</dl>\n"
+config: "<View className=\"root\">\n  <Style>\n    .root {\n      box-sizing: border-box;\n\
+  \      margin: 0;\n      padding: 0;\n      font-family: 'Roboto',\n        sans-serif;\n\
+  \      line-height: 1.6;\n      background-color: #f0f0f0;\n    }\n\n    .container\
+  \ {\n      margin: 0 auto;\n      padding: 20px;\n      background-color: #ffffff;\n\
+  \      border-radius: 5px;\n      box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.1), 0\
+  \ 6px 20px 0 rgba(0, 0, 0, 0.1);\n    }\n\n    .prompt {\n      padding: 20px;\n\
+  \      background-color: #0084ff;\n      color: #ffffff;\n      border-radius: 5px;\n\
+  \      margin-bottom: 20px;\n      box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.1), 0\
+  \ 3px 10px 0 rgba(0, 0, 0, 0.1);\n    }\n\n    .answers {\n      display: flex;\n\
+  \      justify-content: space-between;\n      flex-wrap: wrap;\n      gap: 20px;\n\
+  \    }\n\n    .answer-box {\n      flex-basis: 49%;\n      padding: 20px;\n    \
+  \  background-color: rgba(44, 62, 80, 0.9);\n      color: #ffffff;\n      border-radius:\
+  \ 5px;\n      box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.1), 0 3px 10px 0 rgba(0, 0,\
+  \ 0, 0.1);\n    }\n\n    .answer-box p {\n      word-wrap: break-word;\n    }\n\n\
+  \    .answer-box:hover {\n      background-color: rgba(52, 73, 94, 0.9);\n     \
+  \ cursor: pointer;\n      transition: all 0.3s ease;\n    }\n\n    .lsf-richtext__line:hover\
+  \ {\n      background: unset;\n    }\n\n    .answer-box .lsf-object {\n      padding:\
+  \ 20px\n    }\n  </Style>\n  <View className=\"container\">\n    <View className=\"\
+  prompt\">\n      <Text name=\"prompt\" value=\"$prompt\" />\n    </View>\n    <View\
+  \ className=\"answers\">\n      <Pairwise name=\"comparison\" toName=\"answer1,answer2\"\
+  \n                selectionStyle=\"background-color: #27ae60; box-shadow: 0 4px\
+  \ 8px 0 rgba(0, 0, 0, 0.2), 0 6px 20px 0 rgba(0, 0, 0, 0.2); border: 2px solid #2ecc71;\
+  \ cursor: pointer; transition: all 0.3s ease;\" />\n      <View className=\"answer-box\"\
+  >\n        <Text name=\"answer1\" value=\"$answer1\" />\n      </View>\n      <View\
+  \ className=\"answer-box\">\n        <Text name=\"answer2\" value=\"$answer2\" />\n\
+  \      </View>\n    </View>\n  </View>\n</View>\n<!--{ \"data\" : {\n  \"prompt\"\
+  : \"What are the key benefits of using Reinforcement Learning from Human Feedback\
+  \ (RLHF) for dataset collection in the context of Large Language Model (LLM) generation?\"\
+  ,\n  \"answer1\": \"Reinforcement Learning from Human Feedback (RLHF) for dataset\
+  \ collection in Large Language Model (LLM) generation provides key benefits such\
+  \ as improved model performance through direct optimization, better alignment with\
+  \ human values by incorporating human feedback, and the ability to iteratively refine\
+  \ the model based on user interactions, resulting in a more user-friendly and efficient\
+  \ language model.\",\n  \"answer2\": \"Using Reinforcement Learning from Human Feedback\
+  \ (RLHF) for dataset collection in Large Language Model (LLM) generation offers\
+  \ advantages such as enhanced model capabilities by optimizing for desired outcomes,\
+  \ greater adaptability to human preferences through the inclusion of human feedback,\
+  \ and the opportunity to continuously improve the model based on user experiences,\
+  \ ultimately leading to a more effective and responsive language model.\"\n}}\n\
+  -->\n"
+smart_generate_prompt_template: '你将基于以下信息生成 XML 标注界面配置代码。
+
+
+  【模板类型】
+
+  {template_category}
+
+
+  【模板名称】
+
+  {template_name}
+
+
+  【模板用途描述】
+
+  {template_description}
+
+
+  【当前标注配置代码】
+
+  {label_config}
+
+
+  【当前标签列表】
+
+  {labels}
+
+
+  【媒体类型】
+
+  {media_type}
+
+
+  【接口数据结构】
+
+  {interface_schema}
+
+
+  【数据样例】
+
+  {sample_items}
+
+
+  严格要求：
+
+  1) 只输出 XML 代码，不输出解释、markdown、注释。
+
+  2) 输出必须以 <View> 开始并可被 XML 解析。
+
+  3) 保持标签语义与当前标签列表一致，不新增无关标签。
+
+  4) 生成代码必须符合本系统标注界面 XML 配置规范。
+
+  5）一定关注"接口数据结构"中的变量名称，需要适配，不然会获取不到数据
+
+  6) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
+
+  7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增
+  <Paragraphs>，应沿用或选择更匹配的对象标签。
+
+  8）html的Table支持行数据自动从Header关键字获取'
+pre_annotate_prompt_template: '{role_definition}
+
+
+  ## 任务目标
+
+  {task_goal}
+
+
+  ## 标注界面定义
+
+  以下是标注界面的 HTML 配置代码，定义了标注任务的目标类型和结构：
+
+  ```xml
+
+  {label_config}
+
+  ```
+
+
+  ## 标注对象
+
+  根据标注界面定义，你需要检测以下标注对象：
+
+  {label_descriptions}
+
+
+  ## 输出格式要求
+
+  {format_instructions}
+
+
+  ## 注意事项
+
+  1. {coordinate_note}
+
+  2. 严格按照上述 JSON 格式输出，不要输出其他任何文字说明或 markdown 标记
+
+  3. 如果样本中未识别到任何可标注目标，返回空数组 []
+
+  4. 每个检测结果中的 from_name、to_name、type 必须与标注界面定义一致
+
+  5. **每个标注项顶层必须包含 `score` 字段**：0~1 的浮点数，表示该条结果的置信度（如 `0.87`）；分类、检测框、关键点、分割等均须给出
+
+  '

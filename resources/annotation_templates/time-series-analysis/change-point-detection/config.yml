@@ -1,0 +1,22 @@
+title: 变化点检测
+type: community
+group: Time Series Analysis
+image: /static/templates/covers/time-series-analysis/change-point-detection.png
+details: "<h1>识别时间序列信号上的变化点</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>financial market analysis,\
+  \ climate data analysis, medical signal analysis, manufacturing process control,\
+  \ energy consumption monitoring, network traffic analysis, supply chain optimization,\
+  \ economic forecasting, epidemiological studies, quality assurance, system performance\
+  \ monitoring, behavioral analysis</dd>\n  <dt>相关模型</dt>\n  <dd>PELT, CUSUM, Bayesian\
+  \ change point detection, segmentation algorithms</dd>\n  <dt>领域术语</dt>\n  <dd>CSV,\
+  \ Excel, XLS, Sheet, structural breaks, regime change, trend analysis, segmentation,\
+  \ temporal boundaries</dd>\n</dl>\n"
+config: "<View>\n    <!-- Control tag for region labels -->\n    <TimeSeriesLabels\
+  \ name=\"label\" toName=\"ts\">\n        <Label value=\"Change\" background=\"red\"\
+  \ />\n    </TimeSeriesLabels>\n\n    <!-- Object tag for time series data source\
+  \ -->\n    <TimeSeries name=\"ts\" valueType=\"url\" value=\"$csv\"\n          \
+  \      sep=\",\"\n                timeColumn=\"time\"\n                timeFormat=\"\
+  %Y-%m-%d %H:%M:%S.%f\"\n                timeDisplayFormat=\"%Y-%m-%d\"\n       \
+  \         overviewChannels=\"velocity\">\n\n        <Channel column=\"velocity\"\
+  \n                 units=\"miles/h\"\n                 displayFormat=\",.1f\"\n\
+  \                 strokeColor=\"#1f77b4\"\n                 legend=\"Velocity\"\
+  />\n    </TimeSeries>\n</View>\n"

@@ -29,8 +29,9 @@ def format_startup_failure_message(log_tail: str, *, model_type: str = '', runti
                 pkg = match.group(1)
                 hint = (
                     f'缺少 Python 依赖: {pkg}。'
-                    f'本地模式请在 Label Studio 同一环境中安装 '
-                    f'ml_backend/examples/{model_type or "<model>"}/requirements.txt；'
+                    f'local 模式默认会在启动时自动创建 venv 并安装依赖；'
+                    f'若仍失败请查看启动日志，或检查 python3-venv 与网络/PyPI 镜像（MODEL_SERVICE_PIP_INDEX_URL）。'
+                    f'也可手动安装 ml_backend/examples/{model_type or "<model>"}/requirements.txt；'
                     f'或改用 Docker 启动。'
                 )
                 return f'模型服务启动失败：{hint}'

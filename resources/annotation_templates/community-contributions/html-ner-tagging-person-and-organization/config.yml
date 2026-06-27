@@ -1,0 +1,16 @@
+title: HTML NER标注
+type: community
+group: Community Contributions
+image: /static/templates/community-contributions/html-ner-tagging-person-and-organization.jpg
+details: <h1>HTML NER标注</h1>
+source_repo: https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/html-ner-tagging-person-and-organization
+config: "<View>\n<!-- Template sourced from awesome-label-studio-config repository:\
+  \ https://github.com/humanSignal/awesome-label-studio-config/tree/main/label-configs/html-ner-tagging-person-and-organization\
+  \ -->\n\n  <HyperTextLabels name=\"ner\" toName=\"text\">\n    <Label value=\"Person\"\
+  \ background=\"green\"/>\n    <Label value=\"Organization\" background=\"blue\"\
+  />\n  </HyperTextLabels>\n\n  <View style=\"border: 1px solid #CCC;\n          \
+  \     border-radius: 10px;\n               padding: 5px\">\n    <HyperText name=\"\
+  text\" value=\"$text\"/> \n              </View>\n</View>\n\n\n<!-- [\n  {\n   \
+  \ \"text\": \"<h1>John works at Acme Inc.</h1><p>He lives in New York.</p>\"\n \
+  \ },\n  {\n    \"text\": \"<div>Mary Smith is employed at BetaCorp.</div><p>They\
+  \ are located in San Francisco.</p>\"\n  }\n]\n-->\n"

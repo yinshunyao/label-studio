@@ -421,52 +421,6 @@ DataManagerPage.pages = {
 DataManagerPage.context = ({ dmRef }) => {
   const { project } = useProject();
   const [mode, setMode] = useState(dmRef?.mode ?? "explorer");
-  const api = useAPI();
-  const toast = useContext(ToastContext);
-  const history = useHistory();
-  const [submitting, setSubmitting] = useState(false);
-
-  const userRole = window.APP_SETTINGS?.user?.role_code || window.APP_SETTINGS?.user?.role;
-
-  // 判断是否是标注员
-  const isAnnotator = userRole === "annotator" || userRole === "AN";
-
-  // 判断项目状态是否是标注中或整改中
-  const projectState = project?.state || project?.current_state;
-  const canSubmitQualityCheck =
-    isAnnotator &&
-    (projectState === "IN_PROGRESS" ||
-      projectState === "ANNOTATING" ||
-      projectState === "ANNOTATION_IN_PROGRESS" ||
-      projectState === "标注中" ||
-      projectState === "CORRECTION" ||
-      projectState === "整改中");
-
-  // 处理提交质检
-  const handleSubmitQualityCheck = async () => {
-    if (!project?.id || submitting) return;
-
-    setSubmitting(true);
-    try {
-      await api.callApi(`tasks-center/${project.id}/submit-quality-check`, {
-        method: "POST",
-      });
-      toast.show({
-        message: "提交质检成功",
-        type: ToastType.success,
-      });
-      // 刷新页面或返回任务中心
-      window.location.reload();
-    } catch (error) {
-      console.error("提交质检失败:", error);
-      toast.show({
-        message: error?.error || "提交质检失败",
-        type: ToastType.error,
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const updateCrumbs = (currentMode) => {
     const isExplorer = currentMode === "explorer";
@@ -547,12 +501,6 @@ DataManagerPage.context = ({ dmRef }) => {
           }}
         >
           说明
-        </Button>
-      )}
-
-      {canSubmitQualityCheck && (
-        <Button size="small" variant="primary" onClick={handleSubmitQualityCheck} disabled={submitting}>
-          {submitting ? "提交中..." : "提交质检"}
         </Button>
       )}
     </Space>

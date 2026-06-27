@@ -51,11 +51,7 @@ export const PredictionsSettings = () => {
               预测列表
             </Typography>
             <Typography size="small" className="text-neutral-content-subtler mt-base mb-wider">
-              项目中可用的预测列表。每张卡片都与一个单独的模型版本相关联。要了解如何导入预测，{" "}
-              <a href="https://labelstud.io/guide/predictions.html" target="_blank" rel="noreferrer">
-                查看文档
-              </a>
-              .
+              项目中可用的预测列表。每张卡片都与一个单独的模型版本相关联。
             </Typography>
           </>
         )}

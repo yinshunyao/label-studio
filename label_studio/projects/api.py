@@ -13,7 +13,7 @@ from core.redis import start_job_async_or_sync
 from core.utils.common import paginator, paginator_help, temporary_disconnect_all_signals
 from core.utils.exceptions import LabelStudioDatabaseException, ProjectExistException
 from core.utils.filterset_to_openapi_params import filterset_to_openapi_params
-from core.utils.io import find_dir, find_file, iter_annotation_template_configs, read_yaml
+from core.utils.io import get_annotation_templates_dir, iter_annotation_template_configs, read_yaml
 from core.utils.serializer_to_openapi_params import serializer_to_openapi_params
 from data_manager.actions.next_task import _qc_progress_for_project
 from data_manager.functions import filters_ordering_selected_items_exist, get_prepared_queryset
@@ -798,7 +798,9 @@ TEMPLATE_MANAGEMENT_HIDDEN_GROUPS = frozenset({'community contributions', 'custo
 
 
 def read_templates_and_groups():
-    annotation_templates_dir = find_dir('annotation_templates')
+    from core.utils.io import get_annotation_templates_dir
+
+    annotation_templates_dir = get_annotation_templates_dir()
     configs = []
     for config_file in iter_annotation_template_configs(annotation_templates_dir):
         config = read_yaml(config_file)
@@ -816,7 +818,9 @@ def read_templates_and_groups():
         group_key = config.get('group', '')
         config['group_label'] = GROUP_LABELS_ZH.get(group_key, group_key)
         configs.append(config)
-    template_groups_file = find_file(os.path.join('annotation_templates', 'groups.txt'))
+    from core.utils.io import get_annotation_template_groups_file
+
+    template_groups_file = get_annotation_template_groups_file()
     with open(template_groups_file, encoding='utf-8') as f:
         groups = f.read().splitlines()
 

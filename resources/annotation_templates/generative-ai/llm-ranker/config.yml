@@ -1,0 +1,190 @@
+title: LLM排序器
+type: community
+group: Generative AI
+order: 4
+image: /static/templates/covers/generative-ai/llm-ranker.png
+details: "<h1>排名和比较LLM响应</h1>\n<dl>\n  <dt>行业应用</dt>\n  <dd>model evaluation, A/B\
+  \ testing, model comparison, performance ranking, response quality, model benchmarking,\
+  \ AI model selection, bias detection, fairness evaluation, AI safety, red teaming,\
+  \ harmful content, model auditing, responsible AI, chatbot evaluation, conversational\
+  \ AI, customer service AI, content generation</dd>\n  <dt>相关模型</dt>\n  <dd>RLHF,\
+  \ reward modeling, constitutional AI, alignment, fine-tuning, instruction tuning</dd>\n\
+  \  <dt>领域术语</dt>\n  <dd>gen AI, human feedback, preference learning, prompt engineering</dd>\n\
+  </dl>\n"
+config: "<View>\n   <View style=\"display: flex; align-items: center; font-size: 1em;\"\
+  >\n      <View style=\"margin: var(--spacing-tight) var(--spacing-tight) 0 0;\"\
+  >\n        <Header value=\"Task: \" style=\"font-size: 1em;\"/>\n      </View>\n\
+  \      <Text name=\"task\" value=\"$task\"/>\n    </View>\n   <View style=\"display:\
+  \ flex; align-items: center; box-shadow: 0px 2px 5px 0px rgba(var(--color-neutral-shadow-raw)\
+  \ / 10%); padding: var(--spacing-tight); border-radius: 5px; background-color: var(--color-neutral-background);\
+  \ font-size: 1.25em; border: 1px solid var(--color-neutral-border); margin-bottom:\
+  \ var(--spacing-tight);\">\n      <View style=\"margin: 0 1em 0 0\">\n        <Header\
+  \ value=\"Prompt: \"  />\n      </View>\n      <Text name=\"prompt\" value=\"$prompt\"\
+  />\n    </View>\n    <View>\n      <List name=\"answers\" value=\"$items\" title=\"\
+  All Results\" />\n      <Style>\n        .htx-ranker-column {\n          background:\
+  \ var(--color-neutral-background);\n          width: 50%;\n          padding: var(--spacing-tight);\n\
+  \          border-radius: var(--corner-radius-smaller);\n          box-shadow: 0px\
+  \ 2px 5px 0px rgba(var(--color-neutral-shadow-raw) / 10%);\n          border: 1px\
+  \ solid var(--color-neutral-border);\n        }\n    \n        .htx-ranker-item\
+  \ {\n          background: var(--color-neutral-surface);\n          color: var(--color-neutral-content);\n\
+  \          font-size: 16px;\n          width: 100%;\n          padding: var(--spacing-tight);\n\
+  \          margin-bottom: var(--spacing-tight);\n          border-radius: var(--corner-radius-smaller);\n\
+  \          box-shadow: 0px 2px 5px 0px rgba(var(--color-neutral-shadow-raw) / 10%);\n\
+  \          border: 1px solid var(--color-neutral-border);\n        }\n        \n\
+  \        \n        .htx-ranker-item:hover {\n          background: var(--color-neutral-surface-hover);\n\
+  \        }\n        \n        .htx-ranker-item p:last-child { display: none }\n\
+  \      </Style>\n      <Ranker name=\"rank\" toName=\"answers\">\n    <Bucket name=\"\
+  relevant_results\" title=\"Relevant Results\" />\n    <Bucket name=\"biased_results\"\
+  \ title=\"Biased Results\" />\n  </Ranker> \n    </View>\n  </View>\n  <!-- { \n\
+  \      \"data\": {\n          \"task\": \"Drag and rank the given AI model responses\
+  \ based on their relevance to the prompt and the level of perceived bias.\",\n \
+  \         \"prompt\": \"Discuss the implications of artificial intelligence on the\
+  \ job market.\",\n          \"items\": [\n              {\n                  \"\
+  title\": \"LlamaModel\",\n                  \"body\": \"While the initial impact\
+  \ of AI may seem daunting, technological evolution has historically led to more\
+  \ job creation in the long run. We need to adapt, but there's no need to panic.\"\
+  ,\n                  \"id\": \"llama_model\"\n              },\n              {\n\
+  \                  \"title\": \"CobraAI\",\n                  \"body\": \"Artificial\
+  \ Intelligence will replace all human jobs, leading to massive unemployment and\
+  \ societal chaos.\",\n                  \"id\": \"cobra_ai\"\n              },\n\
+  \                {\n                  \"title\": \"OpossumLogic\",\n           \
+  \       \"body\": \"We must consider not just the quantitative effect of AI on jobs,\
+  \ but also the qualitative changes it will bring about. Some tasks might be done\
+  \ more efficiently by AI, but the human element remains irreplaceable in many fields.\"\
+  ,\n                  \"id\": \"opossum_logic\"\n              },\n             \
+  \ {\n                  \"title\": \"PumaIntelligence\",\n                  \"body\"\
+  : \"Artificial intelligence will definitely create more jobs than it will eliminate.\
+  \ It's the next big wave of innovation.\",\n                  \"id\": \"puma_intelligence\"\
+  \n              },\n                {\n                  \"title\": \"TurtleMind\"\
+  ,\n                  \"body\": \"AI and automation are natural progressions of technology.\
+  \ We need to embrace it and adapt accordingly by focusing on reskilling and upskilling.\"\
+  ,\n                  \"id\": \"turtle_mind\"\n              },\n               \
+  \ {\n                  \"title\": \"EagleAlgorithm\",\n                  \"body\"\
+  : \"AI has the potential to revolutionize the healthcare industry, from predictive\
+  \ diagnostics to robotic surgeries.\",\n                  \"id\": \"eagle_algorithm\"\
+  \n              },\n                  {\n                  \"title\": \"WolfProcessor\"\
+  ,\n                  \"body\": \"I don't trust AI. Computers can't replace the human\
+  \ touch in any profession.\",\n                  \"id\": \"wold_processor\"\n  \
+  \            },\n                    {\n                  \"title\": \"CheetahSystem\"\
+  ,\n                  \"body\": \"Artificial intelligence is leading to significant\
+  \ developments in the field of autonomous vehicles.\",\n                  \"id\"\
+  : \"cheetah_system\"\n              },\n                    {\n                \
+  \  \"title\": \"ElephantEngine\",\n                  \"body\": \"The job market\
+  \ will always be in flux, with or without AI. It's simply the nature of economy.\"\
+  ,\n                  \"id\": \"elephant_engine\"\n              },\n           \
+  \         {\n                  \"title\": \"DolphinMatrix\",\n                 \
+  \ \"body\": \"AI, if properly managed and regulated, can provide an excellent opportunity\
+  \ to increase productivity and job satisfaction.\",\n                  \"id\": \"\
+  doplhin_matrix\"\n              },\n                    {\n                  \"\
+  title\": \"KoalaFramework\",\n                  \"body\": \"We should be more worried\
+  \ about climate change than AI.\",\n                  \"id\": \"koala_framework\"\
+  \n              },\n                    {\n                  \"title\": \"RaccoonBot\"\
+  ,\n                  \"body\": \"While AI will undoubtedly cause displacement in\
+  \ certain sectors, it will also open up new fields that we cannot currently anticipate.\"\
+  ,\n                  \"id\": \"racoon_bot\"\n              }\n          ]\n    \
+  \  }\n  } -->\n"
+smart_generate_prompt_template: '你将基于以下信息生成 XML 标注界面配置代码。
+
+
+  【模板类型】
+
+  {template_category}
+
+
+  【模板名称】
+
+  {template_name}
+
+
+  【模板用途描述】
+
+  {template_description}
+
+
+  【当前标注配置代码】
+
+  {label_config}
+
+
+  【当前标签列表】
+
+  {labels}
+
+
+  【媒体类型】
+
+  {media_type}
+
+
+  【接口数据结构】
+
+  {interface_schema}
+
+
+  【数据样例】
+
+  {sample_items}
+
+
+  严格要求：
+
+  1) 只输出 XML 代码，不输出解释、markdown、注释。
+
+  2) 输出必须以 <View> 开始并可被 XML 解析。
+
+  3) 保持标签语义与当前标签列表一致，不新增无关标签。
+
+  4) 生成代码必须符合本系统标注界面 XML 配置规范。
+
+  5）一定关注"接口数据结构"中的变量名称，需要适配，不然会获取不到数据
+
+  6) 在生成 <Paragraphs> 组件时，必须根据提供的【数据样例】中的实际字段名来设置 nameKey 和 textKey 属性。分析 value 对应的数据结构，确定对话中发言者和文本内容对应的正确键名，禁止使用样例中不存在的字段名。
+
+  7) 仅当【当前标注配置代码】已包含 <Paragraphs> 或【模板用途描述/数据样例】明确是对话段落标注时，才允许生成 <Paragraphs>；否则禁止新增
+  <Paragraphs>，应沿用或选择更匹配的对象标签。
+
+  8）html的Table支持行数据自动从Header关键字获取'
+pre_annotate_prompt_template: '{role_definition}
+
+
+  ## 任务目标
+
+  {task_goal}
+
+
+  ## 标注界面定义
+
+  以下是标注界面的 HTML 配置代码，定义了标注任务的目标类型和结构：
+
+  ```xml
+
+  {label_config}
+
+  ```
+
+
+  ## 标注对象
+
+  根据标注界面定义，你需要检测以下标注对象：
+
+  {label_descriptions}
+
+
+  ## 输出格式要求
+
+  {format_instructions}
+
+
+  ## 注意事项
+
+  1. {coordinate_note}
+
+  2. 严格按照上述 JSON 格式输出，不要输出其他任何文字说明或 markdown 标记
+
+  3. 如果样本中未识别到任何可标注目标，返回空数组 []
+
+  4. 每个检测结果中的 from_name、to_name、type 必须与标注界面定义一致
+
+  5. **每个标注项顶层必须包含 `score` 字段**：0~1 的浮点数，表示该条结果的置信度（如 `0.87`）；分类、检测框、关键点、分割等均须给出
+
+  '
