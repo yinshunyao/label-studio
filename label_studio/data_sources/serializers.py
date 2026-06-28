@@ -19,12 +19,15 @@ def _get_default_file_filter_for_data_structure(data_structure: str) -> str:
 
 STRUCTURED_EXT_KEYS = ('csv', 'tsv', 'json', 'jsonl')
 POINT_MATRIX_3D_EXT_KEYS = ('pcd', 'ply', 'las', 'laz', 'xyz', 'pts', 'e57', 'obj')
+BIM_MODEL_EXT_KEYS = ('ifc', 'ifczip', 'ifcxml', 'obj', 'glb', 'gltf', 'rvt', 'rfa', 'nwd', 'nwc', 'fbx', 'dae', '3dm', 'skp')
 
 
 def _infer_data_structure(category: str, connection_config: dict, fallback: str = None) -> str:
     """Infer data_structure from file_filter/category when not explicitly provided."""
     config = connection_config or {}
     file_filter = str(config.get('file_filter') or '').lower()
+    if any(ext in file_filter for ext in BIM_MODEL_EXT_KEYS):
+        return DataSource.DataStructure.BIM_MODEL
     if any(ext in file_filter for ext in POINT_MATRIX_3D_EXT_KEYS):
         return DataSource.DataStructure.POINT_MATRIX_3D
     if any(ext in file_filter for ext in ('txt', 'md', 'log', 'pdf')):

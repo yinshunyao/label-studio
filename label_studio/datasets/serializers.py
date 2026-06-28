@@ -29,6 +29,7 @@ def _get_data_structure_display(data_source):
         'time_series_multi': '时间序列（多个）',
         'text_info': '文本文件',
         'point_matrix_3d': '3D点阵',
+        'bim_model': 'BIM模型',
     }
     if data_structure:
         return mapping.get(data_structure, data_structure)

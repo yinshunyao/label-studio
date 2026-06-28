@@ -1173,6 +1173,7 @@ const Step2DataSource = ({
       time_series_multi: "时间序列（多个）",
       text_info: "文本文件",
       point_matrix_3d: "3D点阵",
+      bim_model: "BIM模型",
     };
     return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
   };
@@ -1209,6 +1210,7 @@ const Step2DataSource = ({
               "时间序列（多个）": "time_series_multi",
               文本文件: "text_info",
               "3D点阵": "point_matrix_3d",
+              "BIM模型": "bim_model",
             };
             params.data_structure = dataStructureMap[dataSourceCategoryFilter] || dataSourceCategoryFilter;
           }
@@ -1263,6 +1265,7 @@ const Step2DataSource = ({
     { value: "时间序列（多个）", label: "时间序列（多个）" },
     { value: "文本文件", label: "文本文件" },
     { value: "3D点阵", label: "3D点阵" },
+    { value: "BIM模型", label: "BIM模型" },
   ];
 
   // 加载所有用户（用于添加成员弹窗）
@@ -4079,6 +4082,7 @@ const DataSourceSelectModal = ({
       time_series_multi: "时间序列（多个）",
       text_info: "文本文件",
       point_matrix_3d: "3D点阵",
+      bim_model: "BIM模型",
     };
     return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
   };
