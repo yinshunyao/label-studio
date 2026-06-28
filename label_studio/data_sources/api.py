@@ -1329,7 +1329,7 @@ class LocalStorageBrowserAPI(APIView):
         ],
         responses={200: OpenApiResponse(description='Directory and file list')},
     )
-    def get(self, request):
+    def get(self, request, relative_path=None):
         """Browse directory and file list"""
         relative_path = request.query_params.get('path', '')
         file_filter = request.query_params.get('file_filter', '')
@@ -1607,7 +1607,7 @@ class DataSourceFilePreviewAPI(APIView):
             404: OpenApiResponse(description='File not found'),
         },
     )
-    def get(self, request):
+    def get(self, request, relative_path=None):
         """Preview or download file from data source
         
         This endpoint provides unified access to local files through local-storage:// format.
@@ -1617,7 +1617,7 @@ class DataSourceFilePreviewAPI(APIView):
         - local-storage:// format: local-storage://data-sources/9/file.csv
         - Relative path: data-sources/9/file.csv or pipe.v10i.coco/file.jpg
         """
-        file_path = request.query_params.get('path', '')
+        file_path = request.query_params.get('path', '') or str(relative_path or '')
         storage_type = request.query_params.get('storage_type', 'local')
         download = request.query_params.get('download', 'false').lower() == 'true'
         image_mode = normalize_image_mode(request.query_params.get('image_mode'))
@@ -2062,7 +2062,7 @@ class DataSourcePointCloudMetaAPI(DataSourceFilePreviewAPI):
         },
     )
     def get(self, request):
-        file_path = request.query_params.get('path', '')
+        file_path = request.query_params.get('path', '') or str(relative_path or '')
         if not file_path:
             return Response(
                 {'success': False, 'error': '缺少文件路径参数 (path)'},
@@ -2201,7 +2201,7 @@ class LocalStorageFilePreviewAPI(DataSourceFilePreviewAPI):
                 return storage_type, source_id
         return 'local', None
 
-    def get(self, request):
+    def get(self, request, relative_path=None):
         """Preview or download file from server file storage
         
         This endpoint provides file access service for:
@@ -2213,7 +2213,7 @@ class LocalStorageFilePreviewAPI(DataSourceFilePreviewAPI):
         """
         # 兼容兜底：历史调用仍访问 local-storage/preview，
         # 若 path 已是 sftp/ftp/minio 前缀，自动转发到统一 files/preview 的对应 storage_type 逻辑。
-        file_path = request.query_params.get('path', '')
+        file_path = request.query_params.get('path', '') or str(relative_path or '')
         inferred_storage_type, inferred_data_source_id = self._infer_storage_from_path(file_path)
 
         request.query_params._mutable = True
@@ -2221,7 +2221,7 @@ class LocalStorageFilePreviewAPI(DataSourceFilePreviewAPI):
         if inferred_data_source_id and not request.query_params.get('data_source_id'):
             request.query_params['data_source_id'] = inferred_data_source_id
         request.query_params._mutable = False
-        return super().get(request)
+        return super().get(request, relative_path=relative_path)
 
 
 class DataSourceFileUploadAPI(APIView):
@@ -2270,8 +2270,8 @@ class DataSourceFileUploadAPI(APIView):
         unique_id = str(uuid.uuid4())[:8]
         safe_filename = filename.replace(' ', '_')  # 替换空格
         upload_path = os.path.join(upload_dir, f'{unique_id}-{safe_filename}')
-        
-        return upload_path
+
+        return upload_path.replace('\\', '/')
     
     @extend_schema(
         summary='Upload files to data source',

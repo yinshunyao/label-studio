@@ -2009,6 +2009,7 @@ const Step3Annotation = ({
     video: ["Videos"],
     media: ["Computer Vision", "Audio/Speech Processing", "Videos"],
     table: ["Structured Data Parsing"],
+    bim_model: ["BIM Model"],
     point_cloud: ["Point Cloud", "Custom Template"], // 点云优先走3D点阵分组，兼容保留自定义模板
   };
 
@@ -2024,6 +2025,7 @@ const Step3Annotation = ({
     "Ranking & Scoring": "排名评分",
     "Time Series Analysis": "时间序列分析",
     "Generative AI": "生成式人工智能",
+    "BIM Model": "BIM模型",
     "Point Cloud": "3D点阵",
     "Custom Template": "自定义模板",
   };
@@ -2144,6 +2146,10 @@ const Step3Annotation = ({
     if (!selectedDataSource || !selectedDataSource.category) {
       return [];
     }
+    const dataStructure = String(selectedDataSource.data_structure || "").trim().toLowerCase();
+    if (dataStructure === "bim_model") {
+      return categoryToTemplateGroups.bim_model || [];
+    }
     const categoryKey =
       typeof selectedDataSource.category === "string" &&
       ["image", "text", "audio", "video", "table", "point_cloud", "media"].includes(selectedDataSource.category)
@@ -2168,6 +2174,7 @@ const Step3Annotation = ({
     { value: "Ranking & Scoring", label: "排名评分", group: "Ranking & Scoring" },
     { value: "Time Series Analysis", label: "时间序列分析", group: "Time Series Analysis" },
     { value: "Generative AI", label: "生成式人工智能", group: "Generative AI" },
+    { value: "BIM Model", label: "BIM模型", group: "BIM Model" },
     { value: "Point Cloud", label: "3D点阵", group: "Point Cloud" },
     { value: "Custom Template", label: "自定义模板", group: "Custom Template" },
   ];
@@ -2229,6 +2236,8 @@ const Step3Annotation = ({
         return t.group === "Time Series Analysis";
       } else if (categoryToFilter === "Generative AI") {
         return t.group === "Generative AI";
+      } else if (categoryToFilter === "BIM Model") {
+        return t.group === "BIM Model";
       } else if (categoryToFilter === "Point Cloud") {
         return t.group === "Point Cloud";
       } else if (categoryToFilter === "Custom Template") {
@@ -2860,23 +2869,20 @@ const Step3Annotation = ({
             />
           </div>
 
-          {/* 已选择模板的展示 */}
-          {selectedTemplate && (
-            <div className={cn("task-config-wizard").elem("template-form-row").toClassName()}>
-              <label>
-                已选择模板 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
-              </label>
-              <div className={cn("task-config-wizard").elem("template-selected-container").toClassName()}>
-                <button
-                  type="button"
-                  className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()}`}
-                  onClick={handleOpenTemplateModal}
-                >
-                  {getTemplateChineseName(selectedTemplate)}
-                </button>
-              </div>
+          <div className={cn("task-config-wizard").elem("template-form-row").toClassName()}>
+            <label>
+              已选择模板 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+            </label>
+            <div className={cn("task-config-wizard").elem("template-selected-container").toClassName()}>
+              <button
+                type="button"
+                className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()}`}
+                onClick={handleOpenTemplateModal}
+              >
+                {selectedTemplate ? getTemplateChineseName(selectedTemplate) : "请选择模板"}
+              </button>
             </div>
-          )}
+          </div>
         </div>
       </div>
 

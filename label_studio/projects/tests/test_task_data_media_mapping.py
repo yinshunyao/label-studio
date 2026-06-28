@@ -105,6 +105,19 @@ class TestTaskDataMediaMapping(SimpleTestCase):
         self.assertEqual(task_data['timeseriesUrl'], file_info['relative_path'])
         self.assertEqual(task_data['jsonl'], file_info['relative_path'])
 
+    def test_build_task_data_adds_bim_model_key_for_bim_data_source(self):
+        data_source = _DummyDataSource(category='point_cloud', data_structure='bim_model')
+        file_info = {
+            'relative_path': 'local-storage://bim/sample.ifc',
+            'file_type': 'ifc',
+        }
+
+        task_data = build_task_data_from_file(project=None, file_info=file_info, data_source=data_source)
+
+        self.assertEqual(task_data['data_file'], file_info['relative_path'])
+        self.assertEqual(task_data['bim_model'], file_info['relative_path'])
+        self.assertNotIn('point_cloud', task_data)
+
     def test_build_task_data_formats_client_time_series_path_as_local_storage(self):
         data_source = _DummyDataSource(id=9, storage_type='client', category='table', data_structure='time_series')
         file_info = {

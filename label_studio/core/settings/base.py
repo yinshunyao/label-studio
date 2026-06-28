@@ -786,6 +786,7 @@ import mimetypes
 
 mimetypes.add_type('application/javascript', '.js', True)
 mimetypes.add_type('image/png', '.png', True)
+mimetypes.add_type('application/wasm', '.wasm', True)
 
 # fields name was used in DM api before
 REST_FLEX_FIELDS = {'FIELDS_PARAM': 'include'}

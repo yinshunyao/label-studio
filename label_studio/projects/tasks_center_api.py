@@ -50,6 +50,9 @@ IMAGE_FILE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif
 AUDIO_FILE_EXTENSIONS = {'.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg', '.wma'}
 VIDEO_FILE_EXTENSIONS = {'.mp4', '.webm', '.avi', '.mov', '.mkv', '.m4v', '.wmv', '.flv'}
 POINT_CLOUD_FILE_EXTENSIONS = {'.xyz', '.pts', '.ply', '.pcd', '.las', '.laz'}
+BIM_MODEL_FILE_EXTENSIONS = {
+    '.ifc', '.ifczip', '.ifcxml', '.obj', '.glb', '.gltf', '.rvt', '.rfa', '.nwd', '.nwc', '.fbx', '.dae', '.3dm', '.skp'
+}
 STRUCTURED_SAMPLE_MAX_CHARS = 5 * 1024
 TEXT_INFO_SAMPLE_MAX_CHARS = 5 * 1024
 TEXT_INFO_FILE_EXTENSIONS = {
@@ -401,6 +404,39 @@ def _load_point_cloud_sample(data_source):
         media_type='point_cloud',
         allowed_extensions=POINT_CLOUD_FILE_EXTENSIONS,
     )
+
+
+def _load_bim_model_sample(data_source):
+    sample = _load_single_media_sample(
+        data_source,
+        media_type='point_cloud',
+        allowed_extensions=BIM_MODEL_FILE_EXTENSIONS,
+    )
+
+    preview_hints = {
+        'viewer_adapter': 'bim-viewer-iframe',
+        'mode': 'readonly',
+        'supported_formats': [ext.lstrip('.') for ext in sorted(BIM_MODEL_FILE_EXTENSIONS)],
+    }
+
+    if isinstance(sample, dict):
+        items = sample.get('items')
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict):
+                    item['preview_hints'] = preview_hints
+
+        model_payload = sample.get('model_sample_payload')
+        if isinstance(model_payload, dict):
+            model_payload['interface_schema'] = {
+                'task_data': {
+                    '$bim_model': 'string (可访问 BIM 模型 URL)',
+                },
+                'notes': 'BIM 模板预览使用 $bim_model 字段驱动 <BIMModel value=\"$bim_model\">',
+            }
+            model_payload['preview_hints'] = preview_hints
+
+    return sample
 
 
 def _extract_records_from_json(data):
@@ -872,6 +908,8 @@ def _load_code_generation_sample(data_source):
     if category == 'video':
         return _load_video_sample(data_source)
     if category == 'point_cloud':
+        if getattr(data_source, 'data_structure', '') == 'bim_model':
+            return _load_bim_model_sample(data_source)
         return _load_point_cloud_sample(data_source)
     return _load_structured_sample(data_source)
 

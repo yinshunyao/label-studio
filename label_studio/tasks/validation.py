@@ -19,6 +19,7 @@ _DATA_TYPES = {
     'Header': [str, int, float],
     'HyperText': [str],
     'Image': [str, list],
+    'BIMModel': [str],
     'Paragraphs': [list, str],
     'Chat': [list, str],
     'Table': [dict, list, str],

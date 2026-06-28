@@ -1,0 +1,7 @@
+title: BIM模型3D标注
+type: community
+group: BIM Model
+order: 1
+image: /static/samples/sample.jpg
+details: "<h1>BIM 模型 3D 标注模板</h1>\n<dl>\n  <dt>数据字段约定</dt>\n  <dd>任务数据字段使用 <code>bim_model</code>，模板通过 <code>$bim_model</code> 读取 BIM / 3D 模型文件 URL。</dd>\n  <dt>适用场景</dt>\n  <dd>针对 IFC、GLB、GLTF 等 BIM 模型进行三维查看与标注流程接入。</dd>\n  <dt>当前形态</dt>\n  <dd>当前模板已接入 BIM 模型查看器与标注流程入口，后续可在 <code>BIMModel</code> 标签上继续补充构件级 3D 交互能力。</dd>\n</dl>\n"
+config: "<View>\n  <Header value=\"BIM模型3D标注\"/>\n  <BIMModel name=\"bim\" value=\"$bim_model\" height=\"760px\"/>\n  <Choices name=\"annotation_status\" toName=\"bim\" choice=\"single-radio\" showInline=\"true\">\n    <Choice value=\"已标注\"/>\n    <Choice value=\"待复核\"/>\n    <Choice value=\"问题构件\"/>\n  </Choices>\n  <TextArea name=\"annotation_comment\" toName=\"bim\" placeholder=\"请输入3D标注说明或问题记录\"/>\n</View>\n"

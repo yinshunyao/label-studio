@@ -128,6 +128,7 @@ const Model = types
       "video",
       "videorectangle",
       "timelinelabels",
+      "bimmodel",
       "pointcloud",
       "cuboidlabels",
       "pointlabels",
