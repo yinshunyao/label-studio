@@ -2325,9 +2325,10 @@ const Step3Annotation = ({
     // 先保存选中的模板ID
     updateFormData("template_id", templateKey);
     updateFormData("template_name", templateDisplayName || templateKey || "");
-    // 切换到其他模板时，必须加载新模板默认配置；仅继续编辑同一模板时复用已保存配置
-    const savedConfig = formData.label_config || "";
-    const templateConfigXML = isSwitchingTemplate ? template.config || "" : savedConfig || template.config || "";
+    // 从模板选择弹窗里显式重新选择模板时，应始终加载模板当前最新配置。
+    // 否则用户在“系统模板管理”中更新模板后，这里仍会复用旧的 formData.label_config，
+    // 看起来像模板没有生效。
+    const templateConfigXML = template.config || "";
     // 设置选中的模板和配置
     setSelectedTemplateForConfig(template);
     setTemplateConfig(templateConfigXML);
