@@ -5,23 +5,11 @@ import "./Config.scss";
 import { EMPTY_CONFIG } from "./Template";
 import { API_CONFIG } from "../../../config/ApiConfig";
 import { useAPI } from "../../../providers/ApiProvider";
+import { LabelStudio } from "@humansignal/editor";
 
 const configClass = cn("configure");
 
-// Lazy load Label Studio with a single promise to avoid multiple loads
-// and enable as early as possible to load the dependencies once this component is mounted for the first time
-let dependencies;
-const loadDependencies = async () => {
-  if (!dependencies) {
-    dependencies = import("@humansignal/editor");
-  }
-  return dependencies;
-};
-
 export const Preview = ({ config, data, error, loading, project, fallbackImage, errorFallbackImage, previewFooter }) => {
-  // @see comment about dependencies above
-  loadDependencies();
-
   const [storeReady, setStoreReady] = useState(false);
   const [lsfHasErrors, setLsfHasErrors] = useState(false);
   const lsf = useRef(null);
@@ -74,14 +62,10 @@ export const Preview = ({ config, data, error, loading, project, fallbackImage, 
   }, [config]);
 
   const initLabelStudio = useCallback(async (config, task) => {
-    // wait for dependencies to load, the promise is resolved only once
-    // and is started when the component is mounted for the first time
-    await loadDependencies();
-
     if (lsf.current || !task.data) return;
 
     try {
-      lsf.current = new window.LabelStudio(rootRef.current, {
+      lsf.current = new LabelStudio(rootRef.current, {
         config,
         task,
         interfaces: ["side-column"],

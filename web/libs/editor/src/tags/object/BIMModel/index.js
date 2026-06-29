@@ -15,7 +15,12 @@ const resolveViewerUrl = (sourceUrl) => {
   if (!resolvedSource) return "";
 
   const hostname = window.APP_SETTINGS?.hostname || window.location.origin;
-  return `${hostname}/static/bim-viewer/view.html?url=${encodeURIComponent(resolvedSource)}`;
+  const viewerUrl = new URL("/static/bim-viewer/view.html", hostname);
+
+  viewerUrl.searchParams.set("url", resolvedSource);
+  viewerUrl.searchParams.set("viewer_version", "20260629_overlay_fix");
+
+  return viewerUrl.toString();
 };
 
 const Model = types

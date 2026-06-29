@@ -16,12 +16,9 @@
 <body style="margin: 0px">
 <div id="viewport" style="width: 100%; height: 100%;"></div>
 
-<script type="application/javascript" src="./libs/web-ifc/0.0.77/web-ifc-api-iife.js"></script>
 <script type="application/javascript" src="./latest/ENGINE.min.js"></script>
 <script type="application/javascript" src="./UI/latest/ENGINEUI.min.js"></script>
 <script>
-    var BIM_STATIC_BASE = window.location.origin + "/static/bim-viewer/";
-
     function GetQueryString(name) {
         var reg = new RegExp("(^|&)" + name + "=([^&]*)(&|$)");
         var r = window.location.search.substr(1).match(reg);
@@ -29,21 +26,6 @@
             return unescape(r[2]);
         }
         return "";
-    }
-
-    function patchWebIfcBasePath() {
-        if (!window.WebIFC || !window.WebIFC.IfcAPI || window.WebIFC.IfcAPI.__lsBasePathPatched) {
-            return;
-        }
-
-        var originalInit = window.WebIFC.IfcAPI.prototype.Init;
-        window.WebIFC.IfcAPI.prototype.Init = function (customLocateFileHandler, forceSingleThread) {
-            if (!this.wasmPath) {
-                this.SetWasmPath(BIM_STATIC_BASE + "libs/web-ifc/0.0.77/", true);
-            }
-            return originalInit.call(this, customLocateFileHandler, forceSingleThread);
-        };
-        window.WebIFC.IfcAPI.__lsBasePathPatched = true;
     }
 
     function normalizeRelativeStoragePath(rawPath) {
@@ -95,9 +77,28 @@
         });
     }
 
-    function bootstrapViewer() {
-        patchWebIfcBasePath();
+    function relaxViewportSvgOverlayPointerEvents() {
+        var viewport = document.getElementById("viewport");
+        if (!viewport) {
+            return;
+        }
 
+        var viewportRect = viewport.getBoundingClientRect();
+        Array.prototype.forEach.call(viewport.querySelectorAll("svg"), function (svg) {
+            var rect = svg.getBoundingClientRect();
+            var coversViewport =
+                rect.width >= viewportRect.width - 2 &&
+                rect.height >= viewportRect.height - 2 &&
+                rect.left <= viewportRect.left + 1 &&
+                rect.top <= viewportRect.top + 1;
+
+            if (coversViewport) {
+                svg.style.pointerEvents = "none";
+            }
+        });
+    }
+
+    function bootstrapViewer() {
         var option = {
             host: "",
             viewport: "viewport"
@@ -113,8 +114,12 @@
         var modelInput = normalizeModelInput(url);
         viewer3D.addView("haus", modelInput);
         viewer3D.autoResize();
+        relaxViewportSvgOverlayPointerEvents();
+        window.setTimeout(relaxViewportSvgOverlayPointerEvents, 500);
+        window.setTimeout(relaxViewportSvgOverlayPointerEvents, 1500);
         window.addEventListener("resize", function () {
             viewer3D.autoResize();
+            relaxViewportSvgOverlayPointerEvents();
         });
     }
 
