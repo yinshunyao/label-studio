@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <link href="favicon.ico" rel="icon">
+    <link href="favicon.ico" rel="apple-touch-icon">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+    <meta content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" name="viewport"/>
+    <meta content="yes" name="apple-mobile-web-app-capable"/>
+    <meta content="black" name="apple-mobile-web-app-status-bar-style"/>
+    <meta content="telephone=no" name="format-detection"/>
+    <meta content="email=no" name="format-detection"/>
+    <title>三维浏览器</title>
+    <link href="./UI/latest/ENGINEUI.min.css" rel="stylesheet" type="text/css">
+</head>
+<body style="margin: 0px">
+<div id="viewport" style="width: 100%; height: 100%;"></div>
+
+<script type="application/javascript" src="./libs/web-ifc/0.0.77/web-ifc-api-iife.js"></script>
+<script type="application/javascript" src="./latest/ENGINE.min.js"></script>
+<script type="application/javascript" src="./UI/latest/ENGINEUI.min.js"></script>
+<script>
+    var BIM_STATIC_BASE = window.location.origin + "/static/bim-viewer/";
+
+    function GetQueryString(name) {
+        var reg = new RegExp("(^|&)" + name + "=([^&]*)(&|$)");
+        var r = window.location.search.substr(1).match(reg);
+        if (r != null) {
+            return unescape(r[2]);
+        }
+        return "";
+    }
+
+    function patchWebIfcBasePath() {
+        if (!window.WebIFC || !window.WebIFC.IfcAPI || window.WebIFC.IfcAPI.__lsBasePathPatched) {
+            return;
+        }
+
+        var originalInit = window.WebIFC.IfcAPI.prototype.Init;
+        window.WebIFC.IfcAPI.prototype.Init = function (customLocateFileHandler, forceSingleThread) {
+            if (!this.wasmPath) {
+                this.SetWasmPath(BIM_STATIC_BASE + "libs/web-ifc/0.0.77/", true);
+            }
+            return originalInit.call(this, customLocateFileHandler, forceSingleThread);
+        };
+        window.WebIFC.IfcAPI.__lsBasePathPatched = true;
+    }
+
+    function normalizeRelativeStoragePath(rawPath) {
+        if (!rawPath) {
+            return "";
+        }
+
+        var normalized = String(rawPath)
+            .replace(/^local-storage:\/\//, "")
+            .replace(/\\/g, "/")
+            .trim();
+
+        if (!normalized) {
+            return "";
+        }
+
+        return normalized
+            .split("/")
+            .filter(Boolean)
+            .join("/");
+    }
+
+    function normalizeModelInput(rawUrl) {
+        if (!rawUrl) {
+            return [];
+        }
+
+        return rawUrl.split(",").filter(Boolean).map(function (item) {
+            try {
+                var parsedUrl = new URL(item, window.location.origin);
+                if (
+                    parsedUrl.pathname.indexOf("/api/data-sources/local-storage/preview") === 0 ||
+                    parsedUrl.pathname.indexOf("/api/data-sources/files/preview") === 0
+                ) {
+                    var rawPath = parsedUrl.searchParams.get("path");
+                    var relativePath = normalizeRelativeStoragePath(rawPath);
+                    if (relativePath) {
+                        return new URL(
+                            "/api/data-sources/local-storage/preview-path/" + relativePath,
+                            window.location.origin,
+                        ).toString();
+                    }
+                }
+                return parsedUrl.toString();
+            } catch (error) {
+                console.warn("Failed to normalize BIM model URL:", error);
+                return item;
+            }
+        });
+    }
+
+    function bootstrapViewer() {
+        patchWebIfcBasePath();
+
+        var option = {
+            host: "",
+            viewport: "viewport"
+        };
+
+        var viewer3D = new ENGINE.Viewer(option);
+        window.ui = new ENGINEUI({
+            viewer3D: viewer3D,
+            ENGINE: ENGINE
+        });
+
+        var url = GetQueryString("url");
+        var modelInput = normalizeModelInput(url);
+        viewer3D.addView("haus", modelInput);
+        viewer3D.autoResize();
+        window.addEventListener("resize", function () {
+            viewer3D.autoResize();
+        });
+    }
+
+    Promise.resolve().then(bootstrapViewer).catch(function (error) {
+        console.error("BIM viewer bootstrap failed:", error);
+    });
+</script>
+</body>
+</html>
