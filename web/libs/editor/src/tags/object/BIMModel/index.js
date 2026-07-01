@@ -18,7 +18,7 @@ const resolveViewerUrl = (sourceUrl) => {
   const viewerUrl = new URL("/static/bim-viewer/view.html", hostname);
 
   viewerUrl.searchParams.set("url", resolvedSource);
-  viewerUrl.searchParams.set("viewer_version", "20260629_overlay_fix");
+  viewerUrl.searchParams.set("viewer_version", "20260701_toolbar_fix");
 
   return viewerUrl.toString();
 };
