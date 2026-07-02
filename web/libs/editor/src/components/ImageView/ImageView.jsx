@@ -34,7 +34,7 @@ import { Image } from "./Image";
 
 Konva.showWarnings = false;
 
-const hotkeys = Hotkey("Image");
+const hotkeys = Hotkey("Image", "图像");
 const imgDefaultProps = { crossOrigin: "anonymous" };
 
 const splitRegions = (regions) => {

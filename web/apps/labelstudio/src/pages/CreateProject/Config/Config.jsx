@@ -609,14 +609,17 @@ const Configurator = ({
   hideDataSeriesButton = false,
   hideBrowseTemplatesButton = false,
   readOnly = false,
+  hideCodeMode = false,
   stableCodeEditor = false,
   useNativeCodeEditor = false,
   sampleImage = "",
   previewTaskData = null,
   previewFooter = null,
 }) => {
-  const [configure, setConfigure] = React.useState(isEmptyConfig(config) ? "code" : "visual");
-  const [visualLoaded, loadVisual] = React.useState(configure === "visual");
+  const [configure, setConfigure] = React.useState(
+    hideCodeMode ? "visual" : isEmptyConfig(config) ? "code" : "visual",
+  );
+  const [visualLoaded, loadVisual] = React.useState(hideCodeMode || configure === "visual");
   const [waiting, setWaiting] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
 
@@ -725,6 +728,7 @@ const Configurator = ({
   // visuals should be always rendered after first render
   // so load it on the first access, then just show/hide
   const onSelect = (value) => {
+    if (hideCodeMode) return;
     setConfigure(value);
     if (value === "visual") loadVisual(true);
   };
@@ -786,7 +790,7 @@ const Configurator = ({
   return (
     <div className={configClass}>
       <div className={configClass.elem("container")}>
-        <h1>标注界面{readOnly ? "（只读）" : hasChanges ? " *" : ""}</h1>
+        <h1>标注界面{!readOnly && hasChanges ? " *" : ""}</h1>
         <header>
           {!readOnly && !hideBrowseTemplatesButton && (
             <Button
@@ -800,10 +804,12 @@ const Configurator = ({
               浏览模板
             </Button>
           )}
-          <ToggleItems items={{ code: "代码", visual: "可视化" }} active={configure} onSelect={onSelect} />
+          {!hideCodeMode && (
+            <ToggleItems items={{ code: "代码", visual: "可视化" }} active={configure} onSelect={onSelect} />
+          )}
         </header>
         <div className={configClass.elem("editor")}>
-          {configure === "code" && (
+          {!hideCodeMode && configure === "code" && (
             <div
               className={configClass.elem("code").mod({ readonly: readOnly }).toClassName()}
               style={{ display: configure === "code" ? undefined : "none" }}
@@ -870,13 +876,17 @@ const Configurator = ({
               }}
             >
               {isEmptyConfig(config) && <EmptyConfigPlaceholder />}
-              {!isEmptyConfig(config) && template.controls.length === 0 && (
+              {!isEmptyConfig(config) && template && template.controls.length === 0 && (
                 <div className={configClass.elem("empty-config")}>
                   <p>该模板未配置可视化标签控件。</p>
-                  <p>这是对话生成/编辑类模板的常见形态，请在“代码”模式下查看或编辑模板配置。</p>
+                  <p>
+                    {hideCodeMode
+                      ? "这是对话生成/编辑类模板的常见形态，如需修改模板结构请联系超级管理员。"
+                      : "这是对话生成/编辑类模板的常见形态，请在“代码”模式下查看或编辑模板配置。"}
+                  </p>
                 </div>
               )}
-              {template.controls.map((control) => (
+              {template?.controls?.map((control) => (
                 <ConfigureControl
                   control={control}
                   template={template}
@@ -886,12 +896,12 @@ const Configurator = ({
                   hideDataSeriesButton={hideDataSeriesButton}
                 />
               ))}
-              <ConfigureSettings template={template} />
+              {template && <ConfigureSettings template={template} />}
             </div>
           )}
         </div>
         {disableSaveButton !== true && onSaveClick && (
-          <Form.Actions size="small" extra={configure === "code" && extra} valid>
+          <Form.Actions size="small" extra={!hideCodeMode && configure === "code" && extra} valid>
             {saved && (
               <div className={cn("form-indicator").toClassName()}>
                 <span className={cn("form-indicator").elem("item").mod({ type: "success" }).toClassName()}>
@@ -917,7 +927,7 @@ const Configurator = ({
         data={data}
         project={project}
         loading={loading}
-        error={parserError || error || (configure === "code" && warning)}
+        error={parserError || error || (!hideCodeMode && configure === "code" && warning)}
         fallbackImage={
           project?.id?.toString()?.startsWith("temp-") && !previewTaskData && sampleImage
             ? sampleImage
@@ -956,6 +966,7 @@ export const ConfigPage = ({
   templatesData,
   previewFooter = null,
   defaultMode,
+  hideCodeMode = false,
 }) => {
   const [config, _setConfig] = React.useState("");
   const resolvedDefaultMode =
@@ -1099,6 +1110,7 @@ export const ConfigPage = ({
           previewTaskData={previewTaskData}
           hideBrowseTemplatesButton={hideBrowseTemplatesButton}
           previewFooter={previewFooter}
+          hideCodeMode={hideCodeMode}
         />
       )}
     </div>

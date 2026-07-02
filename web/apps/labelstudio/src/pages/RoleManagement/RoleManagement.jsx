@@ -5,6 +5,7 @@ import { useAbortController, useUpdatePageTitle } from "@humansignal/core";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { useHistory } from "react-router";
 import { cn } from "../../utils/bem";
+import { canAccessSystemSettings } from "../../utils/rolePermissions";
 import { PermissionSelector } from "./PermissionSelector";
 // import { PagePath } from "../../components/PagePath/PagePath"; // 已移除，面包屑在顶部显示
 import "./RoleManagement.scss";
@@ -29,7 +30,7 @@ export const RoleManagementPage = () => {
   useEffect(() => {
     if (user) {
       const userRoleCode = user.role_code;
-      const hasAdminPermission = userRoleCode === "admin" || userRoleCode === "super_admin";
+      const hasAdminPermission = canAccessSystemSettings(userRoleCode);
 
       if (!hasAdminPermission) {
         // 没有权限，重定向到首页并显示提示
@@ -42,7 +43,7 @@ export const RoleManagementPage = () => {
   // 如果用户没有权限，不渲染页面内容
   if (user) {
     const userRoleCode = user.role_code;
-    const hasAdminPermission = userRoleCode === "admin" || userRoleCode === "super_admin";
+    const hasAdminPermission = canAccessSystemSettings(userRoleCode);
 
     if (!hasAdminPermission) {
       return null; // 等待重定向

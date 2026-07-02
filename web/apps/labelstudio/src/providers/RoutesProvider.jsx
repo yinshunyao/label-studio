@@ -86,7 +86,7 @@ const getBreadcrumbTitle = (path, originalTitle, store) => {
         actionTitle = "质检";
       } else if (userRole === "reviewer") {
         actionTitle = "查看";
-      } else if (userRole === "admin" || userRole === "super_admin") {
+      } else if (userRole === "admin" || userRole === "general_admin" || userRole === "super_admin") {
         actionTitle = "查看";
       }
 

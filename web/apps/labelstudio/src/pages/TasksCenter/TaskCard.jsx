@@ -23,8 +23,8 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
   const taskState = task.project_status || task.state || "草稿";
   const isDraft = taskState === "草稿" || taskState === "CREATED";
 
-  // 判断是否为管理员或超级管理员
-  const isAdmin = userRole === "admin" || userRole === "super_admin";
+  // 判断是否为管理员、超级管理员或项目管理员（任务卡片管理操作）
+  const isAdmin = userRole === "admin" || userRole === "super_admin" || userRole === "general_admin";
 
   // 任务类型显示
   const taskType = task.task_type || "标注任务";

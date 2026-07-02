@@ -169,6 +169,11 @@
     font-size: 14px;
   }
 
+  .wizard > .configure {
+    flex: 1;
+    min-height: 0;
+  }
+
   .wizard .configure__container {
     background:
       linear-gradient(90deg, rgb(35 104 217 / 4%) 1px, transparent 1px),
@@ -176,12 +181,12 @@
       radial-gradient(circle at 14% 0%, rgb(32 184 214 / 14%), transparent 22rem),
       linear-gradient(180deg, #f8fbff 0%, #edf5ff 100%);
     background-size: 28px 28px, 28px 28px, auto, auto;
-    overflow: hidden;
+    overflow-y: auto;
     min-height: 0;
   }
 
   .wizard .configure__editor {
-    overflow: hidden;
+    overflow-y: auto;
     min-height: 0;
   }
 

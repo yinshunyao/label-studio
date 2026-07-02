@@ -212,6 +212,16 @@ export function formatServiceOptionLabel(item) {
   return `${item?.name || "未命名"} [${shared}/${status}]${api}`;
 }
 
+/** 任务配置是否启用置信度阈值（与后端 task_config_applies_confidence_threshold 一致） */
+export function taskConfigAppliesConfidenceThreshold(formData) {
+  if (!formData?.preannotation_enabled) return false;
+  if (formData.confidence_threshold_enabled != null) {
+    return !!formData.confidence_threshold_enabled;
+  }
+  const threshold = formData.confidence_threshold;
+  return threshold != null && threshold !== "";
+}
+
 export function buildDefaultWizardForm(discoveredModelTypes, templateCategory) {
   const first = discoveredModelTypes[0];
   const modelType = first?.value || "yolo";

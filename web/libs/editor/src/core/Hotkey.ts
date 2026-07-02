@@ -101,7 +101,7 @@ const ALIASES: Record<string, string> = {
   ",": "¼",
 };
 
-export const Hotkey = (namespace = "global", description = "Hotkeys") => {
+export const Hotkey = (namespace = "global", description = "快捷键") => {
   let _hotkeys_map: HotkeyMap = {};
 
   _namespaces[namespace] = _namespaces[namespace] ?? {

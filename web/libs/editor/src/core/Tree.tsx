@@ -27,11 +27,31 @@ interface IAnnotation {
 export const TRAVERSE_SKIP = "skip";
 export const TRAVERSE_STOP = "stop";
 
+function translateXmlParseError(message?: string | null) {
+  if (!message) return "配置 XML 解析错误";
+
+  return message
+    .replace(/^This page contains the following errors:\s*/i, "配置解析错误：")
+    .replace(/Below is a rendering of the page up to the first error\.?/gi, "")
+    .replace(/error on line (\d+) at column (\d+):/gi, "第 $1 行第 $2 列：")
+    .replace(/Extra content at the end of the document/gi, "文档末尾存在多余内容")
+    .replace(/Opening and ending tag mismatch/gi, "开始标签与结束标签不匹配")
+    .replace(/Start tag expected/gi, "缺少开始标签")
+    .replace(/Premature end of data in tag/gi, "标签数据提前结束")
+    .replace(/Couldn't find end of Start Tag/gi, "找不到开始标签的结束符")
+    .replace(/Expected '>?'/gi, "缺少 '>'")
+    .replace(/Entity '[^']+' not defined/gi, "未定义的实体引用")
+    .replace(/Attribute without value/gi, "属性缺少值")
+    .replace(/Unescaped '<' not allowed in attributes values/gi, "属性值中不允许未转义的 '<'")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 function detectParseError(doc?: Document) {
   let node = doc?.children?.[0];
 
   for (let i = 0; i < 3; i++) {
-    if (node?.tagName === "parsererror") return node.textContent;
+    if (node?.tagName === "parsererror") return translateXmlParseError(node.textContent);
     node = node?.children?.[0];
   }
 }

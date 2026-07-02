@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Button, Select, useToast, ToastType } from "@humansignal/ui";
 import { Input, TextArea } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
+import { useAuth } from "@humansignal/core/providers/AuthProvider";
+import { canEditLabelConfigCode, canUseLabelConfigSmartGenerate } from "../../utils/rolePermissions";
 import { cn } from "../../utils/bem";
 import "../../components/Form/Elements/Input/Input.scss";
 import "./TaskConfigWizard.scss";
@@ -14,6 +16,7 @@ import {
   formatServiceOptionLabel,
   MODEL_STARTUP_PHASE_LABELS,
   SERVICE_STATUS_LABELS,
+  taskConfigAppliesConfidenceThreshold,
 } from "../ModelServices/modelServiceFormShared";
 
 const STEPS = [
@@ -159,7 +162,8 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     preannotation_small_model_service_id: null,
     preannotation_small_model_api_url: "",
     preannotation_small_model_service_shared: false,
-    confidence_threshold: 50,
+    confidence_threshold_enabled: false,
+    confidence_threshold: null,
     label_system_id: null,
     labels: [], // 标签列表 [{value, background, ...}]
 
@@ -364,11 +368,13 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
     }
   };
 
-  const loadTaskConfig = async () => {
+  const loadTaskConfig = async (configTaskPk = taskId) => {
+    const pk = configTaskPk ?? wizardTaskId;
+    if (!pk) return;
     try {
       setLoading(true);
       const response = await api.callApi("tasks-center-config-retrieve", {
-        params: { pk: wizardTaskId },
+        params: { pk },
       });
       // callApi返回的可能是包装后的响应，数据可能在response.response或直接是response
       const data = response?.response || response || {};
@@ -398,7 +404,12 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         preannotation_small_model_service_id: data.preannotation_small_model_service_id ?? null,
         preannotation_small_model_api_url: data.preannotation_small_model_api_url || "",
         preannotation_small_model_service_shared: data.preannotation_small_model_service_shared ?? false,
-        confidence_threshold: data.confidence_threshold ?? 50,
+        confidence_threshold_enabled: (
+          Object.prototype.hasOwnProperty.call(data, "confidence_threshold_enabled")
+            ? !!data.confidence_threshold_enabled
+            : (data.confidence_threshold != null && data.confidence_threshold !== "")
+        ),
+        confidence_threshold: data.confidence_threshold ?? null,
         label_system_id: data.label_system_id || null,
         labels: data.labels || [],
         // Step3: 已有标注导入
@@ -479,8 +490,11 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
   const buildConfigPayload = (saveAsDraft) => {
     // “质检不通过后处理”的两个选项暂时隐藏，提交时固定为默认策略
     // 临时设计：一致性与质检辅助参考整项隐藏，提交时强制关闭，避免历史值继续生效
+    const confidenceThresholdEnabled = !!formData.confidence_threshold_enabled;
     return {
       ...formData,
+      confidence_threshold_enabled: confidenceThresholdEnabled,
+      confidence_threshold: confidenceThresholdEnabled ? formData.confidence_threshold : null,
       calculate_consistency: false,
       consistency_threshold: 70,
       show_consistency_diff: false,
@@ -655,7 +669,10 @@ export const TaskConfigWizard = ({ open, onClose, taskId = null, onSuccess, read
         }
         const rawThreshold = formData.confidence_threshold;
         const threshold = Number(rawThreshold);
-        if (rawThreshold === "" || rawThreshold === null || rawThreshold === undefined || Number.isNaN(threshold) || threshold < 0 || threshold > 100) {
+        if (
+          taskConfigAppliesConfidenceThreshold(formData)
+          && (rawThreshold === "" || rawThreshold === null || rawThreshold === undefined || Number.isNaN(threshold) || threshold < 0 || threshold > 100)
+        ) {
           toast?.show({ message: "请配置有效的置信度阈值（0-100）", type: ToastType.warning });
           return false;
         }
@@ -2497,12 +2514,12 @@ const Step3Annotation = ({
     const serviceId = formData.preannotation_small_model_service_id;
     if (!serviceId) return;
     const selected = (selectableModelServices || []).find((item) => String(item.id) === String(serviceId));
-    const latestApiUrl = (selected?.api_url || "").trim();
-    if (!latestApiUrl) return;
-    if ((formData.preannotation_small_model_api_url || "").trim() !== latestApiUrl) {
+    if (!selected) return;
+    const latestApiUrl = (selected.api_url || "").trim();
+    if (latestApiUrl && (formData.preannotation_small_model_api_url || "").trim() !== latestApiUrl) {
       updateFormData("preannotation_small_model_api_url", latestApiUrl);
     }
-    if (selected && formData.preannotation_small_model_service_shared !== !!selected.is_shared) {
+    if (formData.preannotation_small_model_service_shared !== !!selected.is_shared) {
       updateFormData("preannotation_small_model_service_shared", !!selected.is_shared);
     }
   }, [
@@ -3065,7 +3082,32 @@ const Step3Annotation = ({
             )}
             <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
               <label>
-                置信度阈值(%) <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+                <input
+                  type="checkbox"
+                  checked={!!formData.confidence_threshold_enabled}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    updateFormData("confidence_threshold_enabled", checked);
+                    if (checked) {
+                      if (formData.confidence_threshold === "" || formData.confidence_threshold == null) {
+                        updateFormData("confidence_threshold", 50);
+                      }
+                    } else {
+                      updateFormData("confidence_threshold", null);
+                    }
+                  }}
+                  disabled={readOnly}
+                />{" "}
+                启用置信度阈值
+              </label>
+              <div style={{ color: "#666", marginTop: 6, fontSize: 12 }}>
+                用于过滤低置信度预测结果；检测/分类类模型建议开启，pdf2md 等转换类通常无需配置
+              </div>
+            </div>
+            {formData.confidence_threshold_enabled && (
+            <div className={cn("task-config-wizard").elem("form-row").toClassName()}>
+              <label>
+                置信度阈值(%)
               </label>
               <div style={{ display: "flex", alignItems: "center", gap: 12, width: "100%" }}>
                 <input
@@ -3093,6 +3135,7 @@ const Step3Annotation = ({
                 </span>
               </div>
             </div>
+            )}
           </>
         )}
       </div>
@@ -4883,6 +4926,9 @@ const TemplateConfigModal = ({
   readOnly = false,
 }) => {
   const toast = useToast();
+  const { user } = useAuth();
+  const hideCodeMode = !canEditLabelConfigCode(user?.role_code ?? user?.role?.code);
+  const canSmartGenerate = canUseLabelConfigSmartGenerate(user?.role_code ?? user?.role?.code);
   const [config, setConfig] = useState(initialConfig || "");
   const configRef = useRef(initialConfig || "");
   const [hasChanges, setHasChanges] = useState(false);
@@ -5043,6 +5089,7 @@ const TemplateConfigModal = ({
       return await api.callApi(methodName, {
         ...(params ? { params } : {}),
         ...(body ? { body } : {}),
+        suppressError: true,
       });
     } catch (error) {
       const message = error?.message || "";
@@ -5271,6 +5318,7 @@ const TemplateConfigModal = ({
           style={{ height: "calc(90vh - 120px)", overflow: "auto" }}
         >
           <div className={cn("task-config-wizard").elem("smart-generate-toolbar").toClassName()}>
+            {canSmartGenerate && (
             <span
               className={cn("task-config-wizard").elem("smart-generate-trigger-wrap").toClassName()}
               title={!smartGenerateSupport.supported ? smartGenerateSupport.reason : ""}
@@ -5284,6 +5332,7 @@ const TemplateConfigModal = ({
                 代码智能生成
               </Button>
             </span>
+            )}
           </div>
           <ConfigPage
             key={`template-config-${configPageKey}`}
@@ -5301,6 +5350,7 @@ const TemplateConfigModal = ({
             stableCodeEditor={true}
             useNativeCodeEditor={true}
             readOnly={readOnly}
+            hideCodeMode={hideCodeMode}
             sampleImage={template?.image || "/static/samples/sample.jpg"}
             previewTaskData={previewTaskData}
           />

@@ -46,8 +46,10 @@
 | :--- | :--- |
 | **`LABEL_CONFIG_SMART_GENERATE_TEXT_MODEL`** | 模型名，默认 `dashscope/qwen-max` |
 | **`DASHSCOPE_API_KEY`** | 当模型以 `dashscope/` 开头时必填，否则接口会报错 |
+| **`DASHSCOPE_BASE_URL`** | 私有 MaaS / 百炼兼容端点（与 `doc/99-ops/客户环境/test_bailian.py` 一致），例如 `https://<实例>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` |
+| **`DASHSCOPE_API_BASE`** / **`DASHSCOPE_COMPAT_BASE_URL`** | 同上，LiteLLM 或历史命名；解析优先级低于 `DASHSCOPE_BASE_URL` |
 
-代码中**未**单独配置 API Base URL，由 LiteLLM / 厂商默认或进程环境变量决定。
+代码智能生成在调用 LiteLLM 时会传入解析后的 **`api_base`** 与 **`api_key`**，避免 Key 仅适用于私有 MaaS 端点却误打到官方 DashScope 导致 401。
 
 **提示词模板**：默认使用全局 `LABEL_CODE_GENERATION_PROMPT_TEMPLATE`；若任务配置携带 `template_id` 且对应系统模板在 `config.yml` 中配置了 `smart_generate_prompt_template`，则优先使用该模板级提示词。维护入口：任务管理 → 提示词模板管理 / 标注模板管理 → 提示词配置。
 

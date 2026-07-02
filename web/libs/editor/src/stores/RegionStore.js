@@ -7,7 +7,7 @@ import { debounce } from "../utils/debounce";
 import Tree, { TRAVERSE_STOP } from "../core/Tree";
 import { FF_DEV_2755, isFF } from "../utils/feature-flags";
 
-const hotkeys = Hotkey("RegionStore");
+const hotkeys = Hotkey("RegionStore", "区域");
 
 const localStorageKeys = {
   sort: "outliner:sort",

@@ -42,7 +42,7 @@ export default {
   },
 
   ERR_GENERAL: ({ value }) => {
-    return value;
+    return String(value).replace(/^Error:\s*/i, "");
   },
 
   // Object loading errors

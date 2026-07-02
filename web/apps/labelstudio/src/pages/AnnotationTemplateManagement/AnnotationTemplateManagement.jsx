@@ -7,11 +7,12 @@ import { ApiContext } from "../../providers/ApiProvider";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { confirm } from "../../components/Modal/Modal";
 import { cn } from "../../utils/bem";
+import { canAccessTemplateManagement, canEditLabelConfigCode } from "../../utils/rolePermissions";
 import "./AnnotationTemplateManagement.scss";
 
 const rootClass = cn("annotation-template-management");
 
-const isAdminRole = (user) => {
+const isTemplateManagerRole = (user) => {
   const roleCode = String(
     user?.role_code ??
       user?.role?.code ??
@@ -21,7 +22,7 @@ const isAdminRole = (user) => {
   )
     .trim()
     .toLowerCase();
-  return roleCode === "admin" || roleCode === "super_admin";
+  return canAccessTemplateManagement(roleCode);
 };
 
 const getTemplateId = (template) =>
@@ -68,7 +69,8 @@ export const AnnotationTemplateManagementPage = () => {
   const [cloneSourceTemplate, setCloneSourceTemplate] = useState(null);
   const [cloneName, setCloneName] = useState("");
 
-  const canAccess = isAdminRole(user);
+  const canAccess = isTemplateManagerRole(user);
+  const hideCodeMode = !canEditLabelConfigCode(user?.role_code ?? user?.role?.code);
   const selectedTemplate = useMemo(
     () => templates.find((item) => getTemplateId(item) === selectedTemplateId) ?? null,
     [templates, selectedTemplateId],
@@ -489,7 +491,7 @@ export const AnnotationTemplateManagementPage = () => {
   if (!canAccess) {
     return (
       <div className={rootClass.toClassName()}>
-        <Typography variant="body1">仅管理员和超级管理员可访问标注模板管理</Typography>
+        <Typography variant="body1">仅管理员、项目管理员和超级管理员可访问标注模板管理</Typography>
       </div>
     );
   }
@@ -619,6 +621,7 @@ export const AnnotationTemplateManagementPage = () => {
                 useNativeCodeEditor={true}
                 sampleImage={previewImageUrl}
                 templatesData={templatesData}
+                hideCodeMode={hideCodeMode}
                 previewFooter={
                   activePanel === "config" ? (
                     <Button

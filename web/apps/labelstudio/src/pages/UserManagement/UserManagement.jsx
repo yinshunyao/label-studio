@@ -5,6 +5,7 @@ import { useAbortController, useUpdatePageTitle } from "@humansignal/core";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { useHistory } from "react-router";
 import { cn } from "../../utils/bem";
+import { canAccessSystemSettings } from "../../utils/rolePermissions";
 import { confirm } from "../../components/Modal/Modal";
 // import { PagePath } from "../../components/PagePath/PagePath"; // 已移除，面包屑在顶部显示
 // import { Input } from "../../components/Form"; // 使用原生input代替
@@ -18,6 +19,7 @@ const ROLE_TAG_EXAMPLES = {
   reviewer: ["桥隧结构专家", "燃气安全专家", "智慧水务专家"],
   annotator: ["路面病害", "管网识别", "交通标志", "绿地植被", "设备仪表"],
   admin: [],
+  general_admin: [],
   super_admin: [],
   other: [],
 };
@@ -49,7 +51,7 @@ export const UserManagementPage = () => {
   useEffect(() => {
     if (currentUser) {
       const userRoleCode = currentUser.role_code;
-      const hasAdminPermission = userRoleCode === "admin" || userRoleCode === "super_admin";
+      const hasAdminPermission = canAccessSystemSettings(userRoleCode);
 
       if (!hasAdminPermission) {
         // 没有权限，重定向到首页并显示提示
@@ -62,7 +64,7 @@ export const UserManagementPage = () => {
   // 如果用户没有权限，不渲染页面内容
   if (currentUser) {
     const userRoleCode = currentUser.role_code;
-    const hasAdminPermission = userRoleCode === "admin" || userRoleCode === "super_admin";
+    const hasAdminPermission = canAccessSystemSettings(userRoleCode);
 
     if (!hasAdminPermission) {
       return null; // 等待重定向

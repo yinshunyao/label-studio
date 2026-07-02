@@ -171,6 +171,7 @@ export const TasksCenterPage = () => {
     return (
       <div className={cn("tasks-center-page").toClassName()}>
         <TaskConfigWizard
+          key={configTaskId ?? "new"}
           open={true}
           onClose={handleCloseWizard}
           taskId={configTaskId}

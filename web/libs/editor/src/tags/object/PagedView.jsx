@@ -69,7 +69,7 @@ const Model = types.model({
 
 const PagedViewModel = types.compose("PagedViewModel", Model, AnnotationMixin);
 const PAGE_QUERY_PARAM = "view_page";
-const hotkeys = Hotkey("Repeater");
+const hotkeys = Hotkey("Repeater", "重复器");
 const sidePanelsContentSelector = `.${cn("sidepanels").elem("content").toClassName()}`;
 const DEFAULT_PAGE_SIZE = 1;
 const PAGE_SIZE_OPTIONS = [1, 5, 10, 25, 50, 100];

@@ -53,7 +53,7 @@ const RightContextMenu = ({ className, ...props }) => {
 };
 
 // 菜单配置 - 两级菜单结构（图标在组件内部创建）
-// 高质量数据集放开展示，仅对管理员(admin)和超级管理员(super_admin)可见；数据集管理菜单隐藏；数据源管理、系统设置仅对 管理者(admin) 和 超级管理员(super_admin) 可见
+// 系统设置仅对管理员(admin)和超级管理员(super_admin)可见；项目管理员不可见
 const getFullMenuConfig = () => [
   {
     title: "模板管理",
@@ -142,7 +142,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
     props: {},
   });
 
-  // 根据用户角色过滤菜单：数据源管理、高质量数据集、系统设置仅对 管理者(admin) 和 超级管理员(super_admin) 可见
+  // 根据用户角色过滤菜单
   // 用户未加载或无 role_code 时展示完整菜单，避免左侧菜单树为空
   const menuPermissions = useMemo(() => getUserMenuPermissions(user?.role_code), [user?.role_code]);
   const MENU_CONFIG = useMemo(() => {
@@ -153,23 +153,23 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
       .map((group) => {
         const filteredChildren = group.children.filter((child) => {
           if (child.key === "annotationTemplates" || child.key === "modelTemplates") {
-            return menuPermissions.dataAssets;
+            return menuPermissions.templateManagement;
           }
-          if (child.key === "modelServices") return menuPermissions.systemSettings;
+          if (child.key === "modelServices") return menuPermissions.modelServices;
           return true;
         });
         return { ...group, children: filteredChildren };
       })
       .filter((group) => {
         if (group.children.length === 0) return false;
-        if (group.key === "templateManagement") return menuPermissions.dataAssets;
+        if (group.key === "templateManagement") return menuPermissions.templateManagement;
         if (group.key === "tasksCenter") return menuPermissions.tasksCenter;
         if (group.key === "dataAssets") return menuPermissions.dataAssets;
         if (group.key === "hqDataset") return menuPermissions.hqDataset;
         if (group.key === "systemSettings") return menuPermissions.systemSettings;
         return false;
       });
-  }, [user, menuPermissions.tasksCenter, menuPermissions.dataAssets, menuPermissions.hqDataset, menuPermissions.systemSettings]);
+  }, [user, menuPermissions.tasksCenter, menuPermissions.dataAssets, menuPermissions.hqDataset, menuPermissions.systemSettings, menuPermissions.modelServices, menuPermissions.templateManagement]);
   const directMenuGroupKeys = useMemo(() => new Set(["dataAssets", "hqDataset"]), []);
   const isDirectMenuGroup = useCallback((group) => directMenuGroupKeys.has(group.key), [directMenuGroupKeys]);
 
@@ -187,6 +187,7 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   const userRoleName = useMemo(() => {
     const roleMap = {
       admin: "管理员",
+      general_admin: "项目管理员",
       super_admin: "超级管理员",
       annotator: "标注员",
       quality_inspector: "质检员",

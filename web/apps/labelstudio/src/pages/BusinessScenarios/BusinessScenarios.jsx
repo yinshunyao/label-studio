@@ -5,6 +5,7 @@ import { confirm } from "../../components/Modal/Modal";
 import { ApiContext } from "../../providers/ApiProvider";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { cn } from "../../utils/bem";
+import { isAdmin } from "../../utils/rolePermissions";
 import "./BusinessScenarios.scss";
 
 const rootClass = cn("business-scenarios");
@@ -21,7 +22,7 @@ const isAdminRole = (user) => {
   )
     .trim()
     .toLowerCase();
-  return roleCode === "admin" || roleCode === "super_admin";
+  return isAdmin(roleCode);
 };
 
 const normalizeTags = (values) => {

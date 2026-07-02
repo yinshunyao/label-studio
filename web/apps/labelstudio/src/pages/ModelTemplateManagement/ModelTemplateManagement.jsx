@@ -4,17 +4,18 @@ import { ApiContext } from "../../providers/ApiProvider";
 import { useUpdatePageTitle } from "@humansignal/core";
 import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { cn } from "../../utils/bem";
+import { canAccessTemplateManagement } from "../../utils/rolePermissions";
 import { confirm } from "../../components/Modal/Modal";
 import { INFERENCE_TASK_LABELS } from "../ModelServices/modelServiceFormShared";
 import "./ModelTemplateManagement.scss";
 
 const rootClass = cn("model-template-management");
 
-const isAdminRole = (user) => {
+const isTemplateManagerRole = (user) => {
   const roleCode = String(user?.role_code ?? user?.role?.code ?? user?.role ?? "")
     .trim()
     .toLowerCase();
-  return roleCode === "admin" || roleCode === "super_admin";
+  return canAccessTemplateManagement(roleCode);
 };
 
 const formatBytes = (bytes) => {
@@ -76,7 +77,7 @@ export const ModelTemplateManagementPage = () => {
   const [form, setForm] = useState(emptyForm());
   const [detailData, setDetailData] = useState(null);
 
-  const canAccess = isAdminRole(user);
+  const canAccess = isTemplateManagerRole(user);
   useUpdatePageTitle("模型模板管理");
 
   const fetchTemplates = useCallback(async () => {
@@ -203,7 +204,7 @@ export const ModelTemplateManagementPage = () => {
     return (
       <div className={rootClass.toClassName()}>
         <Typography variant="h3">模型模板管理</Typography>
-        <Typography>仅管理员可访问此页面。</Typography>
+        <Typography>仅组织管理员可访问此页面。</Typography>
       </div>
     );
   }
