@@ -8,6 +8,5 @@ Structured Data Parsing
 Time Series Analysis
 Videos
 Generative AI
-BIM Model
 Point Cloud
 Community Contributions
