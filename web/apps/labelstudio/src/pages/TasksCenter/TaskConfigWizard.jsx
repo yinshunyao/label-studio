@@ -1190,6 +1190,7 @@ const Step2DataSource = ({
       time_series_multi: "时间序列（多个）",
       text_info: "文本文件",
       point_matrix_3d: "3D点阵",
+      bim_model: "BIM模型",
     };
     return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
   };
@@ -1226,6 +1227,7 @@ const Step2DataSource = ({
               "时间序列（多个）": "time_series_multi",
               文本文件: "text_info",
               "3D点阵": "point_matrix_3d",
+              "BIM模型": "bim_model",
             };
             params.data_structure = dataStructureMap[dataSourceCategoryFilter] || dataSourceCategoryFilter;
           }
@@ -1280,6 +1282,7 @@ const Step2DataSource = ({
     { value: "时间序列（多个）", label: "时间序列（多个）" },
     { value: "文本文件", label: "文本文件" },
     { value: "3D点阵", label: "3D点阵" },
+    { value: "BIM模型", label: "BIM模型" },
   ];
 
   // 加载所有用户（用于添加成员弹窗）
@@ -2023,6 +2026,7 @@ const Step3Annotation = ({
     video: ["Videos"],
     media: ["Computer Vision", "Audio/Speech Processing", "Videos"],
     table: ["Structured Data Parsing"],
+    bim_model: ["BIM Model"],
     point_cloud: ["Point Cloud", "Custom Template"], // 点云优先走3D点阵分组，兼容保留自定义模板
   };
 
@@ -2038,6 +2042,7 @@ const Step3Annotation = ({
     "Ranking & Scoring": "排名评分",
     "Time Series Analysis": "时间序列分析",
     "Generative AI": "生成式人工智能",
+    "BIM Model": "BIM模型",
     "Point Cloud": "3D点阵",
     "Custom Template": "自定义模板",
   };
@@ -2158,6 +2163,10 @@ const Step3Annotation = ({
     if (!selectedDataSource || !selectedDataSource.category) {
       return [];
     }
+    const dataStructure = String(selectedDataSource.data_structure || "").trim().toLowerCase();
+    if (dataStructure === "bim_model") {
+      return categoryToTemplateGroups.bim_model || [];
+    }
     const categoryKey =
       typeof selectedDataSource.category === "string" &&
       ["image", "text", "audio", "video", "table", "point_cloud", "media"].includes(selectedDataSource.category)
@@ -2182,6 +2191,7 @@ const Step3Annotation = ({
     { value: "Ranking & Scoring", label: "排名评分", group: "Ranking & Scoring" },
     { value: "Time Series Analysis", label: "时间序列分析", group: "Time Series Analysis" },
     { value: "Generative AI", label: "生成式人工智能", group: "Generative AI" },
+    { value: "BIM Model", label: "BIM模型", group: "BIM Model" },
     { value: "Point Cloud", label: "3D点阵", group: "Point Cloud" },
     { value: "Custom Template", label: "自定义模板", group: "Custom Template" },
   ];
@@ -2243,6 +2253,8 @@ const Step3Annotation = ({
         return t.group === "Time Series Analysis";
       } else if (categoryToFilter === "Generative AI") {
         return t.group === "Generative AI";
+      } else if (categoryToFilter === "BIM Model") {
+        return t.group === "BIM Model";
       } else if (categoryToFilter === "Point Cloud") {
         return t.group === "Point Cloud";
       } else if (categoryToFilter === "Custom Template") {
@@ -2330,9 +2342,10 @@ const Step3Annotation = ({
     // 先保存选中的模板ID
     updateFormData("template_id", templateKey);
     updateFormData("template_name", templateDisplayName || templateKey || "");
-    // 切换到其他模板时，必须加载新模板默认配置；仅继续编辑同一模板时复用已保存配置
-    const savedConfig = formData.label_config || "";
-    const templateConfigXML = isSwitchingTemplate ? template.config || "" : savedConfig || template.config || "";
+    // 从模板选择弹窗里显式重新选择模板时，应始终加载模板当前最新配置。
+    // 否则用户在“系统模板管理”中更新模板后，这里仍会复用旧的 formData.label_config，
+    // 看起来像模板没有生效。
+    const templateConfigXML = template.config || "";
     // 设置选中的模板和配置
     setSelectedTemplateForConfig(template);
     setTemplateConfig(templateConfigXML);
@@ -2874,23 +2887,20 @@ const Step3Annotation = ({
             />
           </div>
 
-          {/* 已选择模板的展示 */}
-          {selectedTemplate && (
-            <div className={cn("task-config-wizard").elem("template-form-row").toClassName()}>
-              <label>
-                已选择模板 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
-              </label>
-              <div className={cn("task-config-wizard").elem("template-selected-container").toClassName()}>
-                <button
-                  type="button"
-                  className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()}`}
-                  onClick={handleOpenTemplateModal}
-                >
-                  {getTemplateChineseName(selectedTemplate)}
-                </button>
-              </div>
+          <div className={cn("task-config-wizard").elem("template-form-row").toClassName()}>
+            <label>
+              已选择模板 <span className={cn("task-config-wizard").elem("required").toClassName()}>*</span>
+            </label>
+            <div className={cn("task-config-wizard").elem("template-selected-container").toClassName()}>
+              <button
+                type="button"
+                className={`${cn("task-config-wizard").elem("template-selected-tag").toClassName()} ${cn("task-config-wizard").elem("template-action-btn").toClassName()}`}
+                onClick={handleOpenTemplateModal}
+              >
+                {selectedTemplate ? getTemplateChineseName(selectedTemplate) : "请选择模板"}
+              </button>
             </div>
-          )}
+          </div>
         </div>
       </div>
 
@@ -4122,6 +4132,7 @@ const DataSourceSelectModal = ({
       time_series_multi: "时间序列（多个）",
       text_info: "文本文件",
       point_matrix_3d: "3D点阵",
+      bim_model: "BIM模型",
     };
     return dataStructureMap[String(dataStructure).toLowerCase()] || dataStructure || "-";
   };

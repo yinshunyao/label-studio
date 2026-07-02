@@ -10,6 +10,7 @@ import { PagedViewModel } from "./PagedView";
 import { VideoModel } from "./Video";
 import { ListModel } from "./List";
 import { PointCloudModel } from "./PointCloud";
+import "./BIMModel";
 
 // stub files to keep docs of these tags
 import "./HyperText";

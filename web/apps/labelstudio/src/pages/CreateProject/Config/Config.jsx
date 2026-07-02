@@ -43,6 +43,7 @@ const generateSampleTaskFromConfig = (config, sampleImage = "") => {
       image: sampleImage || "/static/samples/sample.jpg",
       audio: "https://upload.wikimedia.org/wikipedia/commons/9/9d/Bach_-_Cello_Suite_no._1_in_G_major,_BWV_1007_-_I._Pr%C3%A9lude.ogg",
       video: "",
+      bim: "/static/bim-viewer/assets/models/haus.ifc",
       text: "这是一段示例文本，用于演示标注界面。",
       hypertext: "<p>这是一段示例 HTML 文本</p>",
     };
@@ -75,6 +76,8 @@ const generateSampleTaskFromConfig = (config, sampleImage = "") => {
           data[key] = SAMPLE_DATA.audio;
         } else if (tagName === "video") {
           data[key] = SAMPLE_DATA.video;
+        } else if (tagName === "bimmodel" || tagName === "pointcloud") {
+          data[key] = SAMPLE_DATA.bim;
         } else if (tagName === "timeseries") {
           // TimeSeries 需要 CSV URL，生成一个包含 CSV 数据的 data URI
           // 获取 timeColumn 和 Channel 信息来生成合适的 CSV
@@ -115,6 +118,8 @@ const generateSampleTaskFromConfig = (config, sampleImage = "") => {
           data[key] = SAMPLE_DATA.audio;
         } else if (tagName === "video") {
           data[key] = SAMPLE_DATA.video;
+        } else if (tagName === "bimmodel" || tagName === "pointcloud") {
+          data[key] = SAMPLE_DATA.bim;
         } else if (tagName === "text") {
           data[key] = SAMPLE_DATA.text;
         } else if (tagName === "hypertext" || tagName === "html") {

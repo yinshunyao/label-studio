@@ -708,6 +708,9 @@ class Task(TaskMixin, FsmHistoryStateModel):
                     from data_sources.local_storage_access import extract_relative_path
                     try:
                         relative_path = extract_relative_path(value)
+                        relative_path = '/'.join(
+                            segment for segment in str(relative_path or '').replace('\\', '/').split('/') if segment
+                        )
                         # 验证相对路径不为空
                         if not relative_path:
                             logger.warning(f'Empty relative path extracted from: {value}')

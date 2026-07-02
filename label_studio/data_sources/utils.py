@@ -1362,6 +1362,7 @@ def get_default_file_filter_for_data_structure(data_structure: str) -> str:
         'time_series_multi': '*.csv,*.tsv,*.json,*.jsonl',
         'text_info': '*.txt,*.md,*.log,*.json,*.jsonl,*.pdf',
         'point_matrix_3d': '*.pcd,*.ply,*.las,*.laz,*.xyz,*.pts,*.e57,*.obj',
+        'bim_model': '*.ifc,*.ifczip,*.ifcxml,*.obj,*.glb,*.gltf,*.rvt,*.rfa,*.nwd,*.nwc,*.fbx,*.dae,*.3dm,*.skp',
     }
     return default_filters.get(str(data_structure).lower(), '')
 

@@ -176,6 +176,7 @@ class DataSource(models.Model):
         TIME_SERIES_MULTI = 'time_series_multi', _('时间序列（多个）')
         TEXT_INFO = 'text_info', _('文本文件')
         POINT_MATRIX_3D = 'point_matrix_3d', _('3D点阵')
+        BIM_MODEL = 'bim_model', _('BIM模型')
     
     class ConnectionStatus(models.TextChoices):
         NOT_TESTED = 'not_tested', _('未测试')

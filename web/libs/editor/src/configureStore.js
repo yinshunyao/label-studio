@@ -2,6 +2,10 @@
 // resolves when first used. Without this, templates that don't use Video (e.g. VQA) never load
 // Annotation via VideoRegions, and the late callback returns undefined → MST "used too early".
 import "./stores/Annotation/Annotation";
+import "./tags/object";
+import "./tags/control";
+import "./tags/visual";
+import "./tags/Custom";
 
 import AppStore from "./stores/AppStore";
 

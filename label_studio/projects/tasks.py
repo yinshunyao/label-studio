@@ -30,6 +30,13 @@ from data_sources.local_storage_access import read_file, resolve_local_storage_p
 
 logger = logging.getLogger(__name__)
 
+
+def _normalize_relative_storage_path(relative_path: str) -> str:
+    normalized = str(relative_path or '').strip().replace('\\', '/')
+    if not normalized:
+        return ''
+    return '/'.join(segment for segment in normalized.split('/') if segment)
+
 IMAGE_EXTENSIONS = {ext.lstrip('.').lower() for ext in get_category_file_extensions('image')}
 AUDIO_EXTENSIONS = {ext.lstrip('.').lower() for ext in get_category_file_extensions('audio')}
 VIDEO_EXTENSIONS = {ext.lstrip('.').lower() for ext in get_category_file_extensions('video')}
@@ -916,24 +923,26 @@ def get_file_url_from_data_source(data_source, relative_path: str) -> str:
         文件的访问URL
     """
     # 如果路径已经包含 local-storage:// 前缀，直接返回（避免重复添加）
-    if isinstance(relative_path, str) and relative_path.startswith('local-storage://'):
-        return relative_path
-    
+    raw_relative_path = str(relative_path or '').strip()
     storage_type = data_source.storage_type
     config = data_source.get_decrypted_config()
     
     if storage_type == 'local':
         # 服务器文件存储：统一使用 local-storage:// 前缀，后续由 Task.resolve_uri 转换为可访问URL
-        from data_sources.local_storage_access import format_local_storage_path
-        return format_local_storage_path(str(relative_path or ''))
+        from data_sources.local_storage_access import extract_relative_path, format_local_storage_path
+        if raw_relative_path.startswith('local-storage://'):
+            raw_relative_path = extract_relative_path(raw_relative_path)
+        return format_local_storage_path(_normalize_relative_storage_path(raw_relative_path))
     elif storage_type in {'client', 'api_interface'}:
-        from data_sources.local_storage_access import format_data_source_local_uri
+        from data_sources.local_storage_access import extract_relative_path, format_data_source_local_uri
 
         data_source_id = getattr(data_source, 'id', None)
         if not data_source_id:
             logger.warning('data source id missing for %s storage', storage_type)
-            return str(relative_path or '')
-        return format_data_source_local_uri(data_source_id, relative_path)
+            return raw_relative_path
+        if raw_relative_path.startswith('local-storage://'):
+            raw_relative_path = extract_relative_path(raw_relative_path)
+        return format_data_source_local_uri(data_source_id, _normalize_relative_storage_path(raw_relative_path))
     elif storage_type == 'minio':
         # MinIO存储：统一转为内部协议，后续由 Task.resolve_uri 代理到 Django 接口
         from data_sources.utils import format_minio_storage_path
@@ -965,6 +974,9 @@ def _infer_task_data_keys(file_info: Dict[str, Any], data_source) -> List[str]:
     data_structure = str(getattr(data_source, 'data_structure', '') or '').strip().lower()
     category = str(getattr(data_source, 'category', '') or '').strip().lower()
     ext = _normalize_file_extension(file_info)
+
+    if data_structure == 'bim_model':
+        return ['bim_model']
 
     # 时间序列场景：兼容模板常见变量（$csv / $timeseriesUrl）与后缀变量
     if data_structure in {'time_series', 'time_series_multi'}:

@@ -787,6 +787,7 @@ GROUP_LABELS_ZH = {
     'Time Series Analysis': '时间序列分析',
     'Videos': '视频',
     'Generative AI': '生成式人工智能',
+    'BIM Model': 'BIM模型',
     'Point Cloud': '3D点阵',
     'Community Contributions': '社区贡献',
     'Custom Template': '自定义模板',

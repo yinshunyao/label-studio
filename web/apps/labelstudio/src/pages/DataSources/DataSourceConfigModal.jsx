@@ -78,6 +78,7 @@ const DATA_STRUCTURE_OPTIONS = [
   { value: "time_series_multi", label: "时间序列（多个）" },
   { value: "text_info", label: "文本文件" },
   { value: "point_matrix_3d", label: "3D点阵" },
+  { value: "bim_model", label: "BIM模型" },
 ];
 const BOOLEAN_OPTIONS = [
   { value: true, label: "是" },
@@ -409,6 +410,10 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   const inferDataStructureByFileFilter = (fileFilter) => {
     const normalized = String(fileFilter || "").toLowerCase();
+    const hitBimModel = ["ifc", "ifczip", "ifcxml", "obj", "glb", "gltf", "rvt", "rfa", "nwd", "nwc", "fbx", "dae", "3dm", "skp"].some(
+      (ext) => normalized.includes(ext),
+    );
+    if (hitBimModel) return "bim_model";
     const hitPointMatrix3D = ["pcd", "ply", "las", "laz", "xyz", "pts", "e57", "obj"].some((ext) =>
       normalized.includes(ext),
     );
@@ -427,6 +432,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       time_series_multi: "*.csv,*.tsv,*.json,*.jsonl",
       text_info: "*.txt,*.md,*.log,*.json,*.jsonl,*.pdf",
       point_matrix_3d: "*.pcd,*.ply,*.las,*.laz,*.xyz,*.pts,*.e57,*.obj",
+      bim_model: "*.ifc,*.ifczip,*.ifcxml,*.obj,*.glb,*.gltf,*.rvt,*.rfa,*.nwd,*.nwc,*.fbx,*.dae,*.3dm,*.skp",
     };
     return mapping[dataStructure] || "";
   };
@@ -439,6 +445,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       time_series_multi: "table",
       text_info: "text",
       point_matrix_3d: "point_cloud",
+      bim_model: "point_cloud",
     };
     return mapping[dataStructure] || "image";
   };
@@ -1277,6 +1284,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       'json': 'text', 'xml': 'text',
       'pcd': 'point_cloud', 'ply': 'point_cloud', 'las': 'point_cloud', 'laz': 'point_cloud',
       'xyz': 'point_cloud', 'pts': 'point_cloud', 'e57': 'point_cloud', 'obj': 'point_cloud',
+      'ifc': 'point_cloud', 'ifczip': 'point_cloud', 'ifcxml': 'point_cloud', 'glb': 'point_cloud', 'gltf': 'point_cloud',
+      'rvt': 'point_cloud', 'rfa': 'point_cloud', 'nwd': 'point_cloud', 'nwc': 'point_cloud', 'fbx': 'point_cloud',
+      'dae': 'point_cloud', '3dm': 'point_cloud', 'skp': 'point_cloud',
     };
     return typeMap[ext] || 'file';
   };

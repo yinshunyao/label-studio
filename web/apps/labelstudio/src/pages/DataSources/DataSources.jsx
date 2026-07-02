@@ -413,6 +413,7 @@ export const DataSourcesPage = () => {
       time_series_multi: "时间序列（多个）",
       text_info: "文本文件",
       point_matrix_3d: "3D点阵",
+      bim_model: "BIM模型",
     };
     return mapping[dataStructure] || dataStructure || "-";
   };
