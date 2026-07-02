@@ -28,6 +28,31 @@ import {
 
 import "./Controls.scss";
 
+/** 从编辑器全局或 DM 集成层解析 LSFWrapper（含 refreshAfterQualityCheck） */
+function resolveLsfSdk(): { refreshAfterQualityCheck?: (taskId: number | string) => Promise<void> } | null {
+  if (typeof window === "undefined") return null;
+  const htx = (window as any).Htx;
+  if (htx?.SDK?.refreshAfterQualityCheck) return htx.SDK;
+  if (htx?.SDK?.lsf?.refreshAfterQualityCheck) return htx.SDK.lsf;
+  return null;
+}
+
+/** 将最新子任务状态写入 MST task 对象，供 BottomBar 即时禁用质检按钮 */
+function applyTaskStatusToStore(taskObj: unknown, status: string) {
+  if (!taskObj || !status) return;
+  try {
+    (taskObj as any).task_status = status;
+    if (typeof (taskObj as any).update === "function") {
+      (taskObj as any).update({ task_status: status });
+    }
+    if (typeof (taskObj as any).set === "function") {
+      (taskObj as any).set({ task_status: status });
+    }
+  } catch (e) {
+    console.warn("[Controls] 更新 task 状态失败:", e);
+  }
+}
+
 // these buttons can be reused inside custom buttons or can be replaces with custom buttons
 type SupportedInternalButtons = "accept" | "reject";
 // special places for custom buttons — before, after or instead of internal buttons
@@ -754,9 +779,18 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
 
             // 刷新当前任务状态与左侧数据列表（TopBar/BottomBar 状态标签、列表「状态」列）
             try {
-              const sdk = (window as any)?.Htx?.SDK;
+              const newStatus = data?.task_status;
+              if (newStatus) {
+                applyTaskStatusToStore(task, newStatus);
+                applyTaskStatusToStore(store.task, newStatus);
+                setFetchedTaskStatus(newStatus);
+              }
+
+              const sdk = resolveLsfSdk();
               if (sdk?.refreshAfterQualityCheck) {
                 await sdk.refreshAfterQualityCheck(taskId);
+              } else {
+                console.warn("[Controls] 未找到 LSF SDK，无法自动刷新质检状态");
               }
             } catch (error) {
               console.error("刷新质检状态失败:", error);

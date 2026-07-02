@@ -273,9 +273,20 @@ export class LSFWrapper {
       }
 
       this.datamanager.invoke("lsfInit", this, this.lsfInstance);
+      this.attachEditorSdkRef();
     } catch (err) {
       console.error("Failed to initialize LabelStudio", settings);
       console.error(err);
+    }
+  }
+
+  /**
+   * 将 LSFWrapper 挂到编辑器全局 store，供 Controls 等组件调用 refreshAfterQualityCheck。
+   * window.Htx 为编辑器 AppStore，本身不含 SDK；DM 集成时由本方法注入。
+   */
+  attachEditorSdkRef() {
+    if (typeof window !== "undefined" && window.Htx) {
+      window.Htx.SDK = this;
     }
   }
 
@@ -697,6 +708,7 @@ export class LSFWrapper {
   onLabelStudioLoad = async (ls) => {
     this.datamanager.invoke("labelStudioLoad", ls);
     this.lsf = ls;
+    this.attachEditorSdkRef();
 
     if (!this.lsf.task) this.setLoading(true);
 

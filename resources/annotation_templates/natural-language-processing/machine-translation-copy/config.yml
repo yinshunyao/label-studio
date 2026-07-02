@@ -2,7 +2,7 @@ title: PDF-MD标注
 type: community
 group: Natural Language Processing
 order: 3
-image: /static/templates/machine-translation-copy.png
+image: /static/templates/covers/natural-language-processing/machine-translation-copy.png
 details: "<h1>PDF 与 Markdown 双栏对照标注</h1>\n<dl>\n  <dt>适用场景</dt>\n  <dd>PDF 转 Markdown\
   \ 后的人工修订、版式核对、标题/段落/列表/表格校对</dd>\n  <dt>工作方式</dt>\n  <dd>左侧固定只读 PDF 对照，右侧 Markdown\
   \ 由平台编辑器提供源码编辑与阅读器预览；标注员默认进入编辑模式，其他角色只读浏览。</dd>\n</dl>\n"
@@ -26,8 +26,10 @@ config: "<View>\n  <Style>\n    .pdf-md-annotate {\n      display: grid;\n      
   >\n      <View className=\"pdf-md-annotate__header\">\n        <Header value=\"\
   Markdown 标注区\" size=\"4\" />\n      </View>\n      <View className=\"pdf-md-annotate__body\
   \ pdf-md-annotate__markdown\">\n        <Text name=\"markdown_source\" value=\"\
-  $markdown_text\" markdownEditor=\"true\" />\n        <TextArea name=\"markdown_body\" toName=\"markdown_source\" editable=\"true\" maxSubmissions=\"1\" showSubmitButton=\"false\" className=\"pdf-md-annotate__markdown-body-control\" />\n      </View>\n    </View>\n  </View>\n\
-  </View>\n"
+  $markdown_text\" markdownEditor=\"true\" />\n        <TextArea name=\"markdown_body\"\
+  \ toName=\"markdown_source\" editable=\"true\" maxSubmissions=\"1\" showSubmitButton=\"\
+  false\" className=\"pdf-md-annotate__markdown-body-control\" />\n      </View>\n\
+  \    </View>\n  </View>\n</View>\n"
 smart_generate_prompt_template: '你将基于以下信息生成 XML 标注界面配置代码。
 
 

@@ -4,6 +4,7 @@ import { cn } from "../../utils/bem";
 import { Input, TextArea } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
 import { IconUpload, IconFileUpload } from "@humansignal/icons";
+import { buildDataSourcePreviewPageUrl } from "./filePreviewUtils";
 import "./DataSourceConfigModal.scss";
 
 const rootClass = cn("data-source-config-modal");
@@ -1459,6 +1460,22 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
   // 预览文件（新窗口打开）
   const handlePreviewFile = (file) => {
+    const openPreviewPage = (path, storageType = "local", dataSourceId = "") => {
+      if (!path) {
+        toast?.show({
+          message: "无法获取文件路径",
+          type: ToastType.error,
+        });
+        return;
+      }
+      const previewPageUrl = buildDataSourcePreviewPageUrl({
+        path,
+        storageType,
+        dataSourceId,
+      });
+      window.open(previewPageUrl, "_blank");
+    };
+
     if (formData.storage_type === "local") {
       // 优先使用 relative_path，如果没有则尝试构建路径
       const filePath =
@@ -1466,22 +1483,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         file.path ||
         (file.name ? `${formData.connection_config?.server_path || ""}/${file.name}`.replace(/^\/+/, "") : "");
 
-      if (!filePath) {
-        toast?.show({
-          message: "无法获取文件路径",
-          type: ToastType.error,
-        });
-        return;
-      }
-
-      // 构建预览页面URL，使用专门的预览页面路由
-      const previewPageUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/data-sources/preview?path=${encodeURIComponent(filePath)}`;
-
-      // 在新窗口打开预览页面
-      window.open(previewPageUrl, "_blank");
+      openPreviewPage(filePath, "local");
     } else if (formData.storage_type === "client") {
       // 客户端上传：须采用标准本地文件格式 local-storage://data-sources/{id}/xxx
-      // 优先 relative_path（接口返回的完整相对路径，如 data-sources/12/uuid-文件名.jpg）
       const rawPath = file.relative_path || file.path || file.name;
       if (!rawPath) {
         toast?.show({
@@ -1490,12 +1494,9 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         });
         return;
       }
-      // 若尚未含 local-storage:// 前缀，则补齐为标准格式，供预览接口正确解析
       const pathForApi = rawPath.startsWith("local-storage://") ? rawPath : `local-storage://${rawPath}`;
       const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
-      const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(pathForApi)}&storage_type=client${dataSourceId ? `&data_source_id=${dataSourceId}` : ""}`;
-
-      window.open(previewUrl, "_blank");
+      openPreviewPage(pathForApi, "client", dataSourceId);
     } else if (formData.storage_type === "minio") {
       const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
       if (!dataSourceId) {
@@ -1536,8 +1537,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         return;
       }
       const pathForApi = `minio-storage://${dataSourceId}/${normalizedObjectPath}`;
-      const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(pathForApi)}&storage_type=minio&data_source_id=${dataSourceId}`;
-      window.open(previewUrl, "_blank");
+      openPreviewPage(pathForApi, "minio", dataSourceId);
     } else if (formData.storage_type === "sftp" || formData.storage_type === "ftp") {
       const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
       if (!dataSourceId) {
@@ -1578,8 +1578,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         return;
       }
       const pathForApi = `${storagePrefix}${dataSourceId}/${normalizedFilePath}`;
-      const previewUrl = `${window.APP_SETTINGS.hostname || window.location.origin}/api/data-sources/files/preview?path=${encodeURIComponent(pathForApi)}&storage_type=${formData.storage_type}&data_source_id=${dataSourceId}`;
-      window.open(previewUrl, "_blank");
+      openPreviewPage(pathForApi, formData.storage_type, dataSourceId);
     } else if (formData.storage_type === "governance_platform") {
       const url = file.relative_path || file.url || "";
       if (!url || !String(url).startsWith("http")) {

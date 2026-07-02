@@ -14,7 +14,7 @@ config: "<View>\n\n  <Header value=\"选择标签并点击图像开始\"/>\n  <I
   $image\" zoom=\"true\"/>\n\n  <PolygonLabels name=\"label\" toName=\"image\" strokeWidth=\"\
   3\" pointSize=\"small\" opacity=\"0.9\">\n    \n    \n  <Label value=\"建筑\" background=\"\
   #FFA39E\"/><Label value=\"道路\" background=\"#D4380D\"/><Label value=\"树木\" background=\"\
-  #FFC069\"/></PolygonLabels>\n\n</View>"
+  #FFC069\"/></PolygonLabels>\n</View>"
 smart_generate_prompt_template: '你将基于以下信息生成 XML 标注界面配置代码。
 
 

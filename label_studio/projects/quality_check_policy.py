@@ -84,3 +84,27 @@ def task_in_supplemental_qc_subtask_state(task) -> bool:
         'REVIEWING',
         'RECHECKING',
     )
+
+
+_RECHECK_STATUS_ALIASES = frozenset(
+    {
+        str(TaskStatusChoices.RECHECK),
+        '复检中',
+        'RECHECK',
+        'recheck',
+    }
+)
+
+
+def qc_queue_bypass_sampling_ratio(project, task=None) -> bool:
+    """审核打回后的复检轮次不受初次「抽样检查比例」封顶限制。
+
+    整任务处于复检中时，队列入口（质检所有任务）应继续分发待复检子任务；
+    单条「复检中」子任务亦同。
+    """
+    ps = _norm(project.project_status)
+    if ps in _RECHECK_STATUS_ALIASES | {str(ProjectStatusChoices.RECHECK)}:
+        return True
+    if task is not None and _norm(task.task_status) in _RECHECK_STATUS_ALIASES:
+        return True
+    return False

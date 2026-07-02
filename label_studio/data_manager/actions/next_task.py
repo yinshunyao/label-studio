@@ -174,7 +174,10 @@ def next_task(project, queryset, **kwargs):
         raise NotFound(f'There are no tasks for {request.user}')
 
     # 质检模式：已达到抽样检查比例时不再下发任务，直接返回 noTask，前端跳转到「任务质检完成页面」（与标注完成页一致）
-    if quality_check and total_tasks > 0:
+    # 例外：审核员打回整任务后的复检轮次（项目/子任务为复检中）须继续队列分发，不受初次抽样比例限制
+    from projects.quality_check_policy import qc_queue_bypass_sampling_ratio
+
+    if quality_check and total_tasks > 0 and not qc_queue_bypass_sampling_ratio(project, next_task_obj):
         pct = manual_check_percentage
         if pct is not None and 0 < pct <= 1:
             pct = pct * 100

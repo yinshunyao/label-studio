@@ -7052,6 +7052,7 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
             'message': f'{action_name}成功',
             'task_id': task_id,
             'project_id': project.id,
+            'task_status': str(task.task_status),
             'expected_state': str(ProjectStateChoices.REVIEWING) if action != 'reject' else str(ProjectStateChoices.CORRECTION),
             'actual_state': str(final_state) if final_state else None,
             'state_updated': final_state in [target_state, str(target_state)] if target_state and final_state else False

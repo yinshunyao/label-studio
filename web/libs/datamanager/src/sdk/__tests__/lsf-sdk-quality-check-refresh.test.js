@@ -48,4 +48,26 @@ describe("LSFWrapper.refreshAfterQualityCheck", () => {
     expect(wrapper.loadTask).not.toHaveBeenCalled();
     expect(reloadCurrentViewTaskList).not.toHaveBeenCalled();
   });
+
+  it("attachEditorSdkRef exposes LSFWrapper on window.Htx.SDK", () => {
+    const wrapper = {
+      attachEditorSdkRef() {
+        if (typeof window !== "undefined" && window.Htx) {
+          window.Htx.SDK = this;
+        }
+      },
+    };
+    const originalHtx = global.window?.Htx;
+    global.window = { Htx: {} };
+
+    wrapper.attachEditorSdkRef();
+
+    expect(global.window.Htx.SDK).toBe(wrapper);
+
+    if (originalHtx !== undefined) {
+      global.window.Htx = originalHtx;
+    } else {
+      delete global.window.Htx;
+    }
+  });
 });

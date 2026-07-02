@@ -13,15 +13,15 @@ details: "<h1>排名和比较LLM响应</h1>\n<dl>\n  <dt>行业应用</dt>\n  <d
   </dl>\n"
 config: "<View>\n   <View style=\"display: flex; align-items: center; font-size: 1em;\"\
   >\n      <View style=\"margin: var(--spacing-tight) var(--spacing-tight) 0 0;\"\
-  >\n        <Header value=\"Task: \" style=\"font-size: 1em;\"/>\n      </View>\n\
+  >\n        <Header value=\"任务：\" style=\"font-size: 1em;\"/>\n      </View>\n\
   \      <Text name=\"task\" value=\"$task\"/>\n    </View>\n   <View style=\"display:\
   \ flex; align-items: center; box-shadow: 0px 2px 5px 0px rgba(var(--color-neutral-shadow-raw)\
   \ / 10%); padding: var(--spacing-tight); border-radius: 5px; background-color: var(--color-neutral-background);\
   \ font-size: 1.25em; border: 1px solid var(--color-neutral-border); margin-bottom:\
   \ var(--spacing-tight);\">\n      <View style=\"margin: 0 1em 0 0\">\n        <Header\
-  \ value=\"Prompt: \"  />\n      </View>\n      <Text name=\"prompt\" value=\"$prompt\"\
+  \ value=\"提示：\"  />\n      </View>\n      <Text name=\"prompt\" value=\"$prompt\"\
   />\n    </View>\n    <View>\n      <List name=\"answers\" value=\"$items\" title=\"\
-  All Results\" />\n      <Style>\n        .htx-ranker-column {\n          background:\
+  全部结果\" />\n      <Style>\n        .htx-ranker-column {\n          background:\
   \ var(--color-neutral-background);\n          width: 50%;\n          padding: var(--spacing-tight);\n\
   \          border-radius: var(--corner-radius-smaller);\n          box-shadow: 0px\
   \ 2px 5px 0px rgba(var(--color-neutral-shadow-raw) / 10%);\n          border: 1px\
@@ -34,8 +34,8 @@ config: "<View>\n   <View style=\"display: flex; align-items: center; font-size:
   \        \n        .htx-ranker-item:hover {\n          background: var(--color-neutral-surface-hover);\n\
   \        }\n        \n        .htx-ranker-item p:last-child { display: none }\n\
   \      </Style>\n      <Ranker name=\"rank\" toName=\"answers\">\n    <Bucket name=\"\
-  relevant_results\" title=\"Relevant Results\" />\n    <Bucket name=\"biased_results\"\
-  \ title=\"Biased Results\" />\n  </Ranker> \n    </View>\n  </View>\n  <!-- { \n\
+  relevant_results\" title=\"相关结果\" />\n    <Bucket name=\"biased_results\"\
+  \ title=\"偏见结果\" />\n  </Ranker> \n    </View>\n  </View>\n  <!-- { \n\
   \      \"data\": {\n          \"task\": \"Drag and rank the given AI model responses\
   \ based on their relevance to the prompt and the level of perceived bias.\",\n \
   \         \"prompt\": \"Discuss the implications of artificial intelligence on the\

@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Typography } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
+import {
+  buildBimViewerUrl,
+  buildDataSourceFilePreviewApiUrl,
+  inferStorageContext,
+  inferSuffixFromSourceUrl,
+  isBimModelSuffix,
+} from "./filePreviewUtils";
 import "./FilePreview.scss";
 
 const rootClass = cn("file-preview");
@@ -10,34 +17,9 @@ const PLY_SUFFIX = "ply";
 const MAX_RENDER_POINTS = 200000;
 let potreeModulePromise = null;
 
-const inferSuffixFromSourceUrl = (sourceUrl) => {
-  const raw = String(sourceUrl || "").trim();
-  if (!raw) return "";
-
-  const direct = raw.match(/\.([a-z0-9]+)(?:$|[?#&])/i);
-  if (direct?.[1]) return direct[1].toLowerCase();
-
-  try {
-    const parsed = new URL(raw, window.location.origin);
-    const encodedPath = parsed.searchParams.get("path") || "";
-    if (encodedPath) {
-      const decodedPath = decodeURIComponent(encodedPath);
-      const fromPath = decodedPath.match(/\.([a-z0-9]+)(?:$|[?#&])/i);
-      if (fromPath?.[1]) return fromPath[1].toLowerCase();
-    }
-  } catch (_err) {
-    // ignore URL parse failure
-  }
-
-  try {
-    const decoded = decodeURIComponent(raw);
-    const fallback = decoded.match(/\.([a-z0-9]+)(?:$|[?#&])/i);
-    if (fallback?.[1]) return fallback[1].toLowerCase();
-  } catch (_err) {
-    // ignore decode failure
-  }
-
-  return "";
+const getQueryParam = (name) => {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get(name) || "";
 };
 
 const loadPotreeModule = async () => {
@@ -104,6 +86,8 @@ export const FilePreview = () => {
   };
 
   const [path] = useState(() => getPathFromURL());
+  const [queryStorageType] = useState(() => getQueryParam("storage_type"));
+  const [queryDataSourceId] = useState(() => getQueryParam("data_source_id"));
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [pointCloudMeta, setPointCloudMeta] = useState(null);
@@ -115,14 +99,21 @@ export const FilePreview = () => {
   });
   const pointCloudContainerRef = useRef(null);
   const pointCloudCleanupRef = useRef(() => {});
+  const storageContext = inferStorageContext(path, queryStorageType, queryDataSourceId);
   const normalizedSuffix = inferSuffixFromSourceUrl(path);
+  const isBimModelFile = isBimModelSuffix(normalizedSuffix);
   const isVideoFile = ["mp4", "webm", "avi", "mov", "mkv", "m4v", "wmv", "flv"].includes(normalizedSuffix);
   const isPointCloudFile = POINT_CLOUD_SUFFIXES.includes(normalizedSuffix);
   const isXYZLike = XYZ_LIKE_SUFFIXES.includes(normalizedSuffix);
   const isPLY = normalizedSuffix === PLY_SUFFIX;
   const previewUrl = path
-    ? `${window.APP_SETTINGS?.hostname || window.location.origin}/api/data-sources/local-storage/preview?path=${encodeURIComponent(path)}`
+    ? buildDataSourceFilePreviewApiUrl({
+        path: storageContext.path,
+        storageType: storageContext.storageType,
+        dataSourceId: storageContext.dataSourceId,
+      })
     : "";
+  const bimViewerUrl = isBimModelFile ? buildBimViewerUrl(previewUrl) : "";
 
   useEffect(() => {
     // 设置页面标题
@@ -341,6 +332,10 @@ export const FilePreview = () => {
 
   const handlePreviewError = () => {
     setLoading(false);
+    if (isBimModelFile) {
+      setError("BIM 模型加载失败");
+      return;
+    }
     setError(isVideoFile ? "视频加载失败" : "图片加载失败");
   };
 
@@ -418,6 +413,21 @@ export const FilePreview = () => {
               </Typography>
             )}
           </div>
+        ) : isBimModelFile ? (
+          <iframe
+            src={bimViewerUrl}
+            title="BIM 模型预览"
+            onLoad={handlePreviewLoad}
+            className={rootClass.elem("bim-viewer")}
+            style={{
+              display: loading || error ? "none" : "block",
+              width: "100%",
+              height: "760px",
+              border: "1px solid #e5e7eb",
+              borderRadius: 8,
+              background: "#0f172a",
+            }}
+          />
         ) : isVideoFile ? (
           <video
             src={previewUrl}

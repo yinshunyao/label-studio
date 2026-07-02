@@ -29,6 +29,13 @@
     & .main-content {
       overflow: auto;
       padding-bottom: calc(var(--bottombar-height) + 8px);
+
+      // 允许主标注区随模板内容增高，否则视频+时间轴会挤占全部高度，底部标签/属性区被裁切且无法滚动
+      & .main-view {
+        flex: 0 0 auto;
+        height: auto;
+        min-height: 100%;
+      }
     }
 
     &_resizing {
