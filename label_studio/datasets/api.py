@@ -1217,7 +1217,11 @@ class DatasetViewSet(viewsets.ModelViewSet):
         )
 
         # Filter by user/organization: show datasets created by the user or accessible by the organization
-        if user.active_organization:
+        from users.role_utils import filter_created_by_queryset_for_project_admin, is_project_admin
+
+        if is_project_admin(user):
+            queryset = filter_created_by_queryset_for_project_admin(queryset, user)
+        elif user.active_organization:
             from organizations.models import OrganizationMember
             org_member_ids = OrganizationMember.objects.filter(
                 organization=user.active_organization,

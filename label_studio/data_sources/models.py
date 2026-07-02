@@ -381,7 +381,11 @@ class DataSource(models.Model):
     def has_permission(self, user):
         """Check if user has permission to access this data source"""
         from organizations.models import OrganizationMember
-        
+        from users.role_utils import is_project_admin
+
+        if is_project_admin(user):
+            return self.created_by_id == getattr(user, 'id', None)
+
         # If user is the creator, allow access
         if self.created_by and self.created_by.id == user.id:
             return True

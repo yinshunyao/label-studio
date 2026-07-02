@@ -553,6 +553,11 @@ class TaskConfigSerializer(serializers.Serializer):
         max_value=1800,
         help_text='小模型推理超时（秒），默认60'
     )
+    confidence_threshold_enabled = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text='是否启用置信度阈值过滤',
+    )
     confidence_threshold = serializers.IntegerField(
         required=False,
         allow_null=True,
@@ -832,7 +837,10 @@ class TaskConfigSerializer(serializers.Serializer):
                     )
 
             if data.get('confidence_threshold') is None:
-                raise serializers.ValidationError({'confidence_threshold': '开启预标注时必须配置置信度阈值（0-100）'})
+                from projects.preannotation_confidence import task_config_requires_confidence_threshold
+
+                if task_config_requires_confidence_threshold(data):
+                    raise serializers.ValidationError({'confidence_threshold': '开启预标注时必须配置置信度阈值（0-100）'})
         
         # 如果选择按比例抽检质检，必须提供抽检比例
         if data.get('review_completion_condition') == 'sampling':

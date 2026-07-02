@@ -451,7 +451,10 @@ class DataSourceViewSet(viewsets.ModelViewSet):
                         queryset = queryset.filter(q)
                     else:
                         queryset = _filter_queryset_by_scenario_ids(queryset, l2_ids)
-        
+
+        from users.role_utils import filter_created_by_queryset_for_project_admin
+
+        queryset = filter_created_by_queryset_for_project_admin(queryset, self.request.user)
         return queryset.order_by('-created_at')
 
     def perform_create(self, serializer):

@@ -1642,17 +1642,21 @@ def get_user_role(user):
         # 如果role是关联对象，获取role的code
         if hasattr(user.role, 'code'):
             role_code = user.role.code
-            # 超级管理员和管理员都视为admin角色，使用相同的状态筛选选项
-            if role_code == 'super_admin' or role_code == 'admin':
+            # 超级管理员、管理员：任务中心使用 admin 口径（查看组织内全部任务）
+            if role_code in ('super_admin', 'admin'):
                 return 'admin'
+            if role_code == 'general_admin':
+                return 'general_admin'
             # 统一质检员角色代码：quality_inspector 和 quality_checker 都视为 quality_inspector
             if role_code == 'quality_inspector' or role_code == 'quality_checker' or role_code == 'qc':
                 return 'quality_inspector'
             return role_code
         # 如果role是字符串或其他类型，直接返回
         role_str = str(user.role)
-        if role_str == 'super_admin' or role_str == 'admin':
+        if role_str in ('super_admin', 'admin'):
             return 'admin'
+        if role_str == 'general_admin':
+            return 'general_admin'
         # 统一质检员角色代码
         if role_str == 'quality_inspector' or role_str == 'quality_checker' or role_str == 'qc':
             return 'quality_inspector'
@@ -1752,7 +1756,7 @@ def get_status_filters_for_role(role):
         status_filters.update({
             'reviewing': '审核中',
         })
-    elif role == 'admin' or role == 'super_admin':  # 管理员和超级管理员
+    elif role == 'admin' or role == 'super_admin' or role == 'general_admin':  # 管理员、超级管理员、项目管理员
         status_filters.update({
             'draft': '草稿',
             'starting': '启动中',
@@ -1825,8 +1829,8 @@ def filter_projects_by_status(queryset, status, role, user=None):
         # 审核员：仅显示审核中
         return queryset.filter(project_status__in=['审核中', 'REVIEWING'])
     
-    # 管理员和超级管理员："全部"不做过滤，显示所有状态（含草稿）
-    role_set = {'admin', 'super_admin'}
+    # 管理员、项目管理员和超级管理员："全部"不做状态过滤（项目管理员列表已按 created_by 收窄）
+    role_set = {'admin', 'super_admin', 'general_admin'}
     if role in role_set and (not status or status == 'all'):
         return queryset
 
@@ -1856,9 +1860,35 @@ def filter_projects_by_status(queryset, status, role, user=None):
 
 
 def _is_admin_or_super_admin(user):
-    """仅管理员和超级管理员可访问系统模板管理功能"""
-    role = get_user_role(user)
-    return role in ('admin', 'super_admin')
+    """组织级管理员可访问系统模板管理等功能（不含项目管理员）。"""
+    from users.role_utils import is_org_admin
+
+    return is_org_admin(user)
+
+
+def _deny_if_project_access_forbidden(request, project):
+    """项目管理员仅可访问本人创建的任务。"""
+    from users.role_utils import user_can_access_project
+
+    if not user_can_access_project(request.user, project):
+        return Response(
+            {'error': '项目管理员仅可访问自己创建的任务'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return None
+
+
+def _require_label_config_smart_generate(user):
+    from users.role_utils import can_use_label_config_smart_generate
+
+    if not can_use_label_config_smart_generate(user):
+        raise PermissionError('仅管理员、项目管理员和超级管理员可使用代码智能生成')
+
+
+def _validate_label_config_code_edit(user, old_config, new_config):
+    from projects.label_config_utils import assert_label_config_code_edit_allowed
+
+    assert_label_config_code_edit_allowed(user, old_config, new_config)
 
 
 def _find_system_template(template_id):
@@ -1990,6 +2020,11 @@ class SystemTemplateConfigUpdateAPI(generics.GenericAPIView):
             return Response({'error': f'未找到系统模板: {template_id}'}, status=status.HTTP_404_NOT_FOUND)
 
         if label_config is not None:
+            existing_config_xml = template_config.get('config') or ''
+            try:
+                _validate_label_config_code_edit(request.user, existing_config_xml, label_config)
+            except PermissionError as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
             template_config['config'] = label_config
 
         from projects.template_prompts import PRE_ANNOTATE_FIELD, SMART_GENERATE_FIELD
@@ -2345,6 +2380,10 @@ class TasksCenterListAPI(generics.ListAPIView):
         queryset = Project.objects.filter(organization=organization).order_by(
             '-created_at'
         )
+
+        from users.role_utils import filter_projects_queryset_for_user
+
+        queryset = filter_projects_queryset_for_user(queryset, user)
         
         # 如果是标注员、质检员或专家，需要过滤任务
         # 注意：由于JSONField的contains查找器在某些数据库后端不支持，
@@ -2834,9 +2873,9 @@ class TasksCenterListAPI(generics.ListAPIView):
             # 为每个任务添加task_config和task_members信息
             results = []
             # 检查是否是管理员或超级管理员
-            is_admin_or_super_admin = (hasattr(user, 'role') and user.role and 
-                                       hasattr(user.role, 'code') and 
-                                       user.role.code in ['admin', 'super_admin'])
+            from users.role_utils import is_org_admin
+
+            is_admin_or_super_admin = is_org_admin(user)
             
             for item, instance in zip(serializer.data, page):
                 # 与 retrieve 一致：草稿优先用 task_config_draft，否则用 task_config
@@ -2955,9 +2994,9 @@ class TasksCenterListAPI(generics.ListAPIView):
         # 为每个任务添加task_config和task_members信息
         results = []
         # 检查是否是管理员或超级管理员
-        is_admin_or_super_admin = (hasattr(user, 'role') and user.role and 
-                                   hasattr(user.role, 'code') and 
-                                   user.role.code in ['admin', 'super_admin'])
+        from users.role_utils import is_org_admin
+
+        is_admin_or_super_admin = is_org_admin(user)
         
         for item, instance in zip(serializer.data, queryset):
             # 与 retrieve 一致：草稿优先用 task_config_draft，否则用 task_config
@@ -3113,6 +3152,18 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
                 label_config = merge_labels_into_config(template_config, labels or [])
             elif labels:
                 logger.warning(f"Template {template_id} not found, cannot merge labels")
+
+        user_provided_label_config = data.get('label_config') or (request.data.get('label_config') or None)
+        if isinstance(user_provided_label_config, str) and user_provided_label_config.strip():
+            baseline_config = get_template_config_by_id(template_id) if template_id else ''
+            try:
+                _validate_label_config_code_edit(
+                    request.user,
+                    baseline_config or '',
+                    user_provided_label_config,
+                )
+            except PermissionError as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
         
         # task_managers 独立字段：仅保存请求中的负责人 ID 列表，不与 task_members 混着处理
         task_managers_raw = data.get('task_managers')
@@ -3141,6 +3192,7 @@ class TaskConfigCreateAPI(generics.CreateAPIView):
             'preannotation_small_model_enabled': data.get('preannotation_small_model_enabled', False),
             'preannotation_small_model_service_id': data.get('preannotation_small_model_service_id'),
             'preannotation_small_model_api_url': data.get('preannotation_small_model_api_url'),
+            'confidence_threshold_enabled': data.get('confidence_threshold_enabled', False),
             'confidence_threshold': data.get('confidence_threshold'),
             'label_system_id': data.get('label_system_id'),
             'labels': labels,
@@ -3334,6 +3386,9 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
+        denied = _deny_if_project_access_forbidden(request, instance)
+        if denied:
+            return denied
         instance.refresh_from_db()
         # 判断是保存草稿还是更新配置
         is_draft = request.data.get('save_as_draft', False)
@@ -3396,6 +3451,24 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             existing_label_config = instance.label_config
             if existing_label_config:
                 label_config = merge_labels_into_config(existing_label_config, labels or [])
+
+        user_submitted_label_config = None
+        if data_has_field('label_config'):
+            user_submitted_label_config = data.get('label_config')
+        elif request_has_field('label_config'):
+            user_submitted_label_config = request.data.get('label_config')
+        if isinstance(user_submitted_label_config, str) and user_submitted_label_config.strip():
+            baseline_config = instance.label_config or ''
+            if not baseline_config and template_id:
+                baseline_config = get_template_config_by_id(template_id) or ''
+            try:
+                _validate_label_config_code_edit(
+                    request.user,
+                    baseline_config,
+                    user_submitted_label_config,
+                )
+            except PermissionError as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
         
         # 处理 task_members：优先使用 validated_data，如果不存在则从 request.data 获取
         # 这样可以确保即使序列化器没有包含该字段，我们也能正确保存
@@ -3481,6 +3554,11 @@ class TaskConfigUpdateAPI(generics.UpdateAPIView):
             'preannotation_small_model_enabled': data.get('preannotation_small_model_enabled', False) if data_has_field('preannotation_small_model_enabled') else existing_config.get('preannotation_small_model_enabled', False),
             'preannotation_small_model_service_id': data.get('preannotation_small_model_service_id') if data_has_field('preannotation_small_model_service_id') else existing_config.get('preannotation_small_model_service_id'),
             'preannotation_small_model_api_url': data.get('preannotation_small_model_api_url') if data_has_field('preannotation_small_model_api_url') else existing_config.get('preannotation_small_model_api_url'),
+            'confidence_threshold_enabled': (
+                data.get('confidence_threshold_enabled', False)
+                if data_has_field('confidence_threshold_enabled')
+                else existing_config.get('confidence_threshold_enabled', False)
+            ),
             'confidence_threshold': data.get('confidence_threshold') if data_has_field('confidence_threshold') else existing_config.get('confidence_threshold'),
             'label_system_id': data.get('label_system_id') if data_has_field('label_system_id') else existing_config.get('label_system_id'),
             'labels': labels,
@@ -3663,6 +3741,9 @@ class TaskConfigRetrieveAPI(generics.RetrieveAPIView):
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
+        denied = _deny_if_project_access_forbidden(request, instance)
+        if denied:
+            return denied
         
         # 从task_config或task_config_draft中获取配置
         # 如果是草稿状态，优先读取task_config_draft；否则优先读取task_config
@@ -3834,6 +3915,11 @@ class TaskLabelConfigSmartGenerateAPI(generics.GenericAPIView):
     permission_required = ViewClassPermission(POST=all_permissions.projects_change)
 
     def post(self, request):
+        try:
+            _require_label_config_smart_generate(request.user)
+        except PermissionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+
         from data_sources.models import DataSource
 
         t_request = time.monotonic()
@@ -4367,6 +4453,9 @@ class TaskStartAPI(generics.GenericAPIView):
     def post(self, request, pk):
         """启动任务：将任务从草稿状态转换为标注中状态"""
         project = self.get_object()
+        denied = _deny_if_project_access_forbidden(request, project)
+        if denied:
+            return denied
         
         # 获取当前状态
         from fsm.state_manager import StateManager
@@ -4856,6 +4945,9 @@ class TaskResetAPI(generics.GenericAPIView):
     def post(self, request, pk):
         """重置任务：将任务状态重置为草稿状态"""
         project = self.get_object()
+        denied = _deny_if_project_access_forbidden(request, project)
+        if denied:
+            return denied
         
         # 获取当前状态
         from fsm.state_manager import StateManager
@@ -4900,7 +4992,7 @@ class TaskResetAPI(generics.GenericAPIView):
             
             # 检查用户角色（通过role字段）
             user_role = get_user_role(request.user)
-            is_admin_role = user_role in ['admin', 'super_admin']
+            is_admin_role = user_role in ['admin', 'super_admin', 'general_admin']
             
             if not (is_admin or is_creator or is_admin_role):
                 return Response(
@@ -5102,13 +5194,18 @@ class TaskCloneAPI(generics.GenericAPIView):
 
     def post(self, request, pk):
         role = get_user_role(request.user)
-        if role != 'admin':
+        source_project = self.get_object()
+        if role == 'general_admin':
+            if source_project.created_by_id != request.user.id:
+                return Response(
+                    {'error': '项目管理员仅可克隆自己创建的任务'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        elif role != 'admin':
             return Response(
                 {'error': '仅管理员和超级管理员可以克隆任务'},
                 status=status.HTTP_403_FORBIDDEN
             )
-
-        source_project = self.get_object()
         if source_project.is_draft and source_project.task_config_draft:
             source_config = copy.deepcopy(source_project.task_config_draft)
         else:
@@ -5199,14 +5296,20 @@ class TaskDeleteAPI(generics.GenericAPIView):
         return Project.objects.filter(organization=self.request.user.active_organization)
 
     def delete(self, request, pk):
-        """删除任务：仅管理员/超级管理员可操作，清理 project 和 task 等关联数据"""
+        """删除任务：管理员/超级管理员可操作；项目管理员仅可删除本人创建的任务"""
         role = get_user_role(request.user)
-        if role not in ('admin', 'super_admin'):
+        project = self.get_object()
+        if role == 'general_admin':
+            if project.created_by_id != request.user.id:
+                return Response(
+                    {'error': '项目管理员仅可删除自己创建的任务'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        elif role != 'admin':
             return Response(
                 {'error': '仅管理员和超级管理员可以删除任务'},
                 status=status.HTTP_403_FORBIDDEN
             )
-        project = self.get_object()
         project_id = project.id
         with temporary_disconnect_all_signals():
             project.delete()
@@ -5235,8 +5338,11 @@ class TaskSubmitAPI(generics.GenericAPIView):
     def post(self, request, pk):
         """提交任务：将任务状态从标注中或整改中切换为质检中"""
         project = self.get_object()
+        denied = _deny_if_project_access_forbidden(request, project)
+        if denied:
+            return denied
         role = get_user_role(request.user)
-        is_admin_role = role == 'admin'
+        is_admin_role = role in ('admin', 'general_admin')
         
         # 获取当前状态
         from fsm.state_manager import StateManager
@@ -7172,6 +7278,11 @@ def _annotator_can_edit_task_text(user, task) -> bool:
     role = get_user_role(user)
     if role in ('admin', 'super_admin', 'task_manager', 'project_manager'):
         return True
+    if role == 'general_admin':
+        project = getattr(task, 'project', None)
+        if project is None and getattr(task, 'project_id', None):
+            project = Project.objects.filter(pk=task.project_id).only('created_by_id').first()
+        return project is not None and project.created_by_id == user.id
     if role != 'annotator':
         return False
     status = str(task.task_status or '').strip()
@@ -7203,6 +7314,9 @@ class TaskTextContentSaveAPI(generics.GenericAPIView):
             Project.objects.filter(organization=request.user.active_organization),
             pk=project_id,
         )
+        denied = _deny_if_project_access_forbidden(request, project)
+        if denied:
+            return denied
         task = generics.get_object_or_404(Task.objects.filter(project=project), pk=task_id)
 
         if not _annotator_can_edit_task_text(request.user, task):

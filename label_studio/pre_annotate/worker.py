@@ -1535,11 +1535,16 @@ def _predict_with_small_model(
         model_type=getattr(service, 'model_type', '') if service is not None else '',
     )
     task_config = project.task_config or {}
-    model_score_threshold = _to_model_score_threshold(task_config.get('confidence_threshold'))
-    label_config = _apply_model_score_threshold(
-        label_config=label_config,
-        confidence_threshold=task_config.get('confidence_threshold'),
-    )
+    from projects.preannotation_confidence import task_config_applies_confidence_threshold
+
+    apply_confidence_threshold = task_config_applies_confidence_threshold(task_config)
+    confidence_threshold = task_config.get('confidence_threshold') if apply_confidence_threshold else None
+    model_score_threshold = _to_model_score_threshold(confidence_threshold) if apply_confidence_threshold else None
+    if apply_confidence_threshold:
+        label_config = _apply_model_score_threshold(
+            label_config=label_config,
+            confidence_threshold=confidence_threshold,
+        )
 
     normalized_task_data = _normalize_task_data_for_small_model(task.data or {}, label_config)
     normalized_task_data = _ensure_pdf2md_task_data_fields(normalized_task_data, project)
@@ -1565,14 +1570,14 @@ def _predict_with_small_model(
             'label_config': label_config,
         },
         'params': {
-            # 兼容部分后端通过 params 读取阈值配置（而非解析 label_config）
-            'confidence_threshold': task_config.get('confidence_threshold'),
-            'model_score_threshold': model_score_threshold,
             'context': {
                 'project_id': project.id,
             },
         },
     }
+    if apply_confidence_threshold:
+        payload['params']['confidence_threshold'] = confidence_threshold
+        payload['params']['model_score_threshold'] = model_score_threshold
 
     last_exc = None
     errors = []

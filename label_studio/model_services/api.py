@@ -106,9 +106,19 @@ def _is_admin_user(user) -> bool:
     return role_code in {'admin', 'super_admin'}
 
 
+def _can_manage_model_services(user) -> bool:
+    from users.role_utils import is_org_admin, is_project_admin
+
+    return is_org_admin(user) or is_project_admin(user)
+
+
 def _can_operate_service(request, service: ModelService) -> bool:
-    if _is_admin_user(request.user):
+    from users.role_utils import is_org_admin, is_project_admin
+
+    if is_org_admin(request.user):
         return True
+    if is_project_admin(request.user):
+        return service.created_by_id == request.user.id
     return bool(service.auto_stop_enabled)
 
 
@@ -818,11 +828,14 @@ class ModelServiceQuerysetMixin:
     )
 
     def get_queryset(self):
-        return ModelService.objects.filter(organization=self.request.user.active_organization)
+        from users.role_utils import filter_created_by_queryset_for_project_admin
+
+        qs = ModelService.objects.filter(organization=self.request.user.active_organization)
+        return filter_created_by_queryset_for_project_admin(qs, self.request.user)
 
     def _check_admin(self, request):
-        if not _is_admin_user(request.user):
-            return Response({'error': '仅管理员可操作模型服务管理'}, status=status.HTTP_403_FORBIDDEN)
+        if not _can_manage_model_services(request.user):
+            return Response({'error': '仅管理员或项目管理员可操作模型服务管理'}, status=status.HTTP_403_FORBIDDEN)
         return None
 
 
