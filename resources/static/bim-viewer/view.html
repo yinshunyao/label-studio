@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <link href="favicon.ico" rel="icon">
+    <link href="favicon.ico" rel="apple-touch-icon">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+    <meta content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" name="viewport"/>
+    <meta content="yes" name="apple-mobile-web-app-capable"/>
+    <meta content="black" name="apple-mobile-web-app-status-bar-style"/>
+    <meta content="telephone=no" name="format-detection"/>
+    <meta content="email=no" name="format-detection"/>
+    <title>三维浏览器</title>
+    <link href="./UI/1.0.0/ENGINEUI.min.css" rel="stylesheet" type="text/css">
+</head>
+<body style="margin: 0px">
+<div id="viewport" style="width: 100%; height: 100%;"></div>
+
+<script type="application/javascript" src="./1.0.0/ENGINE.min.js"></script>
+<script type="application/javascript" src="./UI/1.0.0/ENGINEUI.min.js"></script>
+<script>
+    function GetQueryString(name) {
+        var reg = new RegExp("(^|&)" + name + "=([^&]*)(&|$)");
+        var r = window.location.search.substr(1).match(reg);
+        if (r != null) {
+            return unescape(r[2]);
+        }
+        return "";
+    }
+
+    function normalizeRelativeStoragePath(rawPath) {
+        if (!rawPath) {
+            return "";
+        }
+
+        var normalized = String(rawPath)
+            .replace(/^local-storage:\/\//, "")
+            .replace(/\\/g, "/")
+            .trim();
+
+        if (!normalized) {
+            return "";
+        }
+
+        return normalized
+            .split("/")
+            .filter(Boolean)
+            .join("/");
+    }
+
+    function normalizeModelInput(rawUrl) {
+        if (!rawUrl) {
+            return [];
+        }
+
+        return rawUrl.split(",").filter(Boolean).map(function (item) {
+            try {
+                var parsedUrl = new URL(item, window.location.origin);
+                if (
+                    parsedUrl.pathname.indexOf("/api/data-sources/local-storage/preview") === 0 ||
+                    parsedUrl.pathname.indexOf("/api/data-sources/files/preview") === 0
+                ) {
+                    var rawPath = parsedUrl.searchParams.get("path");
+                    var relativePath = normalizeRelativeStoragePath(rawPath);
+                    if (relativePath) {
+                        return new URL(
+                            "/api/data-sources/local-storage/preview-path/" + relativePath,
+                            window.location.origin,
+                        ).toString();
+                    }
+                }
+                return parsedUrl.toString();
+            } catch (error) {
+                console.warn("Failed to normalize BIM model URL:", error);
+                return item;
+            }
+        });
+    }
+
+    function relaxViewportSvgOverlayPointerEvents() {
+        var viewport = document.getElementById("viewport");
+        if (!viewport) {
+            return;
+        }
+
+        var viewportRect = viewport.getBoundingClientRect();
+        Array.prototype.forEach.call(viewport.querySelectorAll("svg"), function (svg) {
+            var rect = svg.getBoundingClientRect();
+            var coversViewport =
+                rect.width >= viewportRect.width - 2 &&
+                rect.height >= viewportRect.height - 2 &&
+                rect.left <= viewportRect.left + 1 &&
+                rect.top <= viewportRect.top + 1;
+
+            if (coversViewport) {
+                svg.style.pointerEvents = "none";
+            }
+        });
+    }
+
+    function bootstrapViewer() {
+        var option = {
+            host: "",
+            viewport: "viewport"
+        };
+
+        var viewer3D = new ENGINE.Viewer(option);
+        window.ui = new ENGINEUI({
+            viewer3D: viewer3D,
+            ENGINE: ENGINE
+        });
+
+        var url = GetQueryString("url");
+        var modelInput = normalizeModelInput(url);
+        viewer3D.addView("haus", modelInput);
+        viewer3D.autoResize();
+        relaxViewportSvgOverlayPointerEvents();
+        window.setTimeout(relaxViewportSvgOverlayPointerEvents, 500);
+        window.setTimeout(relaxViewportSvgOverlayPointerEvents, 1500);
+        window.addEventListener("resize", function () {
+            viewer3D.autoResize();
+            relaxViewportSvgOverlayPointerEvents();
+        });
+    }
+
+    Promise.resolve().then(bootstrapViewer).catch(function (error) {
+        console.error("BIM viewer bootstrap failed:", error);
+    });
+</script>
+</body>
+</html>
