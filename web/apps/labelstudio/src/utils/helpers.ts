@@ -92,7 +92,25 @@ export const absoluteURL = (path = "") => {
   if (path.match(/^https?/) || path.match(/^\/\//)) {
     return path;
   }
-  return [APP_SETTINGS.hostname.replace(/([/]+)$/, ""), path.replace(/^([/]+)/, "")].join("/");
+
+  const configured = String(APP_SETTINGS?.hostname || "").replace(/([/]+)$/, "");
+  let base = configured;
+
+  // Production browsers must not follow a mis-set LABEL_STUDIO_HOST such as
+  // http://127.0.0.1:8010 (local HMR default) when the page is on a public host.
+  if (typeof window !== "undefined") {
+    const pageOrigin = window.location.origin.replace(/([/]+)$/, "");
+    const loopback = (url: string) =>
+      /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(url);
+    if (!base || (loopback(base) && !loopback(pageOrigin))) {
+      base = pageOrigin;
+    }
+  }
+
+  if (!base) {
+    return `/${path.replace(/^([/]+)/, "")}`;
+  }
+  return [base, path.replace(/^([/]+)/, "")].join("/");
 };
 
 export const removePrefix = (path: string) => {

@@ -608,6 +608,11 @@ EXPORT_URL_ROOT = '/export/'
 EXPORT_MIXIN = 'data_export.mixins.ExportMixin'
 # old export dir
 os.makedirs(EXPORT_DIR, exist_ok=True)
+# Server-local dataset export root (Dingo / machine consumers).
+# Derived from DATA_ROOT_DIR; no separate env required.
+_dataset_export_base = DATA_ROOT_DIR if DATA_ROOT_DIR else BASE_DATA_DIR
+DATASET_EXPORT_TO_LOCAL_ROOT = os.path.join(_dataset_export_base, 'dataset_exports')
+os.makedirs(DATASET_EXPORT_TO_LOCAL_ROOT, exist_ok=True)
 # dir for delayed export
 DELAYED_EXPORT_DIR = 'export'
 os.makedirs(os.path.join(BASE_DATA_DIR, MEDIA_ROOT, DELAYED_EXPORT_DIR), exist_ok=True)
@@ -1011,6 +1016,13 @@ if CI:
     }
 
 LOGOUT_REDIRECT_URL = get_env('LOGOUT_REDIRECT_URL', None)
+
+# 数衡 / Dingo SaaS
+# DINGO_API_URL：后端/网关（退出桥 logout-bridge）；本地默认 :8090，避开 LS :8080
+# DINGO_FRONT_URL：前端工作台（页面跳转）；本地默认 :5173
+# 兼容旧环境变量 DINGO_URL → 视为 DINGO_API_URL
+DINGO_API_URL = get_env('DINGO_API_URL', None) or get_env('DINGO_URL', None)
+DINGO_FRONT_URL = get_env('DINGO_FRONT_URL', None)
 
 # Enable legacy tokens (useful for running with a pre-existing token via `LABEL_STUDIO_USER_TOKEN`)
 LABEL_STUDIO_ENABLE_LEGACY_API_TOKEN = get_bool_env('LABEL_STUDIO_ENABLE_LEGACY_API_TOKEN', False)

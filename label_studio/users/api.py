@@ -1,8 +1,11 @@
 """This file and its contents are licensed under the Apache License 2.0. Please see the included NOTICE for copyright information and LICENSE for a copy of the license.
 """
 import logging
+import time
+from datetime import timedelta
 
 from core.permissions import ViewClassPermission, all_permissions
+from django.conf import settings
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
 from django.db.models import Q
@@ -10,7 +13,9 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.decorators import method_decorator
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from jwt_auth.auth import TokenAuthenticationPhaseout
 from rest_framework import generics, viewsets
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import MethodNotAllowed
@@ -18,6 +23,8 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.tokens import AccessToken
 from users.functions import check_avatar
 from users.models import User, Role, Permission
 from users.serializers import (
@@ -28,6 +35,62 @@ from users.serializers import (
     RoleSerializer,
     PermissionSerializer,
 )
+
+# Fallback when org has no session policy (minutes → matches SessionTimeoutPolicy default 8d)
+DINGO_BRIDGE_TOKEN_TTL_FALLBACK = timedelta(days=8)
+
+
+class DingoBridgeAccessToken(AccessToken):
+    """LS JWT for Dingo SSO jump + server-to-server calls; lifetime set per request."""
+
+    lifetime = DINGO_BRIDGE_TOKEN_TTL_FALLBACK
+
+
+def _org_session_max_age(user) -> timedelta:
+    """Label Studio Web session hard limit (max_session_age)."""
+    org = getattr(user, 'active_organization', None)
+    if org is not None:
+        try:
+            policy = org.session_timeout_policy
+            minutes = int(policy.max_session_age or 0)
+            if minutes > 0:
+                return timedelta(minutes=minutes)
+        except Exception:
+            pass
+    # Global fallback (seconds)
+    try:
+        seconds = int(getattr(settings, 'MAX_SESSION_AGE', 0) or 0)
+        if seconds > 0:
+            return timedelta(seconds=seconds)
+    except (TypeError, ValueError):
+        pass
+    return DINGO_BRIDGE_TOKEN_TTL_FALLBACK
+
+
+def _bridge_token_lifetime_for_request(request) -> timedelta:
+    """
+    Align bridge JWT with remaining LS Web session lifetime.
+
+    LS keeps the user "online" until max_session_age since last_login (and idle
+    soft-expiry via session cookie). Bridge JWT issued at jump time uses the
+    remaining max_session_age window so Dingo authorization ends with that login.
+    """
+    max_age = _org_session_max_age(request.user)
+    remaining = max_age
+    try:
+        session = getattr(request, 'session', None)
+        last_login = session.get('last_login') if session is not None else None
+        if last_login is not None:
+            elapsed = max(0.0, time.time() - float(last_login))
+            remaining = max_age - timedelta(seconds=elapsed)
+    except (TypeError, ValueError, AttributeError):
+        remaining = max_age
+
+    # Floor: avoid issuing already-expired tokens if session is about to die
+    if remaining.total_seconds() < 60:
+        return timedelta(seconds=60)
+    return remaining
+
 
 logger = logging.getLogger(__name__)
 
@@ -538,6 +601,73 @@ class UserGetTokenAPI(APIView):
         user = request.user
         token = Token.objects.get(user=user)
         return Response({'token': str(token)}, status=200)
+
+
+@method_decorator(
+    name='get',
+    decorator=extend_schema(
+        tags=['Users'],
+        summary='Get short-lived token for Dingo workbench jump',
+        description=(
+            'Issue a JWT access token aligned with the current Label Studio Web session '
+            '(organization session_timeout_policy.max_session_age remaining time). '
+            'Used for Dingo workbench jump and subsequent server-to-server list/export.'
+        ),
+        request=None,
+        responses={
+            200: OpenApiResponse(
+                description='Bridge token response',
+                response={
+                    'type': 'object',
+                    'properties': {
+                        'token': {'type': 'string'},
+                        'token_type': {'type': 'string'},
+                        'expires_in': {'type': 'integer'},
+                        'session_max_age_seconds': {'type': 'integer'},
+                    },
+                },
+            )
+        },
+    ),
+)
+class UserDingoBridgeTokenAPI(APIView):
+    """Session-scoped JWT for Dingo auto-login jump (TTL = remaining LS session)."""
+
+    parser_classes = (JSONParser,)
+    authentication_classes = [SessionAuthentication, JWTAuthentication, TokenAuthenticationPhaseout]
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, *args, **kwargs):
+        user = request.user
+        org = user.active_organization
+        if org is None:
+            return Response({'detail': 'No active organization'}, status=400)
+
+        jwt_settings = getattr(org, 'jwt', None)
+        if jwt_settings is None or not jwt_settings.api_tokens_enabled:
+            return Response(
+                {
+                    'detail': (
+                        'Organization has JWT API tokens disabled; '
+                        'cannot open Dingo workbench. Enable JWT API tokens '
+                        'in organization settings, or contact an admin.'
+                    )
+                },
+                status=403,
+            )
+
+        lifetime = _bridge_token_lifetime_for_request(request)
+        token = DingoBridgeAccessToken.for_user(user)
+        token.set_exp(lifetime=lifetime)
+        return Response(
+            {
+                'token': str(token),
+                'token_type': 'Bearer',
+                'expires_in': int(lifetime.total_seconds()),
+                'session_max_age_seconds': int(_org_session_max_age(user).total_seconds()),
+            },
+            status=200,
+        )
 
 
 @method_decorator(

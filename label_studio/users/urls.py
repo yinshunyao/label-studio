@@ -25,6 +25,11 @@ urlpatterns = [
     # Token
     path('api/current-user/reset-token/', api.UserResetTokenAPI.as_view(), name='current-user-reset-token'),
     path('api/current-user/token', api.UserGetTokenAPI.as_view(), name='current-user-token'),
+    path(
+        'api/current-user/dingo-bridge-token',
+        api.UserDingoBridgeTokenAPI.as_view(),
+        name='current-user-dingo-bridge-token',
+    ),
     path('api/current-user/whoami', api.UserWhoAmIAPI.as_view(), name='current-user-whoami'),
     path('api/current-user/change-password/', api.UserChangePasswordAPI.as_view(), name='current-user-change-password'),
     # Product tours

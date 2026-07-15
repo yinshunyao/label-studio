@@ -1183,6 +1183,70 @@ def _dataset_export_task_queryset_prefetch(request, queryset):
     return qs
 
 
+def _load_quality_passed_export_tasks(request, project, interpolate_key_frames=False):
+    """Load ExportDataSerializer payloads for quality-passed tasks (same subset as export-training)."""
+    from tasks.models import Task
+    from data_export.serializers import ExportDataSerializer
+
+    qc_query = Task.objects.filter(project=project).filter(
+        Q(quality_result__in=[8, 9]) | Q(quality_status__status='passed')
+    )
+    task_ids = list(qc_query.values_list('id', flat=True))
+    if not task_ids:
+        return []
+
+    tasks = []
+    for _task_ids in batch(task_ids, 1000):
+        chunk_q = Task.objects.filter(project=project, id__in=_task_ids)
+        tasks += ExportDataSerializer(
+            _dataset_export_task_queryset_prefetch(request, chunk_q),
+            many=True,
+            expand=['drafts'],
+            context={'interpolate_key_frames': interpolate_key_frames},
+        ).data
+    return tasks
+
+
+def _normalize_export_mode(raw_mode):
+    mode = str(raw_mode or 'ls').strip().lower()
+    if mode in ('label_studio', 'ls', 'default', ''):
+        return 'ls'
+    if mode in ('dingo', 'eval', 'quality'):
+        return 'dingo'
+    raise ValidationError(f'Unsupported export mode: {raw_mode}')
+
+
+def _resolve_export_to_local_path(dataset_id, export_type_lower, timestamp, *, mode='ls', extension='jsonl'):
+    """Build a safe absolute path under DATASET_EXPORT_TO_LOCAL_ROOT."""
+    from django.conf import settings
+
+    root = os.path.abspath(getattr(settings, 'DATASET_EXPORT_TO_LOCAL_ROOT', '') or '')
+    if not root:
+        raise ValidationError('DATASET_EXPORT_TO_LOCAL_ROOT is not configured')
+
+    dataset_dir = os.path.abspath(os.path.join(root, 'datasets', str(int(dataset_id))))
+    if not dataset_dir.startswith(root + os.sep) and dataset_dir != root:
+        raise ValidationError('Invalid export directory')
+
+    os.makedirs(dataset_dir, exist_ok=True)
+    ext = str(extension or 'jsonl').lstrip('.').lower()
+    mode_norm = _normalize_export_mode(mode)
+    if mode_norm == 'dingo':
+        filename = f'export_dingo_{export_type_lower}_{timestamp}.{ext}'
+        latest_name = f'latest_dingo_{export_type_lower}.{ext}'
+        file_prefix = f'export_dingo_{export_type_lower}_'
+    else:
+        filename = f'export_{export_type_lower}_{timestamp}.{ext}'
+        latest_name = f'latest_{export_type_lower}.{ext}'
+        file_prefix = f'export_{export_type_lower}_'
+
+    final_path = os.path.abspath(os.path.join(dataset_dir, filename))
+    if not final_path.startswith(dataset_dir + os.sep):
+        raise ValidationError('Invalid export path')
+    latest_path = os.path.abspath(os.path.join(dataset_dir, latest_name))
+    return dataset_dir, final_path, latest_path, file_prefix
+
+
 class DatasetViewSet(viewsets.ModelViewSet):
     """ViewSet for Dataset CRUD operations"""
 
@@ -1299,9 +1363,8 @@ class DatasetViewSet(viewsets.ModelViewSet):
         按训练常用格式导出：仅包含与 export-dataset 一致的「质检通过」子任务；
         多文件输出由 DataExport 自动打成 zip（与项目导出行为一致）。
         """
-        from tasks.models import Task
         from data_export.models import DataExport
-        from data_export.serializers import ExportDataSerializer, ExportParamSerializer
+        from data_export.serializers import ExportParamSerializer
 
         dataset = self.get_object()
         if not dataset.source_project_id:
@@ -1326,25 +1389,14 @@ class DatasetViewSet(viewsets.ModelViewSet):
         if export_type_upper.endswith('_WITH_IMAGES'):
             download_resources = True
 
-        qc_query = Task.objects.filter(project=project).filter(
-            Q(quality_result__in=[8, 9]) | Q(quality_status__status='passed')
+        tasks = _load_quality_passed_export_tasks(
+            request, project, interpolate_key_frames=interpolate_key_frames
         )
-        task_ids = list(qc_query.values_list('id', flat=True))
-        if not task_ids:
+        if not tasks:
             return Response(
                 {'detail': '没有可导出的质检通过样本，请确认任务中存在质检通过数据'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        tasks = []
-        for _task_ids in batch(task_ids, 1000):
-            chunk_q = Task.objects.filter(project=project, id__in=_task_ids)
-            tasks += ExportDataSerializer(
-                _dataset_export_task_queryset_prefetch(request, chunk_q),
-                many=True,
-                expand=['drafts'],
-                context={'interpolate_key_frames': interpolate_key_frames},
-            ).data
 
         try:
             export_file, content_type, filename = DataExport.generate_export_file(
@@ -1367,6 +1419,139 @@ class DatasetViewSet(viewsets.ModelViewSet):
         r = FileResponse(export_file, as_attachment=True, content_type=content_type, filename=new_filename)
         r['filename'] = new_filename
         return r
+
+    @action(detail=True, methods=['post'], url_path='export-to-local')
+    def export_to_local(self, request, pk=None):
+        """
+        将质检通过样本导出到服务器本地目录（供 Dingo 等机器调用，非浏览器下载）。
+        POST /api/datasets/{id}/export-to-local
+        body 示例（质检）: {"exportType":"JSONL","mode":"dingo","overwrite":true}
+        body 示例（兼容旧调用）: {"exportType":"JSONL"} 或不传 mode
+
+        mode（可选，默认 ls——兼容未传 mode 的旧接口调用）：
+        - ls / 缺省 / 空：Label Studio Task JSONL（原行为）
+        - dingo：评测字段 id/content（JSONL 或 CSV；表格 CSV 按行展开）
+        """
+        from data_export.dingo_export import tasks_to_dingo_rows, write_dingo_csv, write_dingo_jsonl
+        from data_export.jsonl_export import write_jsonl
+
+        dataset = self.get_object()
+        if not dataset.source_project_id:
+            return Response(
+                {'detail': '数据集未关联标注任务，无法导出'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        project = dataset.source_project
+
+        # Backward compatible: omit mode / exportMode → ls (original Task JSONL).
+        try:
+            raw_mode = request.data.get('mode', None)
+            if raw_mode is None:
+                raw_mode = request.data.get('exportMode', None)
+            if raw_mode is None or (isinstance(raw_mode, str) and not raw_mode.strip()):
+                raw_mode = 'ls'
+            mode = _normalize_export_mode(raw_mode)
+        except ValidationError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        export_type = (
+            request.data.get('exportType')
+            or request.data.get('export_type')
+            or 'JSONL'
+        )
+        export_type_upper = str(export_type).strip().upper()
+        if mode == 'ls' and export_type_upper != 'JSONL':
+            return Response(
+                {'detail': f'mode=ls 仅支持 JSONL，收到: {export_type}'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if mode == 'dingo' and export_type_upper not in ('JSONL', 'CSV'):
+            return Response(
+                {'detail': f'mode=dingo 仅支持 JSONL/CSV，收到: {export_type}'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        overwrite = request.data.get('overwrite', True)
+        if isinstance(overwrite, str):
+            overwrite = overwrite.strip().lower() in ('1', 'true', 'yes', 'on')
+
+        tasks = _load_quality_passed_export_tasks(request, project, interpolate_key_frames=False)
+        if not tasks:
+            return Response(
+                {'detail': '没有可导出的质检通过样本，请确认任务中存在质检通过数据'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        extension = 'csv' if export_type_upper == 'CSV' else 'jsonl'
+        timestamp = datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')
+        try:
+            dataset_dir, final_path, latest_path, file_prefix = _resolve_export_to_local_path(
+                dataset.id,
+                export_type_upper.lower(),
+                timestamp,
+                mode=mode,
+                extension=extension,
+            )
+        except ValidationError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if overwrite:
+            for name in os.listdir(dataset_dir):
+                if not name.startswith(file_prefix):
+                    continue
+                old = os.path.join(dataset_dir, name)
+                if os.path.isfile(old):
+                    try:
+                        os.remove(old)
+                    except OSError:
+                        logger.warning('Failed to remove old export file: %s', old)
+
+        if mode == 'dingo':
+            rows = tasks_to_dingo_rows(tasks)
+            if not rows:
+                return Response(
+                    {
+                        'detail': (
+                            '无法从质检通过样本生成 Dingo 评测数据（需非空 content）：'
+                            '请确认任务含文本字段/textarea 标注，'
+                            '或 data 指向可解析的表格 CSV（将按行展开）'
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if export_type_upper == 'CSV':
+                line_count = write_dingo_csv(rows, final_path)
+                fmt = 'csv'
+            else:
+                line_count = write_dingo_jsonl(rows, final_path)
+                fmt = 'jsonl'
+        else:
+            line_count = write_jsonl(tasks, final_path)
+            fmt = 'jsonl'
+
+        try:
+            if os.path.islink(latest_path) or os.path.exists(latest_path):
+                os.remove(latest_path)
+            shutil.copy2(final_path, latest_path)
+        except OSError as exc:
+            logger.warning('Failed to update latest pointer %s: %s', latest_path, exc)
+
+        size_bytes = os.path.getsize(final_path) if os.path.isfile(final_path) else 0
+        exported_at = datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
+        return Response(
+            {
+                'dataset_id': dataset.id,
+                'export_type': export_type_upper,
+                'mode': mode,
+                'path': final_path,
+                'latest_path': latest_path,
+                'format': fmt,
+                'size_bytes': size_bytes,
+                'line_count': line_count,
+                'exported_at': exported_at,
+            },
+            status=status.HTTP_200_OK,
+        )
 
     @action(
         detail=False,

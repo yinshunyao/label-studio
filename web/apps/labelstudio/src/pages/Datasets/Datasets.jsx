@@ -8,6 +8,7 @@ import { confirm } from "../../components/Modal/Modal";
 import { Input } from "../../components/Form";
 import "./Datasets.scss";
 import { DatasetExportModal } from "./DatasetExportModal";
+import { getDingoFrontUrl, openDingoWorkbenchWithToken } from "../../utils/dingoUrl";
 
 const rootClass = cn("datasets");
 
@@ -25,6 +26,7 @@ export const DatasetsPage = () => {
   const scenarioFilterWrapperRef = useRef(null);
   const scenarioTriggerRef = useRef(null);
   const [nameFilter, setNameFilter] = useState("");
+  const [openingWorkbench, setOpeningWorkbench] = useState(false);
 
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [detailDataset, setDetailDataset] = useState(null);
@@ -381,6 +383,38 @@ export const DatasetsPage = () => {
     });
   };
 
+  const openDingoWorkbench = useCallback(async () => {
+    if (!getDingoFrontUrl()) {
+      toast.show({
+        message: "未配置 DINGO_FRONT_URL，请在 Django 环境变量中设置数衡前端地址",
+        type: ToastType.error,
+      });
+      return;
+    }
+    setOpeningWorkbench(true);
+    try {
+      // Prefer short-lived JWT (org Legacy Token is disabled by default).
+      const data = await api.callApi("meDingoBridgeToken", { errorFilter: () => false });
+      const token = data?.token || data?.key || data?.detail;
+      const lsToken = typeof token === "string" ? token : token?.key;
+      if (!lsToken) {
+        const detail =
+          (typeof data?.detail === "string" && data.detail) ||
+          "未能获取跳转凭证，请确认组织已启用 JWT API Token";
+        throw new Error(detail);
+      }
+      openDingoWorkbenchWithToken(lsToken);
+    } catch (error) {
+      console.error("Open Dingo workbench failed:", error);
+      toast.show({
+        message: error?.message || "打开数据质检工作台失败",
+        type: ToastType.error,
+      });
+    } finally {
+      setOpeningWorkbench(false);
+    }
+  }, [api, toast]);
+
   const openConfigPanel = (dataset) => {
     setConfigPanelState({
       visible: true,
@@ -516,6 +550,16 @@ export const DatasetsPage = () => {
             </div>
 
             <div className={rootClass.elem("search-right")}>
+              <Button
+                variant="primary"
+                size="small"
+                look="outlined"
+                waiting={openingWorkbench}
+                disabled={openingWorkbench}
+                onClick={openDingoWorkbench}
+              >
+                数据质检工作台
+              </Button>
               <Button variant="primary" size="small" onClick={openCreatePanel}>
                 导入生成数据集
               </Button>

@@ -214,6 +214,8 @@
 
     {% block app_more_settings %}
       page_title: "ArchiLabel",
+      dingo_api_url: {% if settings.DINGO_API_URL %}"{{ settings.DINGO_API_URL|escapejs }}"{% else %}null{% endif %},
+      dingo_front_url: {% if settings.DINGO_FRONT_URL %}"{{ settings.DINGO_FRONT_URL|escapejs }}"{% else %}null{% endif %},
       flags: {
         allow_organization_webhooks: {{settings.ALLOW_ORGANIZATION_WEBHOOKS|yesno:"true,false"}},
         storage_persistence: {{ settings.STORAGE_PERSISTENCE|yesno:"true,false" }},

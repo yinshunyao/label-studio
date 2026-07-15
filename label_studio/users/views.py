@@ -21,18 +21,19 @@ from users.functions import login, proceed_registration
 logger = logging.getLogger()
 
 
-@login_required
 def logout(request):
+    """Clear session and return home.
+
+    No @login_required: after logout-bridge (or expired session) an authenticated
+    check would bounce to /user/login/?next=/logout, often on a wrong absolute host.
+    """
     auth.logout(request)
 
     if settings.LOGOUT_REDIRECT_URL:
         return redirect(settings.LOGOUT_REDIRECT_URL)
 
-    if settings.HOSTNAME:
-        redirect_url = settings.HOSTNAME
-        if not redirect_url.endswith('/'):
-            redirect_url += '/'
-        return redirect(redirect_url)
+    # Relative only — never follow absolute HOSTNAME (LABEL_STUDIO_HOST), which
+    # may still be a local default in misconfigured production.
     return redirect('/')
 
 

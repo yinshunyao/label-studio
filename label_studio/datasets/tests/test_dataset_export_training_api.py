@@ -62,6 +62,21 @@ class TestDatasetExportTrainingAPI(APITestCase):
     def test_resolve_download_extension_json_without_generated_ext(self):
         assert DataExport.resolve_download_extension('JSON', 'application/', 'project-1-at-json') == '.json'
         assert DataExport.resolve_download_extension('JSON_MIN', None, 'project-1-at-json_min') == '.json'
+        assert DataExport.resolve_download_extension('JSONL', 'application/x-ndjson', None) == '.jsonl'
+
+    def test_export_formats_includes_jsonl(self):
+        dataset = Dataset.objects.create(
+            name='ds-jsonl-format',
+            source_type=Dataset.SourceType.ANNOTATION_TASK,
+            created_by=self.user,
+            status=Dataset.GenerateStatus.PUBLISHED,
+            source_project=self.project,
+        )
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(f'/api/datasets/{dataset.id}/export-formats/')
+        assert response.status_code == 200
+        names = {item.get('name') for item in response.json()}
+        assert 'JSONL' in names
 
     def test_resolve_download_extension_zip_content_type(self):
         assert DataExport.resolve_download_extension('YOLO', 'application/zip', 'project-1-at-yolo') == '.zip'

@@ -120,6 +120,7 @@ class DataExport(object):
         extension_by_format = {
             'JSON': '.json',
             'JSON_MIN': '.json',
+            'JSONL': '.jsonl',
             'CSV': '.csv',
             'TSV': '.tsv',
             'VOC': '.xml',
@@ -550,6 +551,7 @@ class DataExport(object):
 
     @staticmethod
     def get_export_formats(project):
+        from data_export.jsonl_export import get_jsonl_export_format_entry
         from data_export.markdown_export import get_md_export_format_entry, project_supports_md_export
 
         converter = Converter(config=project.get_parsed_config(), project_dir=None)
@@ -561,6 +563,8 @@ class DataExport(object):
             if format.name not in supported_formats:
                 format_info['disabled'] = True
             formats.append(format_info)
+        # JSONL: always available for ExportDataSerializer-based task dumps (Dingo / line-oriented).
+        formats.insert(0, get_jsonl_export_format_entry())
         if project_supports_md_export(project):
             formats.insert(0, get_md_export_format_entry())
         return sorted(formats, key=lambda f: f.get('disabled', False))
@@ -591,6 +595,18 @@ class DataExport(object):
                 out = path_to_open_binary_file(zip_path)
                 filename = f'{name}-{output_format_for_filename}.zip'
                 return out, 'application/zip', filename
+
+        if output_format_upper == 'JSONL':
+            from data_export.jsonl_export import write_jsonl_to_temp_file
+
+            now = datetime.now()
+            md5 = hashlib.md5(json.dumps(tasks, ensure_ascii=False).encode('utf-8')).hexdigest()  # nosec
+            name = 'project-' + str(project.id) + '-at-' + now.strftime('%Y-%m-%d-%H-%M') + f'-{md5[0:8]}'
+            with get_temp_dir() as tmp_dir:
+                jsonl_path = write_jsonl_to_temp_file(tasks, tmp_dir, filename=f'{name}-jsonl.jsonl')
+                out = path_to_open_binary_file(jsonl_path)
+                filename = f'{name}-{output_format_for_filename}.jsonl'
+                return out, 'application/x-ndjson', filename
 
         # Converter 入参：媒体路径使用 basename，与数据列表/任务详情文件名一致（YOLO 标签 stem 等）
         tasks_for_converter = deepcopy(tasks)

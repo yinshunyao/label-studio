@@ -15,7 +15,7 @@ import {
 import { DropdownTrigger } from "@humansignal/ui";
 import { Menu } from "../Menu/Menu";
 import { pages } from "@humansignal/app-common";
-import { absoluteURL } from "../../utils/helpers";
+import { getDingoLogoutHref } from "../../utils/dingoUrl";
 import { getUserMenuPermissions } from "../../utils/rolePermissions";
 import chengshangMark from "../../assets/images/chengshang-mark.png";
 import "./Titlebar.scss";
@@ -263,7 +263,12 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
           content={
             <Menu>
               <Menu.Item icon={<IconPersonInCircle />} label="璐︽埛璁剧疆" href={pages.AccountSettingsPage.path} />
-              <Menu.Item icon={<IconDoor />} label="閫€鍑虹櫥褰? href={absoluteURL("/logout")} data-external />
+              <Menu.Item
+                icon={<IconDoor />}
+                label="退出登录"
+                href={getDingoLogoutHref("/logout")}
+                data-external
+              />
             </Menu>
           }
         >

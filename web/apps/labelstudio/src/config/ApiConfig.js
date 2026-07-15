@@ -10,6 +10,8 @@ export const API_CONFIG = {
     updateUserAvatar: "POST:/users/:pk/avatar",
     deleteUserAvatar: "DELETE:/users/:pk/avatar",
     me: "/current-user/whoami",
+    meToken: "/current-user/token",
+    meDingoBridgeToken: "/current-user/dingo-bridge-token",
     changeCurrentUserPassword: "POST:/current-user/change-password/",
     hotkeys: "GET:/current-user/hotkeys/",
     updateHotkeys: "PATCH:/current-user/hotkeys/",
