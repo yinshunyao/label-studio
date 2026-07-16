@@ -333,3 +333,197 @@ def write_dingo_csv(rows: Sequence[Dict[str, Any]], output_path: str) -> int:
         for row in rows or []:
             writer.writerow({key: row.get(key, '') for key in fieldnames})
     return len(rows or [])
+
+
+# ---------------------------------------------------------------------------
+# model_app mode: instruction + output for 模型应用评测
+# ---------------------------------------------------------------------------
+
+_INSTRUCTION_KEYS: Tuple[str, ...] = (
+    'instruction',
+    'prompt',
+    'question',
+    'query',
+    'input_text',
+)
+_OUTPUT_KEYS: Tuple[str, ...] = (
+    'output',
+    'response',
+    'answer',
+    'completion',
+    'target',
+)
+_INPUT_KEYS: Tuple[str, ...] = (
+    'input',
+    'context',
+    'extra_input',
+)
+
+# Internal marker: keys added by enrich that must not appear as mapping "source fields".
+DINGO_INJECTED_FIELDS_KEY = '_dingo_injected_fields'
+_MODEL_APP_INJECTABLE_KEYS: Tuple[str, ...] = (
+    'instruction',
+    'input',
+    'output',
+    'content',
+)
+
+
+def normalize_answers_to_text(value: Any) -> Optional[str]:
+    """Flatten SQuAD-style answers / lists / plain strings into one answer text."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        if text[0] in '{[':
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError:
+                return text
+            return normalize_answers_to_text(parsed)
+        return text
+    if isinstance(value, dict):
+        if 'text' in value:
+            return normalize_answers_to_text(value.get('text'))
+        for key in ('answer', 'output', 'response'):
+            if key in value:
+                got = normalize_answers_to_text(value.get(key))
+                if got:
+                    return got
+        return None
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            got = normalize_answers_to_text(item)
+            if got:
+                return got
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _pick_str(data: dict, keys: Sequence[str]) -> Optional[str]:
+    for key in keys:
+        if key not in data:
+            continue
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if isinstance(value, list):
+            parts = [str(item).strip() for item in value if str(item).strip()]
+            if parts:
+                return '\n'.join(parts)
+    return None
+
+
+def enrich_model_app_fields(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """
+    Ensure a flat sample has instruction + output for model-application eval.
+
+    Keeps source columns (question/context/answers/…) for downstream mapping UI.
+    Newly written Alpaca/content keys are listed in ``_dingo_injected_fields`` so the
+    mapping dropdown can exclude them and only offer true source columns.
+    """
+    if not isinstance(row, dict):
+        return None
+    instruction = _pick_str(row, _INSTRUCTION_KEYS)
+    output = _pick_str(row, _OUTPUT_KEYS)
+    if not output and 'answers' in row:
+        output = normalize_answers_to_text(row.get('answers'))
+    input_text = _pick_str(row, _INPUT_KEYS) or ''
+    if not instruction or not output:
+        return None
+    original_keys = set(row.keys())
+    enriched = dict(row)
+    enriched['instruction'] = instruction
+    enriched['output'] = output
+    if input_text:
+        enriched['input'] = input_text
+    # Keep content for tooling that still expects a text blob.
+    if not str(enriched.get('content') or '').strip():
+        enriched['content'] = instruction
+    if 'id' not in enriched or enriched.get('id') in (None, ''):
+        enriched['id'] = ''
+    else:
+        enriched['id'] = str(enriched['id'])
+    # Always stamp the marker (may be empty) so mapping UI can trust it vs. guess.
+    enriched[DINGO_INJECTED_FIELDS_KEY] = [
+        key
+        for key in _MODEL_APP_INJECTABLE_KEYS
+        if key in enriched and key not in original_keys
+    ]
+    return enriched
+
+
+def expand_csv_file_to_model_app_rows(csv_path: Path, task_id: Any) -> List[Dict[str, Any]]:
+    """Expand CSV then map each row into model_app instruction/output samples."""
+    base_rows = expand_csv_file_to_dingo_rows(csv_path, task_id)
+    out: List[Dict[str, Any]] = []
+    for row in base_rows:
+        enriched = enrich_model_app_fields(row)
+        if enriched:
+            out.append(enriched)
+    return out
+
+
+def task_to_model_app_rows(task: dict) -> List[Dict[str, Any]]:
+    """Convert one LS task into zero or more model_app samples."""
+    if not isinstance(task, dict):
+        return []
+    data = task.get('data') if isinstance(task.get('data'), dict) else {}
+    csv_uri = find_tabular_csv_uri(data)
+    if csv_uri:
+        csv_path = resolve_csv_path(csv_uri)
+        if csv_path is not None:
+            expanded = expand_csv_file_to_model_app_rows(csv_path, task.get('id'))
+            if expanded:
+                return expanded
+            logger.warning(
+                'CSV referenced by task %s resolved but produced no model_app rows: %s',
+                task.get('id'),
+                csv_path,
+            )
+        else:
+            logger.warning(
+                'CSV referenced by task %s could not be resolved: %s',
+                task.get('id'),
+                csv_uri,
+            )
+
+    flat = {'id': str(task.get('id') if task.get('id') is not None else '')}
+    for key, value in data.items():
+        if value is None or value == '':
+            continue
+        flat[key] = value
+    # Annotation textarea as fallback answer.
+    if 'answers' not in flat and 'answer' not in flat and 'output' not in flat:
+        ann_text = _content_from_textarea_annotations(task)
+        if ann_text:
+            flat['output'] = ann_text
+    enriched = enrich_model_app_fields(flat)
+    return [enriched] if enriched else []
+
+
+def tasks_to_model_app_rows(tasks: Sequence[Any]) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    for task in tasks or []:
+        rows.extend(task_to_model_app_rows(task if isinstance(task, dict) else {}))
+    return rows
+
+
+def write_model_app_csv(rows: Sequence[Dict[str, Any]], output_path: str) -> int:
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)) or '.', exist_ok=True)
+    fieldnames = ['id', 'instruction', 'input', 'output']
+    extra = []
+    for row in rows or []:
+        for key in row.keys():
+            if key not in fieldnames and key not in extra:
+                extra.append(key)
+    fieldnames = fieldnames + extra
+    with open(output_path, 'w', encoding='utf-8', newline='') as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction='ignore')
+        writer.writeheader()
+        for row in rows or []:
+            writer.writerow({key: row.get(key, '') for key in fieldnames})
+    return len(rows or [])

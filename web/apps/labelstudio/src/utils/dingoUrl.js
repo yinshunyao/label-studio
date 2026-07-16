@@ -27,12 +27,18 @@ export function getDingoFrontUrl() {
 
 /**
  * L1：跳 Dingo 后端 /api/v1/auth/logout-bridge（带 next 回本站 /logout）
+ *
+ * next 必须用当前页 origin 的绝对 URL。本机多端口时若传相对 /logout，
+ * bridge 在 Dingo:8090 上执行 location.replace('/logout') 会落到 8090/logout 404。
  */
 export function getDingoLogoutBridgeUrl() {
   const base = getDingoApiUrl();
   if (!base) return null;
-  // 相对 next：logout-bridge 同域回跳，避免公网 host 被白名单拒掉后回退到 127.0.0.1:8080
-  const next = encodeURIComponent("/logout");
+  const lsLogout =
+    typeof window !== "undefined" && window.location?.origin
+      ? `${window.location.origin}/logout`
+      : "/logout";
+  const next = encodeURIComponent(lsLogout);
   return `${base}/api/v1/auth/logout-bridge?next=${next}`;
 }
 

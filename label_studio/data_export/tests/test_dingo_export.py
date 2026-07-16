@@ -9,8 +9,12 @@ from django.test import SimpleTestCase
 from rest_framework.exceptions import ValidationError
 
 from data_export.dingo_export import (
+    DINGO_INJECTED_FIELDS_KEY,
     expand_csv_file_to_dingo_rows,
+    expand_csv_file_to_model_app_rows,
+    normalize_answers_to_text,
     task_to_dingo_rows,
+    task_to_model_app_rows,
     tasks_to_dingo_rows,
     write_dingo_jsonl,
 )
@@ -31,9 +35,81 @@ class TestExportModeNormalize(SimpleTestCase):
         assert _normalize_export_mode('eval') == 'dingo'
         assert _normalize_export_mode('quality') == 'dingo'
 
+    def test_model_app_aliases(self):
+        assert _normalize_export_mode('model_app') == 'model_app'
+        assert _normalize_export_mode('oda') == 'model_app'
+        assert _normalize_export_mode('alpaca') == 'model_app'
+
     def test_unsupported_mode_raises(self):
         with self.assertRaises(ValidationError):
             _normalize_export_mode('unknown')
+
+
+class TestModelAppExport(SimpleTestCase):
+    def test_normalize_squad_answers(self):
+        raw = '{"text":["Denver Broncos","Denver Broncos"],"answer_start":[177,177]}'
+        assert normalize_answers_to_text(raw) == 'Denver Broncos'
+
+    def test_question_answers_task(self):
+        task = {
+            'id': 9,
+            'data': {
+                'question': 'What team was the AFC champion?',
+                'context': 'Super Bowl 50 ...',
+                'answers': {'text': ['Denver Broncos'], 'answer_start': [177]},
+            },
+            'annotations': [],
+        }
+        rows = task_to_model_app_rows(task)
+        assert len(rows) == 1
+        assert rows[0]['instruction'] == 'What team was the AFC champion?'
+        assert rows[0]['output'] == 'Denver Broncos'
+        assert rows[0]['input'] == 'Super Bowl 50 ...'
+        injected = set(rows[0].get(DINGO_INJECTED_FIELDS_KEY) or [])
+        assert injected == {'instruction', 'input', 'output', 'content'}
+
+    def test_alpaca_native_not_marked_injected(self):
+        task = {
+            'id': 3,
+            'data': {
+                'instruction': 'Summarize',
+                'input': 'long text',
+                'output': 'short',
+                'title': 'keep-me',
+            },
+            'annotations': [],
+        }
+        rows = task_to_model_app_rows(task)
+        assert len(rows) == 1
+        assert rows[0].get(DINGO_INJECTED_FIELDS_KEY) == []
+        assert rows[0]['title'] == 'keep-me'
+
+    def test_csv_squad_expands_with_answers(self):
+        import csv as csv_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / 'squad.csv'
+            with open(csv_path, 'w', encoding='utf-8', newline='') as handle:
+                writer = csv_mod.DictWriter(
+                    handle, fieldnames=['id', 'context', 'question', 'answers']
+                )
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        'id': '1',
+                        'context': 'ctx text',
+                        'question': 'What team?',
+                        'answers': json.dumps(
+                            {'text': ['Broncos'], 'answer_start': [0]},
+                            ensure_ascii=False,
+                        ),
+                    }
+                )
+            rows = expand_csv_file_to_model_app_rows(csv_path, 42)
+            assert len(rows) == 1
+            assert rows[0]['instruction'] == 'What team?'
+            assert rows[0]['output'] == 'Broncos'
+            assert rows[0]['input'] == 'ctx text'
 
 
 class TestDingoExport(SimpleTestCase):

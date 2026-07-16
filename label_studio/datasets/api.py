@@ -1213,6 +1213,8 @@ def _normalize_export_mode(raw_mode):
         return 'ls'
     if mode in ('dingo', 'eval', 'quality'):
         return 'dingo'
+    if mode in ('model_app', 'oda', 'model_application', 'alpaca'):
+        return 'model_app'
     raise ValidationError(f'Unsupported export mode: {raw_mode}')
 
 
@@ -1235,6 +1237,10 @@ def _resolve_export_to_local_path(dataset_id, export_type_lower, timestamp, *, m
         filename = f'export_dingo_{export_type_lower}_{timestamp}.{ext}'
         latest_name = f'latest_dingo_{export_type_lower}.{ext}'
         file_prefix = f'export_dingo_{export_type_lower}_'
+    elif mode_norm == 'model_app':
+        filename = f'export_model_app_{export_type_lower}_{timestamp}.{ext}'
+        latest_name = f'latest_model_app_{export_type_lower}.{ext}'
+        file_prefix = f'export_model_app_{export_type_lower}_'
     else:
         filename = f'export_{export_type_lower}_{timestamp}.{ext}'
         latest_name = f'latest_{export_type_lower}.{ext}'
@@ -1426,13 +1432,21 @@ class DatasetViewSet(viewsets.ModelViewSet):
         将质检通过样本导出到服务器本地目录（供 Dingo 等机器调用，非浏览器下载）。
         POST /api/datasets/{id}/export-to-local
         body 示例（质检）: {"exportType":"JSONL","mode":"dingo","overwrite":true}
+        body 示例（模型应用评测）: {"exportType":"JSONL","mode":"model_app","overwrite":true}
         body 示例（兼容旧调用）: {"exportType":"JSONL"} 或不传 mode
 
         mode（可选，默认 ls——兼容未传 mode 的旧接口调用）：
         - ls / 缺省 / 空：Label Studio Task JSONL（原行为）
-        - dingo：评测字段 id/content（JSONL 或 CSV；表格 CSV 按行展开）
+        - dingo：数据质量检查字段 id/content（JSONL 或 CSV；表格 CSV 按行展开）
+        - model_app / oda：模型应用评测字段 instruction/output（answers 嵌套映射）
         """
-        from data_export.dingo_export import tasks_to_dingo_rows, write_dingo_csv, write_dingo_jsonl
+        from data_export.dingo_export import (
+            tasks_to_dingo_rows,
+            tasks_to_model_app_rows,
+            write_dingo_csv,
+            write_dingo_jsonl,
+            write_model_app_csv,
+        )
         from data_export.jsonl_export import write_jsonl
 
         dataset = self.get_object()
@@ -1465,9 +1479,9 @@ class DatasetViewSet(viewsets.ModelViewSet):
                 {'detail': f'mode=ls 仅支持 JSONL，收到: {export_type}'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if mode == 'dingo' and export_type_upper not in ('JSONL', 'CSV'):
+        if mode in ('dingo', 'model_app') and export_type_upper not in ('JSONL', 'CSV'):
             return Response(
-                {'detail': f'mode=dingo 仅支持 JSONL/CSV，收到: {export_type}'},
+                {'detail': f'mode={mode} 仅支持 JSONL/CSV，收到: {export_type}'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1512,7 +1526,7 @@ class DatasetViewSet(viewsets.ModelViewSet):
                 return Response(
                     {
                         'detail': (
-                            '无法从质检通过样本生成 Dingo 评测数据（需非空 content）：'
+                            '无法从质检通过样本生成数据质量检查数据（需非空 content）：'
                             '请确认任务含文本字段/textarea 标注，'
                             '或 data 指向可解析的表格 CSV（将按行展开）'
                         )
@@ -1521,6 +1535,25 @@ class DatasetViewSet(viewsets.ModelViewSet):
                 )
             if export_type_upper == 'CSV':
                 line_count = write_dingo_csv(rows, final_path)
+                fmt = 'csv'
+            else:
+                line_count = write_dingo_jsonl(rows, final_path)
+                fmt = 'jsonl'
+        elif mode == 'model_app':
+            rows = tasks_to_model_app_rows(tasks)
+            if not rows:
+                return Response(
+                    {
+                        'detail': (
+                            '无法从质检通过样本生成模型应用评测数据（需指令与回答）：'
+                            '请确认样本含 question/instruction 与 answer/answers/output，'
+                            '或表格 CSV 含可映射的问答列'
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if export_type_upper == 'CSV':
+                line_count = write_model_app_csv(rows, final_path)
                 fmt = 'csv'
             else:
                 line_count = write_dingo_jsonl(rows, final_path)

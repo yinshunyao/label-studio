@@ -188,18 +188,20 @@ export const create = (columns) => {
         const raw = yield self.root.invokeAction("next_task", {
           reload: false,
         });
-        // 明确使用后端 /api/dm/actions?id=next_task 返回的 quality_progress、total_tasks、annotation_progress（顶层或 raw.data）
-        const apiQualityProgress = raw?.quality_progress ?? raw?.data?.quality_progress;
-        const apiTotalTasks = raw?.total_tasks ?? raw?.data?.total_tasks;
-        const apiManualCheckPct = raw?.manual_check_percentage ?? raw?.data?.manual_check_percentage;
-        const apiAnnotationProgress = raw?.annotation_progress ?? raw?.data?.annotation_progress;
-        // 兼容 API 包装：next_task 可能返回 { data, $meta } 或直接返回 body
-        // 当 raw.data 是任务的 data 字段（非完整任务对象）时，需要从 raw 取回顶层字段
-        const isWrapped = raw?.data != null && raw.data.id != null;
-        const body = isWrapped ? raw.data : raw;
-        const taskData = isWrapped
-          ? { ...body, quality_progress: body.quality_progress ?? apiQualityProgress, total_tasks: body.total_tasks ?? apiTotalTasks, manual_check_percentage: body.manual_check_percentage ?? apiManualCheckPct, annotation_progress: body.annotation_progress ?? apiAnnotationProgress }
-          : { ...body, quality_progress: body?.quality_progress ?? apiQualityProgress, total_tasks: body?.total_tasks ?? apiTotalTasks, manual_check_percentage: body?.manual_check_percentage ?? apiManualCheckPct, annotation_progress: body?.annotation_progress ?? apiAnnotationProgress };
+        // next_task 直接返回任务对象；api-proxy 仅把非枚举 $meta 挂在 body 上，不会包成 { data: Task }。
+        // 勿用 raw.data.id 判断“包装”——样本字段 data 常含 id（如问答数据的 Mongo ObjectId 字符串），
+        // 误把 raw.data 当任务体会导致 selectedId 收到字符串并触发 MST (number|null) 校验失败。
+        const apiQualityProgress = raw?.quality_progress;
+        const apiTotalTasks = raw?.total_tasks;
+        const apiManualCheckPct = raw?.manual_check_percentage;
+        const apiAnnotationProgress = raw?.annotation_progress;
+        const taskData = {
+          ...raw,
+          quality_progress: apiQualityProgress,
+          total_tasks: apiTotalTasks,
+          manual_check_percentage: apiManualCheckPct,
+          annotation_progress: apiAnnotationProgress,
+        };
 
         if (raw?.$meta?.status === 404 || taskData?.noTask === true) {
           const noTaskQualityProgress = apiQualityProgress ?? taskData?.quality_progress;
