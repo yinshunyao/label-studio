@@ -624,8 +624,15 @@ export class LSFWrapper {
       ) {
         // 质检模式等：任务已有 annotations（后端返回），选中第一个已有标注以便 PATCH 提交，避免 PATCH /api/annotations/null
         annotation = first;
-      } else if (showPredictions && this.predictions.length > 0 && !this.isInteractivePreannotations) {
-        annotation = cs.addAnnotationFromPrediction(this.predictions[0]);
+      } else if (this.predictions.length > 0 && !this.isInteractivePreannotations) {
+        // 平台导入/预标注结果（model_version=import|pre_annotate）也必须自动拷入当前标注草稿，
+        // 不能仅依赖 show_collab_predictions（关闭 ML 协作预测时否则会 createAnnotation 空草稿，
+        // Choices 不勾选；TextArea 若配置了 value="$field" 却仍有字，造成“半导入”假象）。
+        const pickPrediction =
+          (showPredictions && this.predictions.find((p) => p.createdBy === this.project.model_version)) ||
+          this.predictions.find((p) => ["import", "pre_annotate"].includes(String(p.createdBy || "").trim())) ||
+          this.predictions[0];
+        annotation = cs.addAnnotationFromPrediction(pickPrediction);
       } else {
         annotation = cs.createAnnotation();
       }
@@ -635,7 +642,12 @@ export class LSFWrapper {
         annotation ??= first; // if prediction not found, select first annotation and resume existing behaviour
       } else if (this.annotations.length === 0 && this.predictions.length > 0 && !this.isInteractivePreannotations) {
         const predictionByModelVersion = this.predictions.find((p) => p.createdBy === this.project.model_version);
-        annotation = cs.addAnnotationFromPrediction(predictionByModelVersion ?? this.predictions[0]);
+        const platformPrediction = this.predictions.find((p) =>
+          ["import", "pre_annotate"].includes(String(p.createdBy || "").trim()),
+        );
+        annotation = cs.addAnnotationFromPrediction(
+          predictionByModelVersion ?? platformPrediction ?? this.predictions[0],
+        );
       } else if (this.annotations.length > 0 && id && id !== "auto") {
         annotation = this.annotations.find((c) => c.pk === id || c.id === id);
       } else if (this.annotations.length > 0 && (id === "auto" || hasAutoAnnotations)) {

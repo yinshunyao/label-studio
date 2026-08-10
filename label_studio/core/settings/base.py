@@ -1024,6 +1024,9 @@ LOGOUT_REDIRECT_URL = get_env('LOGOUT_REDIRECT_URL', None)
 DINGO_API_URL = get_env('DINGO_API_URL', None) or get_env('DINGO_URL', None)
 DINGO_FRONT_URL = get_env('DINGO_FRONT_URL', None)
 
+# 企业品牌（城熵图标 / 登录署名）；默认展示，false 时隐藏
+SHOW_CORPORATE_BRANDING = get_bool_env('SHOW_CORPORATE_BRANDING', True)
+
 # Enable legacy tokens (useful for running with a pre-existing token via `LABEL_STUDIO_USER_TOKEN`)
 LABEL_STUDIO_ENABLE_LEGACY_API_TOKEN = get_bool_env('LABEL_STUDIO_ENABLE_LEGACY_API_TOKEN', False)
 RESOLVER_PROXY_BUFFER_SIZE = int(get_env('RESOLVER_PROXY_BUFFER_SIZE', 512 * 1024))

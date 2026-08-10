@@ -32,6 +32,7 @@ import "./MenuContent.scss";
 import "./MenuSidebar.scss";
 import { pages } from "@humansignal/app-common";
 import chengshangMark from "../../assets/images/chengshang-mark.png";
+import { showCorporateBranding } from "../../utils/showCorporateBranding";
 
 export const MenubarContext = createContext();
 
@@ -362,11 +363,13 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
           onClick={handleBrandClick}
           style={{ cursor: "pointer" }}
         >
-          <img
-            className={menubarClass.elem("logo-mark").toClassName()}
-            src={chengshangMark}
-            alt="ArchiLabel"
-          />
+          {showCorporateBranding() && (
+            <img
+              className={menubarClass.elem("logo-mark").toClassName()}
+              src={chengshangMark}
+              alt="ArchiLabel"
+            />
+          )}
           <div className={menubarClass.elem("logo-text-wrapper")}>
             <span className={menubarClass.elem("logo-text").mod({ line: "first" }).toClassName()}>
               ArchiLabel

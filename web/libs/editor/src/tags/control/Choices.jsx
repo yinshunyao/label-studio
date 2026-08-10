@@ -1,5 +1,5 @@
 import { observer } from "mobx-react";
-import { types } from "mobx-state-tree";
+import { getRoot, types } from "mobx-state-tree";
 
 import RequiredMixin from "../../mixins/Required";
 import PerRegionMixin from "../../mixins/PerRegion";
@@ -25,6 +25,38 @@ import PerItemMixin from "../../mixins/PerItem";
 import Infomodal from "../../components/Infomodal/Infomodal";
 import { useMemo } from "react";
 import { Select, Tooltip } from "@humansignal/ui";
+
+/** Normalize task.data / prediction values into selectable choice list items. */
+const normalizeChoicePrefillValues = (raw) => {
+  if (raw === undefined || raw === null || raw === "") return [];
+  if (Array.isArray(raw)) return raw.filter((v) => v !== undefined && v !== null && v !== "");
+  if (typeof raw === "string") {
+    const s = raw.trim();
+    if (!s) return [];
+    // allow multi: "是,否" unlikely for single但兼容
+    if (s.includes(",") && !["是", "否"].includes(s)) {
+      return s.split(",").map((x) => x.trim()).filter(Boolean);
+    }
+    return [s];
+  }
+  return [raw];
+};
+
+/** Compare result values with Choice.resultValue (flat string or nested path array). */
+const choiceValueMatches = (value, resultValue) => {
+  if (Array.isArray(value) && Array.isArray(resultValue)) {
+    if (value.length !== resultValue.length) return false;
+    return value.every?.((val, idx) => val === resultValue?.[idx]);
+  }
+  if (Array.isArray(resultValue) && !Array.isArray(value)) {
+    // nested taxonomy-style path: match leaf or full path joined
+    return resultValue[resultValue.length - 1] === value || resultValue.includes(value);
+  }
+  if (Array.isArray(value) && !Array.isArray(resultValue)) {
+    return value.includes(resultValue) || value[value.length - 1] === resultValue;
+  }
+  return value === resultValue;
+};
 
 /**
  * The `Choices` tag is used to create a group of choices, with radio buttons or checkboxes. It can be used for single or multi-class classification. Also, it is used for advanced classification tasks where annotators can choose one or multiple answers.
@@ -169,8 +201,28 @@ const Model = types
     },
 
     needsUpdate() {
-      if (self.result) self.setResult(self.result.mainValue);
-      else self.setResult([]);
+      if (self.result) {
+        self.setResult(self.result.mainValue);
+        return;
+      }
+      // 无 result 时：用 task.data 同名字段预填（结构化数据 + 导入确认场景）
+      // 使 is_reviewable/is_mandatory 等单选可在没有 Prediction 勾选态时仍显示初始值
+      try {
+        const store = getRoot(self);
+        const taskData = store?.task?.dataObj ?? store?.task?.data ?? {};
+        const prefill = normalizeChoicePrefillValues(taskData?.[self.name]);
+        if (prefill.length) {
+          self.setResult(prefill);
+          // 同步写入 classification result，保证提交/更新带上该预填值
+          if (!self.result && prefill.length) {
+            self.updateResult?.();
+          }
+          return;
+        }
+      } catch {
+        // ignore prefill errors
+      }
+      self.setResult([]);
     },
 
     requiredModal() {
@@ -190,17 +242,13 @@ const Model = types
     },
 
     setResult(values) {
+      const list = Array.isArray(values) ? values : values === undefined || values === null || values === "" ? [] : [values];
+
       self.tiedChildren.forEach((choice) => {
         let isSelected = false;
 
         if (!choice.isSkipped) {
-          isSelected = values?.some?.((value) => {
-            if (Array.isArray(value) && Array.isArray(choice.resultValue)) {
-              if (value.length !== choice.resultValue.length) return false;
-              return value.every?.((val, idx) => val === choice.resultValue?.[idx]);
-            }
-            return value === choice.resultValue;
-          });
+          isSelected = list.some((value) => choiceValueMatches(value, choice.resultValue));
         }
 
         choice.setSelected(isSelected);

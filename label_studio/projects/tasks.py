@@ -133,6 +133,156 @@ def _project_task_index_by_basename(project: Project) -> dict[str, Task]:
     return index
 
 
+def _project_task_index_by_structured_keys(project: Project) -> dict[str, Task]:
+    """Index tasks by rule_id / data_file basename / stem for structured annotation matching."""
+    index: dict[str, Task] = {}
+    for t in Task.objects.filter(project=project).only('id', 'data').iterator():
+        d = t.data or {}
+        for key in ('rule_id', 'data_file', 'import_key', 'seq_no'):
+            v = d.get(key)
+            if not isinstance(v, str) or not v.strip():
+                continue
+            raw = v.strip()
+            index[raw] = t
+            base = os.path.basename(raw.split('?', 1)[0])
+            if base:
+                index[base] = t
+                stem, _ext = os.path.splitext(base)
+                if stem:
+                    index[stem] = t
+    return index
+
+
+def _match_task_for_native_import(
+    data: dict,
+    task_by_base: dict[str, Task],
+    task_by_keys: dict[str, Task],
+) -> Optional[Task]:
+    """Match import item to Task: prefer structured keys (rule_id), then media basename."""
+    if not isinstance(data, dict):
+        return None
+    # 1) structured keys first (content review CSV rows)
+    for key in ('rule_id', 'import_key', 'seq_no'):
+        v = data.get(key)
+        if isinstance(v, str) and v.strip() and v.strip() in task_by_keys:
+            return task_by_keys[v.strip()]
+    # 2) data_file / media basename
+    candidate = data.get('data_file') or data.get('image') or data.get('video') or data.get('audio')
+    if isinstance(candidate, str) and candidate.strip():
+        raw = candidate.strip()
+        base = os.path.basename(raw.split('?', 1)[0])
+        task = task_by_base.get(base) or task_by_keys.get(base) or task_by_keys.get(raw)
+        if task:
+            return task
+        stem, _ = os.path.splitext(base)
+        if stem:
+            task = task_by_keys.get(stem)
+            if task:
+                return task
+    return None
+
+
+def _build_classification_result_from_task_data(label_config: str, task_data: dict) -> list[dict]:
+    """Build LS Choices / TextArea result[] from task.data when field names match control `name`s.
+
+    Enables prefilling when import package failed to match tasks but row fields already carry values
+    (e.g. is_reviewable/is_mandatory/check_object on structured CSV rows).
+    """
+    if not isinstance(label_config, str) or not label_config.strip() or not isinstance(task_data, dict):
+        return []
+    try:
+        root = ET.fromstring(label_config)
+    except Exception:
+        return []
+
+    result: list[dict] = []
+    for elem in root.iter():
+        tag = str(elem.tag or '').lower()
+        name = (elem.attrib.get('name') or '').strip()
+        to_name = (elem.attrib.get('toName') or elem.attrib.get('toname') or '').strip()
+        if not name or not to_name:
+            continue
+        raw = task_data.get(name)
+        if raw is None or str(raw).strip() == '':
+            continue
+
+        if tag.endswith('choices'):
+            val = str(raw).strip()
+            # only keep if value exists as a Choice child value
+            allowed = set()
+            for child in list(elem):
+                if str(child.tag).lower().endswith('choice'):
+                    cv = (child.attrib.get('value') or child.attrib.get('alias') or '').strip()
+                    if cv:
+                        allowed.add(cv)
+            if allowed and val not in allowed:
+                continue
+            result.append(
+                {
+                    'id': uuid.uuid4().hex[:10],
+                    'from_name': name,
+                    'to_name': to_name,
+                    'type': 'choices',
+                    'origin': 'manual',
+                    'value': {'choices': [val]},
+                }
+            )
+        elif tag.endswith('textarea'):
+            text = str(raw).strip()
+            result.append(
+                {
+                    'id': uuid.uuid4().hex[:10],
+                    'from_name': name,
+                    'to_name': to_name,
+                    'type': 'textarea',
+                    'origin': 'manual',
+                    'value': {'text': [text]},
+                }
+            )
+    return result
+
+
+def _backfill_import_predictions_from_task_data(project: Project, user: User, fmt: str, file_upload_id) -> int:
+    """For tasks still without model_version=import prediction, materialize from task.data fields."""
+    from tasks.models import Prediction
+
+    created = 0
+    label_config = project.label_config or ''
+    existing = set(
+        Prediction.objects.filter(project=project, model_version='import').values_list('task_id', flat=True)
+    )
+    for task in Task.objects.filter(project=project).only('id', 'data').iterator():
+        if task.id in existing:
+            continue
+        result = _build_classification_result_from_task_data(label_config, task.data or {})
+        if not result:
+            continue
+        # only choices-like prefill (skip pure textarea-only to avoid noise)
+        if not any(r.get('type') == 'choices' for r in result):
+            continue
+        Prediction.objects.create(
+            task=task,
+            project=project,
+            result=result,
+            model_version='import',
+        )
+        created += 1
+        _write_import_op_log(
+            task,
+            project,
+            user,
+            fmt,
+            file_upload_id,
+            status='success',
+            imported_regions_count=len(result),
+        )
+    if created:
+        logger.info(
+            f"annotation_import backfill from task.data: project={project.id} created={created}"
+        )
+    return created
+
+
 def _task_by_media_stem_index(task_by_base: dict[str, Task]) -> dict[str, tuple[Task, str]]:
     """Lowercase filename stem -> (task, basename key in task_by_base)."""
     out: dict[str, tuple[Task, str]] = {}
@@ -360,17 +510,13 @@ def _import_existing_annotations_if_enabled(project: Project, user: User) -> Non
                 logger.exception("auto_scan native_json parse failed")
                 return
 
+            task_by_keys = _project_task_index_by_structured_keys(project)
+            matched = 0
             for item in items:
                 if not isinstance(item, dict):
                     continue
                 data = item.get('data') or {}
-                candidate = None
-                if isinstance(data, dict):
-                    candidate = data.get('data_file') or data.get('image') or data.get('video') or data.get('audio')
-                if not isinstance(candidate, str) or not candidate:
-                    continue
-                base = os.path.basename(candidate.split('?', 1)[0])
-                task = task_by_base.get(base)
+                task = _match_task_for_native_import(data if isinstance(data, dict) else {}, task_by_base, task_by_keys)
                 if not task:
                     continue
                 annotations = item.get('annotations') or []
@@ -388,7 +534,12 @@ def _import_existing_annotations_if_enabled(project: Project, user: User) -> Non
                     result=result,
                     model_version='import',
                 )
+                matched += 1
                 _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(result))
+            backfilled = _backfill_import_predictions_from_task_data(project, user, fmt, file_upload_id)
+            logger.info(
+                f"annotation_import auto_scan native_json: project={project.id} matched={matched} backfilled={backfilled}"
+            )
             return
 
         if fmt == 'coco':
@@ -594,7 +745,37 @@ def _import_existing_annotations_if_enabled(project: Project, user: User) -> Non
 
     if fmt == 'native_json':
         try:
-            raw_text = Path(full_zip_path).read_text(encoding='utf-8', errors='ignore') if source == 'zip_upload' else ''
+            raw_text = ''
+            if source == 'zip_upload':
+                # Accept plain .json/.jsonl, or a zip containing them (UI: 上传压缩包)
+                if zipfile.is_zipfile(full_zip_path):
+                    with zipfile.ZipFile(full_zip_path) as zf:
+                        members = [n for n in zf.namelist() if not n.endswith('/')]
+                        preferred = (
+                            'result.jsonl',
+                            'result.json',
+                            'annotations.jsonl',
+                            'annotations.json',
+                        )
+                        picked = None
+                        for name in preferred:
+                            for m in members:
+                                if os.path.basename(m).lower() == name:
+                                    picked = m
+                                    break
+                            if picked:
+                                break
+                        if picked is None:
+                            for m in members:
+                                low = m.lower()
+                                if low.endswith(('.jsonl', '.json')):
+                                    picked = m
+                                    break
+                        if picked is None:
+                            raise ValueError('压缩包内未找到 JSON/JSONL 标注文件（如 result.jsonl）')
+                        raw_text = zf.read(picked).decode('utf-8', errors='ignore')
+                else:
+                    raw_text = Path(full_zip_path).read_text(encoding='utf-8', errors='ignore')
             raw_text = raw_text.strip()
             items = []
             if raw_text.startswith('['):
@@ -612,17 +793,13 @@ def _import_existing_annotations_if_enabled(project: Project, user: User) -> Non
             logger.exception("Native json import parse failed")
             return
 
+        task_by_keys = _project_task_index_by_structured_keys(project)
+        matched = 0
         for item in items:
             if not isinstance(item, dict):
                 continue
             data = item.get('data') or {}
-            candidate = None
-            if isinstance(data, dict):
-                candidate = data.get('data_file') or data.get('image') or data.get('video') or data.get('audio')
-            if not isinstance(candidate, str) or not candidate:
-                continue
-            base = os.path.basename(candidate.split('?', 1)[0])
-            task = task_by_base.get(base)
+            task = _match_task_for_native_import(data if isinstance(data, dict) else {}, task_by_base, task_by_keys)
             if not task:
                 continue
             annotations = item.get('annotations') or []
@@ -634,15 +811,20 @@ def _import_existing_annotations_if_enabled(project: Project, user: User) -> Non
             if not isinstance(result, list):
                 _write_import_op_log(task, project, user, fmt, file_upload_id, status='failed', error='原生格式 annotations[0].result 不是数组')
                 continue
-            Annotation.objects.create(
+            # 导入结果写为 Prediction（建议结果），供标注员确认后提交生成 Annotation
+            Prediction.objects.create(
                 task=task,
                 project=project,
-                completed_by=user,
                 result=result,
-                was_cancelled=False,
-                import_id=int(file_upload_id or 1),
+                model_version='import',
             )
+            matched += 1
             _write_import_op_log(task, project, user, fmt, file_upload_id, status='success', imported_regions_count=len(result))
+        backfilled = _backfill_import_predictions_from_task_data(project, user, fmt, file_upload_id)
+        logger.info(
+            f"annotation_import zip native_json: project={project.id} matched={matched} "
+            f"items={len(items)} backfilled={backfilled}"
+        )
         return
 
     # zip-based formats

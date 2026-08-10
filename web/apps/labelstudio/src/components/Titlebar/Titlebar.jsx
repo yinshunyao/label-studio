@@ -18,6 +18,7 @@ import { pages } from "@humansignal/app-common";
 import { getDingoLogoutHref } from "../../utils/dingoUrl";
 import { getUserMenuPermissions } from "../../utils/rolePermissions";
 import chengshangMark from "../../assets/images/chengshang-mark.png";
+import { showCorporateBranding } from "../../utils/showCorporateBranding";
 import "./Titlebar.scss";
 
 // 鑿滃崟閰嶇疆 - 涓?Menubar 淇濇寔涓€鑷达紱楂樿川閲忔暟鎹泦浠呭绠＄悊鍛樺拰瓒呯骇绠＄悊鍛樺彲瑙?const getMenuConfig = () => [
@@ -53,12 +54,13 @@ import "./Titlebar.scss";
   },
 ];
 
-// Logo鍥炬爣缁勪欢
-const BrandMark = () => (
-  <div className="brandMark" aria-hidden="true">
-    <img src={chengshangMark} alt="" />
-  </div>
-);
+// Logo图标组件（企业品牌开关关闭时不渲染）
+const BrandMark = () =>
+  showCorporateBranding() ? (
+    <div className="brandMark" aria-hidden="true">
+      <img src={chengshangMark} alt="" />
+    </div>
+  ) : null;
 
 // 鍒嗘鎺у埗鍣ㄧ粍浠?const SegmentedControl = ({ items, activeValue, onChange }) => {
   return (

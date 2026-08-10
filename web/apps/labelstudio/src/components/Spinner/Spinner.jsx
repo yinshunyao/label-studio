@@ -1,5 +1,6 @@
 import { cn } from "../../utils/bem";
 import chengshangMark from "../../assets/images/chengshang-mark.png";
+import { showCorporateBranding } from "../../utils/showCorporateBranding";
 import "./Spinner.scss";
 
 export const Spinner = ({ className, style, size = 32, stopped = false }) => {
@@ -9,7 +10,9 @@ export const Spinner = ({ className, style, size = 32, stopped = false }) => {
 
   return (
     <div className={rootClass.mix(className)} style={{ ...(style ?? {}), "--spinner-size": sizeWithUnit }}>
-      <img className={rootClass.elem("mark")} src={chengshangMark} alt="" aria-hidden="true" />
+      {showCorporateBranding() && (
+        <img className={rootClass.elem("mark")} src={chengshangMark} alt="" aria-hidden="true" />
+      )}
       <div className={rootClass.elem("body").mod({ stopped })}>
         <span />
         <span />

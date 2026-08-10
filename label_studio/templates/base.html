@@ -219,6 +219,7 @@
       flags: {
         allow_organization_webhooks: {{settings.ALLOW_ORGANIZATION_WEBHOOKS|yesno:"true,false"}},
         storage_persistence: {{ settings.STORAGE_PERSISTENCE|yesno:"true,false" }},
+        show_corporate_branding: {{ settings.SHOW_CORPORATE_BRANDING|yesno:"true,false" }},
       },
     {% endblock %}
 
