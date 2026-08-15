@@ -1,13 +1,15 @@
 import logoImg from "./archilabel-logo.png";
+import { getProductLogoUrl, getProductName } from "../../utils/productIdentity";
 
 export { ReactComponent as HeidiSpeaking } from "./heidi-speaking.svg";
 export { ReactComponent as HeidiAi } from "./heidi-ai.svg";
 
-const LSLogo = ({ className, alt = "ArchiLabel", ...props }) => {
+const LSLogo = ({ className, alt, ...props }) => {
+  const productName = alt || getProductName();
   return (
     <img
-      src={logoImg}
-      alt={alt}
+      src={getProductLogoUrl() || logoImg}
+      alt={productName}
       className={className}
       style={{
         height: "auto",

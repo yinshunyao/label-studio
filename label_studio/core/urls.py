@@ -184,7 +184,12 @@ urlpatterns = [
         r'^sw-fallback\.js$',
         views.static_file_with_host_resolver('js/sw-fallback.js', content_type='text/javascript'),
     ),
-    re_path(r'^favicon\.ico$', RedirectView.as_view(url='/static/images/favicon.ico', permanent=True)),
+    re_path(
+        r'^brand-assets/(?P<path>.*)$',
+        serve,
+        kwargs={'document_root': settings.PRODUCT_BRAND_ASSETS_DIR, 'show_indexes': False},
+    ),
+    re_path(r'^favicon\.ico$', RedirectView.as_view(url=settings.PRODUCT_FAVICON_URL, permanent=False)),
     re_path(
         r'^label-studio-frontend/(?P<path>.*)$',
         serve,

@@ -29,6 +29,7 @@ import { ff } from "@humansignal/core";
 import "@humansignal/ui/src/tailwind.css";
 import "./App.scss";
 import { AuthProvider } from "@humansignal/core/providers/AuthProvider";
+import { applyProductFavicon, getProductName } from "../utils/productIdentity";
 
 // 确保 APP_SETTINGS 存在
 console.log("[App.jsx] Setting up APP_SETTINGS...");
@@ -43,8 +44,10 @@ if (typeof window !== "undefined") {
   } else {
     console.log("[App.jsx] APP_SETTINGS already exists:", window.APP_SETTINGS);
   }
-  // 设置基础页面标题
-  window.APP_SETTINGS.page_title = "ArchiLabel";
+  // 设置基础页面标题（优先后端注入）
+  if (!window.APP_SETTINGS.page_title) {
+    window.APP_SETTINGS.page_title = getProductName();
+  }
   console.log("[App.jsx] APP_SETTINGS configured:", window.APP_SETTINGS);
 } else {
   console.error("[App.jsx] window is undefined!");
@@ -52,7 +55,8 @@ if (typeof window !== "undefined") {
 
 // 设置页面标题，favicon 由 index.html / 后端模板指向品牌小图标
 if (typeof document !== "undefined") {
-  document.title = "ArchiLabel";
+  document.title = getProductName();
+  applyProductFavicon();
 }
 
 const baseURL = new URL(window.APP_SETTINGS?.hostname || location.origin);

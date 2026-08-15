@@ -152,7 +152,7 @@ const swapStylesheets = async (oldPage, newPage) => {
 /** @param {Document} newPage */
 const swapPageParts = async (newPage, onReady) => {
   // 不在这里更新标题，让 Menubar 组件根据当前菜单项来更新标题
-  // This keeps the title format as "menu name | ArchiLabel".
+  // This keeps the title format as "menu name | product name".
 
   await swapStylesheets(document, newPage);
   await swapHeadScripts(document.head, newPage.head);

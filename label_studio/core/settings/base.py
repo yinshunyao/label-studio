@@ -85,6 +85,7 @@ logging.getLogger('faker').setLevel(logging.WARNING)
 logging.getLogger('faker.providers').setLevel(logging.WARNING)
 
 from label_studio.core.utils.io import get_data_dir
+from label_studio.core.product_identity import brand_assets_dir, resolve_product_identity
 from label_studio.core.utils.params import get_bool_env, get_env
 
 logger = logging.getLogger(__name__)
@@ -1026,6 +1027,17 @@ DINGO_FRONT_URL = get_env('DINGO_FRONT_URL', None)
 
 # 企业品牌（城熵图标 / 登录署名）；默认展示，false 时隐藏
 SHOW_CORPORATE_BRANDING = get_bool_env('SHOW_CORPORATE_BRANDING', True)
+
+# 产品展示名与品牌图标（仅后端 env；默认 ArchiLabel / archi）
+# 浏览器 URL 走 /brand-assets/（代码包 core/brand_assets），不拼 HOSTNAME、不走 Nginx /static/
+PRODUCT_NAME, PRODUCT_BRAND = resolve_product_identity("ArchiLabel", "YiLabel")
+PRODUCT_BRAND_ASSETS_DIR = brand_assets_dir()
+PRODUCT_MARK_STATIC = f"images/brand/{PRODUCT_BRAND}/mark.png"
+PRODUCT_LOGO_STATIC = f"images/brand/{PRODUCT_BRAND}/logo.png"
+PRODUCT_FAVICON_STATIC = f"images/brand/{PRODUCT_BRAND}/favicon.png"
+PRODUCT_MARK_URL = f"/brand-assets/{PRODUCT_BRAND}/mark.png"
+PRODUCT_LOGO_URL = f"/brand-assets/{PRODUCT_BRAND}/logo.png"
+PRODUCT_FAVICON_URL = f"/brand-assets/{PRODUCT_BRAND}/favicon.png"
 
 # Enable legacy tokens (useful for running with a pre-existing token via `LABEL_STUDIO_USER_TOKEN`)
 LABEL_STUDIO_ENABLE_LEGACY_API_TOKEN = get_bool_env('LABEL_STUDIO_ENABLE_LEGACY_API_TOKEN', False)

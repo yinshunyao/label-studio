@@ -8,7 +8,7 @@ import {
   inferSuffixFromSourceUrl,
   isBimModelSuffix,
 } from "./filePreviewUtils";
-import "./FilePreview.scss";
+import { applyProductFavicon } from "../../utils/productIdentity";
 
 const rootClass = cn("file-preview");
 const POINT_CLOUD_SUFFIXES = ["xyz", "pts", "ply", "pcd", "las", "laz"];
@@ -119,13 +119,7 @@ export const FilePreview = () => {
     // 设置页面标题
     document.title = "预览";
 
-    // 设置favicon（如果有的话）
-    const link = document.querySelector("link[rel~='icon']") || document.createElement("link");
-    link.rel = "icon";
-    link.href = "/static/images/favicon.ico"; // 使用默认图标
-    if (!document.querySelector("link[rel~='icon']")) {
-      document.getElementsByTagName("head")[0].appendChild(link);
-    }
+    applyProductFavicon();
   }, []);
 
   useEffect(() => {

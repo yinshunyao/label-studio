@@ -17,8 +17,7 @@ import { Menu } from "../Menu/Menu";
 import { pages } from "@humansignal/app-common";
 import { getDingoLogoutHref } from "../../utils/dingoUrl";
 import { getUserMenuPermissions } from "../../utils/rolePermissions";
-import chengshangMark from "../../assets/images/chengshang-mark.png";
-import { showCorporateBranding } from "../../utils/showCorporateBranding";
+import { getProductMarkUrl, getProductName, showProductMark } from "../../utils/productIdentity";
 import "./Titlebar.scss";
 
 // 鑿滃崟閰嶇疆 - 涓?Menubar 淇濇寔涓€鑷达紱楂樿川閲忔暟鎹泦浠呭绠＄悊鍛樺拰瓒呯骇绠＄悊鍛樺彲瑙?const getMenuConfig = () => [
@@ -56,9 +55,9 @@ import "./Titlebar.scss";
 
 // Logo图标组件（企业品牌开关关闭时不渲染）
 const BrandMark = () =>
-  showCorporateBranding() ? (
+  showProductMark() ? (
     <div className="brandMark" aria-hidden="true">
-      <img src={chengshangMark} alt="" />
+      <img src={getProductMarkUrl()} alt="" />
     </div>
   ) : null;
 
@@ -215,7 +214,7 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
           <BrandMark />
           <div className="brandText">
             <div className="titleLine">
-              <span className="titleFirst">ArchiLabel</span>
+              <span className="titleFirst">{getProductName()}</span>
             </div>
           </div>
         </div>
@@ -233,7 +232,7 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
         <BrandMark />
         <div className="brandText">
           <div className="titleLine">
-            <span className="titleFirst">ArchiLabel</span>
+            <span className="titleFirst">{getProductName()}</span>
           </div>
         </div>
       </div>

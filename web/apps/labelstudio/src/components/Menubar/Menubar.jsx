@@ -31,8 +31,7 @@ import "./Menubar.scss";
 import "./MenuContent.scss";
 import "./MenuSidebar.scss";
 import { pages } from "@humansignal/app-common";
-import chengshangMark from "../../assets/images/chengshang-mark.png";
-import { showCorporateBranding } from "../../utils/showCorporateBranding";
+import { getProductMarkUrl, getProductName, showProductMark } from "../../utils/productIdentity";
 
 export const MenubarContext = createContext();
 
@@ -338,10 +337,10 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
   useEffect(() => {
     const menuItemInfo = getCurrentMenuItemInfo();
     if (menuItemInfo) {
-      // Format: menu name | ArchiLabel
+      // Format: menu name | product name
       setPageTitle(menuItemInfo.title, true);
     } else {
-      setPageTitle("ArchiLabel", false);
+      setPageTitle(getProductName(), false);
     }
   }, [location.pathname, getCurrentMenuItemInfo]);
 
@@ -363,16 +362,16 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
           onClick={handleBrandClick}
           style={{ cursor: "pointer" }}
         >
-          {showCorporateBranding() && (
+          {showProductMark() && (
             <img
               className={menubarClass.elem("logo-mark").toClassName()}
-              src={chengshangMark}
-              alt="ArchiLabel"
+              src={getProductMarkUrl()}
+              alt={getProductName()}
             />
           )}
           <div className={menubarClass.elem("logo-text-wrapper")}>
             <span className={menubarClass.elem("logo-text").mod({ line: "first" }).toClassName()}>
-              ArchiLabel
+              {getProductName()}
             </span>
           </div>
         </div>

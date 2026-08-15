@@ -14,7 +14,7 @@
     inset: 4%;
     z-index: 2;
     display: block;
-    background: url("../../assets/images/chengshang-mark.png") center / contain no-repeat;
+    background: var(--product-brand-mark-url, url("../../assets/images/chengshang-mark.png")) center / contain no-repeat;
     filter: drop-shadow(0 8px 14px rgb(35 104 217 / 24%));
     animation: brand-loader-pulse 1.6s ease-in-out infinite;
   }

@@ -7,6 +7,7 @@ import { Spinner } from "../../components/Spinner/Spinner";
 import { ApiContext } from "../../providers/ApiProvider";
 import { useContextProps } from "../../providers/RoutesProvider";
 import { cn } from "../../utils/bem";
+import { getProductName } from "../../utils/productIdentity";
 import { CreateProject } from "../CreateProject/CreateProject";
 import { DataManagerPage } from "../DataManager/DataManager";
 import { SettingsPage } from "../Settings";
@@ -143,7 +144,7 @@ export const ProjectsPage = () => {
             <div className={cn("projects-page").elem("hero").toClassName()}>
               <div className={cn("projects-page").elem("hero-copy").toClassName()}>
                 <div className={cn("projects-page").elem("eyebrow").toClassName()}>DATASET WORKSPACE</div>
-                <h1>ArchiLabel 数据工作台</h1>
+                <h1>{`${getProductName()} 数据工作台`}</h1>
                 <p>集中管理数据项目、标注进度和模型预标注结果，让数据生产状态一眼可见。</p>
               </div>
               <div className={cn("projects-page").elem("hero-stats").toClassName()}>

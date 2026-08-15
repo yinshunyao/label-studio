@@ -1,6 +1,5 @@
 import { cn } from "../../utils/bem";
-import chengshangMark from "../../assets/images/chengshang-mark.png";
-import { showCorporateBranding } from "../../utils/showCorporateBranding";
+import { getProductMarkUrl, getProductName, showProductMark } from "../../utils/productIdentity";
 import "./Spinner.scss";
 
 export const Spinner = ({ className, style, size = 32, stopped = false }) => {
@@ -10,8 +9,8 @@ export const Spinner = ({ className, style, size = 32, stopped = false }) => {
 
   return (
     <div className={rootClass.mix(className)} style={{ ...(style ?? {}), "--spinner-size": sizeWithUnit }}>
-      {showCorporateBranding() && (
-        <img className={rootClass.elem("mark")} src={chengshangMark} alt="" aria-hidden="true" />
+      {showProductMark() && (
+        <img className={rootClass.elem("mark")} src={getProductMarkUrl()} alt={getProductName()} aria-hidden="true" />
       )}
       <div className={rootClass.elem("body").mod({ stopped })}>
         <span />
