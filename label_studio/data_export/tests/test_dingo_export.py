@@ -81,7 +81,9 @@ class TestModelAppExport(SimpleTestCase):
         }
         rows = task_to_model_app_rows(task)
         assert len(rows) == 1
-        assert rows[0].get(DINGO_INJECTED_FIELDS_KEY) == []
+        injected = set(rows[0].get(DINGO_INJECTED_FIELDS_KEY) or [])
+        assert injected <= {'content'}
+        assert 'instruction' not in injected
         assert rows[0]['title'] == 'keep-me'
 
     def test_csv_squad_expands_with_answers(self):
@@ -119,6 +121,7 @@ class TestDingoExport(SimpleTestCase):
         assert len(rows) == 1
         assert rows[0]['id'] == '7'
         assert rows[0]['content'] == 'hello world'
+        assert rows[0].get('modality') == 'text'
         assert 'annotations' not in rows[0]
         assert 'data' not in rows[0]
 
@@ -164,11 +167,82 @@ class TestDingoExport(SimpleTestCase):
             assert [row['content'] for row in rows] == ['alpha', 'beta']
             assert rows[0]['id'] == '9_1'
 
-    def test_tasks_aggregate_and_skip_empty(self):
+    def test_image_task_file_level_with_labels(self):
+        task = {
+            'id': 2,
+            'data': {'image': 'local-storage://data-sources/1/x.png'},
+            'annotations': [
+                {
+                    'result': [
+                        {
+                            'type': 'rectanglelabels',
+                            'value': {
+                                'x': 1,
+                                'y': 2,
+                                'width': 3,
+                                'height': 4,
+                                'rectanglelabels': ['设备'],
+                            },
+                        }
+                    ]
+                }
+            ],
+        }
+        with mock.patch(
+            'data_export.dingo_export.resolve_csv_path',
+            return_value=Path('/abs/data-sources/1/x.png'),
+        ):
+            rows = task_to_dingo_rows(task)
+        assert len(rows) == 1
+        assert rows[0]['id'] == '2'
+        assert rows[0]['modality'] == 'image'
+        assert rows[0]['image'] == '/abs/data-sources/1/x.png'
+        assert rows[0]['primary_label'] == '设备'
+        assert rows[0]['labels'] == ['设备']
+        assert rows[0]['content']
+        assert 'annotations' not in rows[0]
+        assert 'x.png' in rows[0]['content'] or '设备' in rows[0]['content']
+
+    def test_image_task_keeps_uri_when_unresolved(self):
+        task = {
+            'id': 8,
+            'data': {'image': 'local-storage://missing/a.jpg'},
+            'annotations': [],
+        }
+        with mock.patch('data_export.dingo_export.resolve_csv_path', return_value=None):
+            rows = task_to_dingo_rows(task)
+        assert len(rows) == 1
+        assert rows[0]['image'] == 'local-storage://missing/a.jpg'
+        assert rows[0]['content']
+
+    def test_timeseries_csv_is_file_level_not_expanded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / 'rain.csv'
+            csv_path.write_text('t,v\n1,0.1\n2,0.2\n3,0.3\n', encoding='utf-8')
+            task = {
+                'id': 88,
+                'data': {
+                    'timeseriesUrl': f'local-storage://data/time/{csv_path.name}',
+                    'csv': f'local-storage://data/time/{csv_path.name}',
+                },
+                'annotations': [],
+            }
+            with mock.patch(
+                'data_export.dingo_export.resolve_csv_path',
+                return_value=csv_path,
+            ):
+                rows = task_to_dingo_rows(task)
+            assert len(rows) == 1
+            assert rows[0]['id'] == '88'
+            assert rows[0]['modality'] == 'timeseries'
+            assert rows[0]['file_path'] == str(csv_path)
+            assert rows[0]['content']
+
+    def test_tasks_aggregate_includes_image(self):
         tasks = [
             {'id': 1, 'data': {'text': 'a'}},
             {'id': 2, 'data': {'image': 'local-storage://data-sources/1/x.png'}},
         ]
         rows = tasks_to_dingo_rows(tasks)
-        assert len(rows) == 1
-        assert rows[0]['id'] == '1'
+        assert len(rows) == 2
+        assert {row['id'] for row in rows} == {'1', '2'}

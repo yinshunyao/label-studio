@@ -1,16 +1,16 @@
 import { isAlive, types } from "mobx-state-tree";
-import Registry from "../../core/Registry";
-import { AreaMixin } from "../../mixins/AreaMixin";
-import NormalizationMixin from "../../mixins/Normalization";
-import RegionsMixin from "../../mixins/Regions";
-import SpanTextMixin from "../../mixins/SpanText";
-import { ChoicesModel } from "../control/Choices";
-import { ParagraphLabelsModel } from "../control/ParagraphLabels";
-import { RatingModel } from "../control/Rating";
-import { TextAreaModel } from "../control/TextArea/TextArea";
-import { HtxParagraphs } from "./Paragraphs/HtxParagraphs";
-import { ParagraphsModel } from "./Paragraphs/model";
-import Utils from "../../utils";
+import Registry from "../../../core/Registry";
+import { AreaMixin } from "../../../mixins/AreaMixin";
+import NormalizationMixin from "../../../mixins/Normalization";
+import RegionsMixin from "../../../mixins/Regions";
+import SpanTextMixin from "../../../mixins/SpanText";
+import { ChoicesModel } from "../../control/Choices";
+import { ParagraphLabelsModel } from "../../control/ParagraphLabels";
+import { RatingModel } from "../../control/Rating";
+import { TextAreaModel } from "../../control/TextArea/TextArea";
+import { ParagraphsModel } from "../Paragraphs/model";
+import Utils from "../../../utils";
+import { HtxChat } from "./HtxChat";
 
 const withDefaultChatProps = (snapshot = {}) => ({
   ...snapshot,
@@ -91,6 +91,6 @@ export const ChatRegionModel = types.compose(
   SpanTextMixin,
 );
 
-Registry.addTag("chat", ChatModel, HtxParagraphs);
+Registry.addTag("chat", ChatModel, HtxChat);
 Registry.addObjectType(ChatModel);
 Registry.addRegionType(ChatRegionModel, "chat");

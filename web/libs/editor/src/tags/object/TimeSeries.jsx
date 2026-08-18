@@ -22,7 +22,7 @@ import {
 import { AnnotationMixin } from "../../mixins/AnnotationMixin";
 import PersistentStateMixin from "../../mixins/PersistentState";
 import { SyncableMixin } from "../../mixins/Syncable";
-import { parseCSV, parseValue, tryToParseJSON } from "../../utils/data";
+import { fetchResourceOnce, parseCSV, parseValue, tryToParseJSON } from "../../utils/data";
 import { fixMobxObserve } from "../../utils/utilities";
 
 import "./TimeSeries/MultiChannel";
@@ -806,11 +806,19 @@ const Model = types
                 fetchUrl = `${hostname}${fetchUrl.startsWith("/") ? "" : "/"}${fetchUrl}`;
               }
 
-              const response = await fetch(fetchUrl);
+              const response = await fetchResourceOnce(fetchUrl);
               if (!isAlive(self) || !store?.task) return;
 
               if (response.ok) {
-                const jsonContent = await response.json();
+                let jsonContent;
+
+                try {
+                  jsonContent = JSON.parse(response.text);
+                } catch (parseError) {
+                  const message = `<b>${idFromValue(self.value)}</b> 返回的 JSON 无法解析: ${parseError?.message || parseError}`;
+                  _addErrorOnce(store, errorBuilder.generalError(message));
+                  return;
+                }
 
                 if (!isAlive(self) || !store?.task) return;
 
@@ -1014,7 +1022,7 @@ const Model = types
       let res;
 
       try {
-        res = await fetch(url);
+        res = await fetchResourceOnce(url);
         if (!res.ok) {
           if (res.status === 400) {
             _addErrorOnce(store, errorBuilder.loadingError(
@@ -1027,7 +1035,7 @@ const Model = types
           }
           throw new Error(`${res.status} ${res.statusText}`);
         }
-        text = await res.text();
+        text = res.text;
       } catch (e) {
         let error = e;
 

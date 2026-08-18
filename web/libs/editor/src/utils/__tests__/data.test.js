@@ -1,6 +1,13 @@
-/* global describe, test, expect */
+/* global describe, test, expect, afterEach, jest */
 import { timeFormat } from "d3";
-import { parseCSV, parseValue } from "../data";
+import {
+  parseCSV,
+  parseValue,
+  expandJsonFileFields,
+  fetchResourceOnce,
+  clearResourceFetchCache,
+  resourceFetchCacheKey,
+} from "../data";
 
 const now = +new Date();
 const dateISO = timeFormat("%Y-%m-%d %H:%M:%S");
@@ -147,5 +154,75 @@ describe("parseValue", () => {
 
   test("Nested values", () => {
     expect(parseValue("$messages.greeting $messages.error [error]", data)).toEqual("Hey! It's broken. [error]");
+  });
+});
+
+describe("expandJsonFileFields resource cache", () => {
+  const previewUrl = "/api/data-sources/local-storage/preview/?path=data-sources/209/node_J16.json";
+  const previewUrlAlt = "/api/data-sources/local-storage/preview?path=data-sources/209/node_J16.json";
+  const jsonBody = {
+    nid: "J16",
+    max_depth: 0.6,
+    time: [0, 1],
+    depth: [0.1, 0.2],
+  };
+
+  afterEach(() => {
+    clearResourceFetchCache();
+    global.fetch?.mockReset?.();
+  });
+
+  test("aliases of the same preview JSON URL are fetched once", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      text: async () => JSON.stringify(jsonBody),
+    });
+
+    const result = await expandJsonFileFields(
+      {
+        data_file: previewUrl,
+        csv: previewUrl,
+        timeseriesUrl: previewUrl,
+        json: previewUrl,
+      },
+      '<View><Header value="$nid"/><TimeSeries name="ts" value="$csv"/></View>',
+    );
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(result.nid).toBe("J16");
+    expect(result.max_depth).toBe(0.6);
+    expect(result.csv).toBe(previewUrl);
+  });
+
+  test("preview URL with or without trailing slash shares one request", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      text: async () => JSON.stringify(jsonBody),
+    });
+
+    await expandJsonFileFields({ csv: previewUrl, json: previewUrlAlt }, "");
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(resourceFetchCacheKey(previewUrl)).toBe(resourceFetchCacheKey(previewUrlAlt));
+  });
+
+  test("fetchResourceOnce returns cached body for a second caller", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      text: async () => JSON.stringify(jsonBody),
+    });
+
+    const first = await fetchResourceOnce(previewUrl);
+    const second = await fetchResourceOnce(previewUrl);
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(second.text).toBe(first.text);
+    expect(JSON.parse(second.text).nid).toBe("J16");
   });
 });

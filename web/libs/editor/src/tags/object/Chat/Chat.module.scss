@@ -1,0 +1,106 @@
+.chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 160px;
+  height: calc(100vh - var(--excess-height, 240px));
+  background: linear-gradient(180deg, var(--color-neutral-surface, #f6f5f8) 0%, var(--color-neutral-background, #fff) 48px);
+  border: 1px solid var(--color-neutral-border, rgb(137 128 152 / 16%));
+  border-radius: var(--corner-radius-medium, 12px);
+}
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 12px;
+  overflow: auto;
+  padding: 16px 14px 20px;
+  min-height: 0;
+  counter-reset: none;
+}
+
+.row {
+  display: flex;
+  width: 100%;
+
+  &[data-side="user"] {
+    justify-content: flex-end;
+
+    .role {
+      text-align: right;
+      color: var(--color-neutral-content-subtler, #6b6578);
+    }
+
+    .bubble {
+      background: var(--color-neutral-surface, #eeedf2);
+      border: 1px solid var(--color-neutral-border, rgb(137 128 152 / 18%));
+      border-bottom-right-radius: 6px;
+    }
+  }
+
+  &[data-side="assistant"] {
+    justify-content: flex-start;
+
+    .bubble {
+      background: var(--color-accent-blueberry-subtlest, #f1edfa);
+      border: 1px solid var(--color-accent-blueberry-subtle, #d9d0ef);
+      border-bottom-left-radius: 6px;
+    }
+  }
+
+  &.isActive .bubble,
+  &.isSelected .bubble {
+    box-shadow: 0 0 0 2px var(--color-accent-blueberry-base, #7b61c6);
+  }
+
+  &:not(.isActive):not(.isSelected) .bubble:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  max-width: min(75%, 36rem);
+  min-width: 0;
+}
+
+.role {
+  margin: 0 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-accent-blueberry-bold, #4b3f72);
+  user-select: none;
+}
+
+.bubble {
+  position: relative;
+  padding: 10px 14px;
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  color: var(--color-neutral-content, #1f1b2d);
+  word-break: break-word;
+  white-space: pre-wrap;
+  box-shadow: 0 1px 0 rgb(31 27 45 / 4%);
+  cursor: pointer;
+  transition: box-shadow 0.12s ease, transform 0.12s ease;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-blueberry-base, #7b61c6);
+    outline-offset: 2px;
+  }
+}
+
+.empty {
+  margin: auto;
+  padding: 32px 12px;
+  color: var(--color-neutral-content-subtler, #8a8496);
+  font-size: 13px;
+  text-align: center;
+}

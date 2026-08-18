@@ -7,7 +7,9 @@ Dingo engine expectations (dingo-python):
 - Native CSV format also treats each data row as one sample.
 
 Therefore mode=dingo must emit flat rows with non-empty string ``content``.
-Tabular CSV referenced from task.data is expanded row-by-row.
+Tabular CSV referenced from task.data is expanded row-by-row unless the task is
+media (image/audio/video) or a timeseries file asset (``timeseriesUrl`` / json).
+Media and timeseries tasks emit one row per task, with resolved local paths.
 """
 from __future__ import annotations
 
@@ -42,14 +44,36 @@ OPTIONAL_PASSTHROUGH_KEYS: Tuple[str, ...] = (
     'label',
 )
 
-# Prefer these task.data keys when locating a tabular CSV URI.
+# Tabular text datasets: expand CSV rows. Do NOT include timeseriesUrl
+# (file-level sample, see timeseries handling).
 TABULAR_URI_FIELD_PRIORITY: Tuple[str, ...] = (
     'csv',
     'data_file',
-    'timeseriesUrl',
     'table',
     'file',
 )
+
+IMAGE_DATA_KEYS: Tuple[str, ...] = ('image', 'img', 'picture', 'imageUrl', 'ocr')
+AUDIO_DATA_KEYS: Tuple[str, ...] = ('audio', 'audioUrl', 'voice', 'speech')
+VIDEO_DATA_KEYS: Tuple[str, ...] = ('video', 'videoUrl')
+TIMESERIES_URI_KEYS: Tuple[str, ...] = (
+    'timeseriesUrl',
+    'timeSeriesUrl',
+    'timeseries',
+)
+JSON_ASSET_KEYS: Tuple[str, ...] = ('json', 'jsonl')
+_LABEL_VALUE_KEYS: Tuple[str, ...] = (
+    'choices',
+    'labels',
+    'rectanglelabels',
+    'polygonlabels',
+    'keypointlabels',
+    'brushlabels',
+    'hypertextlabels',
+    'taxonomy',
+)
+_IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.tif', '.tiff', '.svg'}
+_TIMESERIES_SKIP_KEYS = {k.lower() for k in TIMESERIES_URI_KEYS}
 
 _URI_OR_PATH_RE = re.compile(
     r'^(?:https?://|local-storage://|s3://|gs://|/|\\\\|[a-zA-Z]:\\)',
@@ -155,14 +179,16 @@ def find_tabular_csv_uri(data: dict) -> Optional[str]:
         value = data.get(key)
         if isinstance(value, str) and _looks_like_csv_ref(value):
             return value.strip()
-    for value in data.values():
+    for key, value in data.items():
+        if str(key).lower() in _TIMESERIES_SKIP_KEYS:
+            continue
         if isinstance(value, str) and _looks_like_csv_ref(value) and _is_probable_uri_or_path(value):
             return value.strip()
     return None
 
 
 def resolve_csv_path(uri: str) -> Optional[Path]:
-    """Resolve local-storage:// or existing filesystem path to a readable CSV Path."""
+    """Resolve local-storage:// or existing filesystem path to a readable file Path."""
     text = (uri or '').strip()
     if not text:
         return None
@@ -179,6 +205,169 @@ def resolve_csv_path(uri: str) -> Optional[Path]:
     if path.is_file():
         return path
     return None
+
+
+def resolve_asset_uri(uri: str) -> str:
+    """Return an absolute filesystem path when resolvable, otherwise the original URI."""
+    text = (uri or '').strip()
+    if not text:
+        return ''
+    resolved = resolve_csv_path(text)
+    return str(resolved) if resolved is not None else text
+
+
+def _uri_suffix(uri: str) -> str:
+    text = (uri or '').strip().split('?', 1)[0].lower()
+    return Path(text).suffix
+
+
+def _first_uri_from_value(value: Any) -> Optional[str]:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    if isinstance(value, list):
+        for item in value:
+            if isinstance(item, str) and item.strip():
+                return item.strip()
+            if isinstance(item, dict):
+                nested = item.get('url') or item.get('path') or item.get('src')
+                if isinstance(nested, str) and nested.strip():
+                    return nested.strip()
+    return None
+
+
+def _collect_assets_for_keys(data: dict, keys: Sequence[str]) -> Optional[str]:
+    for key in keys:
+        uri = _first_uri_from_value(data.get(key))
+        if uri and _is_probable_uri_or_path(uri):
+            return resolve_asset_uri(uri)
+    return None
+
+
+def _collect_media_assets(data: dict) -> Dict[str, str]:
+    assets: Dict[str, str] = {}
+    image = _collect_assets_for_keys(data, IMAGE_DATA_KEYS)
+    audio = _collect_assets_for_keys(data, AUDIO_DATA_KEYS)
+    video = _collect_assets_for_keys(data, VIDEO_DATA_KEYS)
+    if image:
+        assets['image'] = image
+    if audio:
+        assets['audio'] = audio
+    if video:
+        assets['video'] = video
+    return assets
+
+
+def _timeseries_uri(data: dict) -> Optional[str]:
+    if not isinstance(data, dict):
+        return None
+    for key in TIMESERIES_URI_KEYS:
+        uri = _first_uri_from_value(data.get(key))
+        if uri:
+            return uri
+    # JSON 作为整段序列资产：仅当没有可按行展开的表格 CSV。
+    if find_tabular_csv_uri(data):
+        return None
+    for key in JSON_ASSET_KEYS:
+        uri = _first_uri_from_value(data.get(key))
+        if not uri:
+            continue
+        suffix = _uri_suffix(uri)
+        if suffix in {'.json', '.jsonl'} or uri.lower().endswith('.json.gz'):
+            return uri
+    return None
+
+
+def _flatten_label_pieces(value: Any) -> List[str]:
+    chunks: List[str] = []
+    if value is None:
+        return chunks
+    if isinstance(value, str):
+        text = value.strip()
+        if text:
+            chunks.append(text)
+        return chunks
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            chunks.extend(_flatten_label_pieces(item))
+        return chunks
+    if isinstance(value, dict):
+        for nested in value.values():
+            chunks.extend(_flatten_label_pieces(nested))
+        return chunks
+    text = str(value).strip()
+    if text:
+        chunks.append(text)
+    return chunks
+
+
+def _labels_from_annotations(task: dict) -> List[str]:
+    ordered: List[str] = []
+    seen = set()
+    for annotation in task.get('annotations') or []:
+        if not isinstance(annotation, dict):
+            continue
+        for result in annotation.get('result') or []:
+            if not isinstance(result, dict):
+                continue
+            value = result.get('value') if isinstance(result.get('value'), dict) else {}
+            for key in _LABEL_VALUE_KEYS:
+                for label in _flatten_label_pieces(value.get(key)):
+                    if label not in seen:
+                        seen.add(label)
+                        ordered.append(label)
+    return ordered
+
+
+def _file_basename(uri: str) -> str:
+    text = (uri or '').strip().split('?', 1)[0]
+    if not text:
+        return ''
+    return Path(text).name
+
+
+def _synthesize_content(
+    *,
+    task_id: Any,
+    data: dict,
+    labels: Sequence[str],
+    assets: Dict[str, str],
+) -> str:
+    parts: List[str] = []
+    caption = _first_nonempty_str(data, ('caption', 'title', 'description'))
+    if caption:
+        parts.append(caption)
+    primary = _first_nonempty_str(data, ('primary_label', 'label'))
+    if primary:
+        parts.append(primary)
+    if labels:
+        parts.append('标签: ' + '、'.join(str(item) for item in labels if str(item).strip()))
+    for kind, uri in assets.items():
+        name = _file_basename(uri)
+        if name:
+            parts.append(f'{kind}: {name}')
+    text = '\n'.join(part for part in parts if part).strip()
+    if text:
+        return text
+    if task_id not in (None, ''):
+        return f'样本 {task_id}'
+    return '样本'
+
+
+def _infer_row_modality(assets: Dict[str, str], timeseries: bool, data: dict) -> str:
+    kinds = set()
+    if assets.get('image') or _uri_suffix(str(data.get('image') or '')) in _IMAGE_EXTS:
+        kinds.add('image')
+    if assets.get('audio'):
+        kinds.add('audio')
+    if assets.get('video'):
+        kinds.add('video')
+    if timeseries:
+        kinds.add('timeseries')
+    if len(kinds) > 1:
+        return 'multimodal'
+    if kinds:
+        return next(iter(kinds))
+    return 'text'
 
 
 def _content_from_csv_row(row: Dict[str, str]) -> Optional[str]:
@@ -250,25 +439,57 @@ def task_to_dingo_row(task: dict) -> Optional[Dict[str, Any]]:
 
     Returns None when content cannot be extracted.
     """
-    if not isinstance(task, dict):
-        return None
-    content = extract_content_from_task(task)
-    if not content or not str(content).strip():
-        return None
+    rows = task_to_dingo_rows(task)
+    return rows[0] if rows else None
 
-    row: Dict[str, Any] = {
-        'id': str(task.get('id') if task.get('id') is not None else ''),
-        'content': str(content),
-    }
-    data = task.get('data') if isinstance(task.get('data'), dict) else {}
+
+def _passthrough_scalars(data: dict, row: Dict[str, Any]) -> None:
     for key in OPTIONAL_PASSTHROUGH_KEYS:
-        if key == 'content':
+        if key in ('content',) or key in row:
             continue
         value = data.get(key)
         if value is None or value == '':
             continue
-        if key not in row:
-            row[key] = value
+        row[key] = value
+    for key in ('caption', 'primary_label', 'label'):
+        if key in row:
+            continue
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            row[key] = value.strip()
+
+
+def _build_flat_row(
+    task: dict,
+    data: dict,
+    *,
+    labels: Sequence[str],
+    assets: Dict[str, str],
+    modality: str,
+) -> Optional[Dict[str, Any]]:
+    content = extract_content_from_task(task)
+    if not content or not str(content).strip():
+        content = _synthesize_content(
+            task_id=task.get('id'),
+            data=data,
+            labels=labels,
+            assets=assets,
+        )
+    if not content or not str(content).strip():
+        return None
+    row: Dict[str, Any] = {
+        'id': str(task.get('id') if task.get('id') is not None else ''),
+        'content': str(content).strip(),
+        'modality': modality,
+    }
+    _passthrough_scalars(data, row)
+    for key, uri in assets.items():
+        if uri:
+            row[key] = uri
+    if labels:
+        row['labels'] = list(labels)
+        if not row.get('primary_label'):
+            row['primary_label'] = labels[0]
     return row
 
 
@@ -277,12 +498,26 @@ def task_to_dingo_rows(task: dict) -> List[Dict[str, Any]]:
     if not isinstance(task, dict):
         return []
     data = task.get('data') if isinstance(task.get('data'), dict) else {}
+    labels = _labels_from_annotations(task)
+    media_assets = _collect_media_assets(data)
+    ts_uri = _timeseries_uri(data)
+
+    if media_assets or ts_uri:
+        assets = dict(media_assets)
+        if ts_uri:
+            assets.setdefault('file_path', resolve_asset_uri(ts_uri))
+        modality = _infer_row_modality(media_assets, bool(ts_uri), data)
+        one = _build_flat_row(task, data, labels=labels, assets=assets, modality=modality)
+        return [one] if one else []
+
     csv_uri = find_tabular_csv_uri(data)
     if csv_uri:
         csv_path = resolve_csv_path(csv_uri)
         if csv_path is not None:
             expanded = expand_csv_file_to_dingo_rows(csv_path, task.get('id'))
             if expanded:
+                for sample in expanded:
+                    sample.setdefault('modality', 'text')
                 return expanded
             logger.warning(
                 'CSV referenced by task %s resolved but produced no rows: %s',
@@ -296,7 +531,7 @@ def task_to_dingo_rows(task: dict) -> List[Dict[str, Any]]:
                 csv_uri,
             )
 
-    one = task_to_dingo_row(task)
+    one = _build_flat_row(task, data, labels=labels, assets={}, modality='text')
     return [one] if one else []
 
 

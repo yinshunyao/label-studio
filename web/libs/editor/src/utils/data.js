@@ -177,6 +177,70 @@ export const parseTypeAndOption = (valueType) => {
 };
 
 /**
+ * In-flight / completed HTTP body cache for labeling-page resource loads.
+ * Keyed by preview `path` when the URL is local-storage preview, otherwise by href.
+ * Same file aliased in task.data (data_file / csv / timeseriesUrl / json) must share one request.
+ */
+const resourceFetchCache = new Map();
+
+export const resourceFetchCacheKey = (url, extra = "") => {
+  try {
+    const origin =
+      typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://localhost";
+    const urlObj = new URL(url, origin);
+
+    if (urlObj.pathname.includes("/data-sources/local-storage/preview")) {
+      const pathParam = urlObj.searchParams.get("path") || "";
+
+      return `${extra}preview:${pathParam}`;
+    }
+
+    return `${extra}${urlObj.href}`;
+  } catch {
+    return `${extra}${url}`;
+  }
+};
+
+export const clearResourceFetchCache = () => {
+  resourceFetchCache.clear();
+};
+
+/**
+ * Fetch a URL at most once per cache key while the current task is open.
+ * Network failures are not cached so callers can retry.
+ *
+ * @param {string} url
+ * @param {RequestInit} [init]
+ * @returns {Promise<{ok: boolean, status: number, statusText: string, text: string}>}
+ */
+export const fetchResourceOnce = (url, init) => {
+  const extra = init?.mode ? `${init.mode}:` : "";
+  const key = resourceFetchCacheKey(url, extra);
+  const cached = resourceFetchCache.get(key);
+
+  if (cached) return cached;
+
+  const promise = fetch(url, init)
+    .then(async (response) => {
+      const text = await response.text();
+
+      return {
+        ok: response.ok,
+        status: response.status,
+        statusText: response.statusText,
+        text,
+      };
+    })
+    .catch((err) => {
+      resourceFetchCache.delete(key);
+      throw err;
+    });
+
+  resourceFetchCache.set(key, promise);
+  return promise;
+};
+
+/**
  * Extract all $ variables from label config template
  * @param {string} labelConfig - Label configuration XML string
  * @returns {Set<string>} - Set of variable names (without $ prefix)
@@ -252,37 +316,38 @@ export const expandJsonFileFields = async (taskData, labelConfig) => {
     }
   }
 
-  // Process each JSON field URL - collect all JSON contents first
-  const expandPromises = [];
+  // Same preview URL aliased as data_file/csv/timeseriesUrl/json must be fetched once
+  const fieldsByCacheKey = new Map();
+
   for (const fieldName of jsonFields) {
     const fieldValue = data[fieldName];
+    const cacheKey = resourceFetchCacheKey(fieldValue);
 
-    try {
-      const urlObj = new URL(fieldValue, window.location.origin);
-      const pathParam = urlObj.searchParams.get("path");
-
-      if (pathParam && pathParam.endsWith(".json")) {
-        // Fetch JSON file content
-        const expandPromise = fetch(fieldValue)
-          .then((response) => {
-            if (response.ok) {
-              return response.json();
-            }
-            return null;
-          })
-          .then((jsonContent) => {
-            return { fieldName, jsonContent };
-          })
-          .catch((e) => {
-            console.warn(`Failed to expand JSON field ${fieldName} from URL ${fieldValue}:`, e);
-            return { fieldName, jsonContent: null };
-          });
-
-        expandPromises.push(expandPromise);
-      }
-    } catch (e) {
-      console.warn(`Invalid URL for field ${fieldName}:`, e);
+    if (!fieldsByCacheKey.has(cacheKey)) {
+      fieldsByCacheKey.set(cacheKey, { url: fieldValue, fieldNames: [] });
     }
+    fieldsByCacheKey.get(cacheKey).fieldNames.push(fieldName);
+  }
+
+  const expandPromises = [];
+
+  for (const { url, fieldNames } of fieldsByCacheKey.values()) {
+    expandPromises.push(
+      fetchResourceOnce(url)
+        .then((response) => {
+          if (!response.ok) return { fieldNames, jsonContent: null };
+          try {
+            return { fieldNames, jsonContent: JSON.parse(response.text) };
+          } catch (e) {
+            console.warn(`Failed to parse JSON from ${url}:`, e);
+            return { fieldNames, jsonContent: null };
+          }
+        })
+        .catch((e) => {
+          console.warn(`Failed to expand JSON fields ${fieldNames.join(", ")} from URL ${url}:`, e);
+          return { fieldNames, jsonContent: null };
+        }),
+    );
   }
 
   // Wait for all expansions to complete and merge results
@@ -290,8 +355,12 @@ export const expandJsonFileFields = async (taskData, labelConfig) => {
     const results = await Promise.all(expandPromises);
 
     // Merge all JSON contents into data
-    for (const { fieldName, jsonContent } of results) {
-      if (jsonContent && typeof jsonContent === "object") {
+    for (const { fieldNames, jsonContent } of results) {
+      if (!jsonContent || typeof jsonContent !== "object" || Array.isArray(jsonContent)) {
+        continue;
+      }
+
+      for (const fieldName of fieldNames) {
         // Extract all fields from JSON that are needed by template variables
         // or are the field itself (e.g., ts_data)
         for (const [key, value] of Object.entries(jsonContent)) {

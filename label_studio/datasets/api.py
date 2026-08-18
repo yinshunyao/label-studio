@@ -1526,9 +1526,8 @@ class DatasetViewSet(viewsets.ModelViewSet):
                 return Response(
                     {
                         'detail': (
-                            '无法从质检通过样本生成数据质量检查数据（需非空 content）：'
-                            '请确认任务含文本字段/textarea 标注，'
-                            '或 data 指向可解析的表格 CSV（将按行展开）'
+                            '无法从质检通过样本生成数据质量检查数据：'
+                            '无可用文本、标签或可解析的媒体/时序文件'
                         )
                     },
                     status=status.HTTP_400_BAD_REQUEST,

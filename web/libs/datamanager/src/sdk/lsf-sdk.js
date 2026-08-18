@@ -475,7 +475,10 @@ export class LSFWrapper {
     // Extract all $ variables from template and expand JSON fields if needed
     if (lsfTask && lsfTask.data && this.lsf.config) {
       try {
-        const { expandJsonFileFields } = await import("../../../editor/src/utils/data");
+        const { expandJsonFileFields, clearResourceFetchCache } = await import("../../../editor/src/utils/data");
+        if (hasChangedTasks) {
+          clearResourceFetchCache();
+        }
         lsfTask = {
           ...lsfTask,
           data: await expandJsonFileFields(lsfTask.data, this.lsf.config),
