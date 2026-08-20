@@ -7,18 +7,32 @@
   flex-direction: column;
   color: var(--color-neutral-content);
 
-  &__waiting {
+  &__waiting-wrap {
+    position: absolute;
     top: 50%;
     left: 50%;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    transform: translate(-50%, -50%);
+  }
+
+  &__waiting {
     width: 150px;
     height: 10px;
-    z-index: 100;
-    position: absolute;
     border-radius: 4px;
-    transform: translate(-50%, -50%);
     box-shadow: 0 5px 20px var(--black_20);
 
     @include waiting(var(--color-primary-surface));
+  }
+
+  &__waiting-text {
+    font-size: 16px;
+    line-height: 24px;
+    color: var(--color-neutral-content);
+    white-space: nowrap;
   }
 
   &__header {
@@ -81,8 +95,10 @@
   }
 
   &_loading {
+    // 外层已展示「数据加载等待标注」；须完全隐藏 LSF 内同款加载，避免叠出两条进度条
     .label-view__lsf-container {
-      opacity: 0.2;
+      opacity: 0;
+      visibility: hidden;
       pointer-events: none;
     }
   }

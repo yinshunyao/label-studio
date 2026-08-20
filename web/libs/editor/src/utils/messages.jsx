@@ -6,6 +6,7 @@ export default {
   DONE: "完成！",
   NO_COMP_LEFT: "没有更多标注",
   NO_NEXT_TASK: "队列中没有更多任务",
+  DATA_LOADING: "数据加载等待标注",
   NO_ACCESS: "您无权访问此任务",
 
   CONFIRM_TO_DELETE_ALL_REGIONS: "请确认您要删除所有已标注的区域",

@@ -269,8 +269,11 @@ export const create = (columns) => {
         const isLabelStream = getRoot(self).SDK?.mode === "labelstream";
         if (isLabelStream) {
           const selectedAnnotationID = getRoot(self).annotationStore.selected?.id;
+          // LSF wrapper / LabelStudio store may still be null during first labelstream load;
+          // never let debug logging abort loadNextTask (that stuck isLoading + blocked preview fetch).
+          const lsfUserId = getRoot(self).LSF?.lsf?.user?.id ?? "n/a";
           console.log(
-            `[LABEL STREAM] ${task.queue}, task ${task.id}, project ${getRoot(self)?.SDK?.project?.id}, user ${getRoot(self).LSF.lsf.user.id}${selectedAnnotationID ? `, annotation ${selectedAnnotationID}` : ""}`,
+            `[LABEL STREAM] ${task.queue}, task ${task.id}, project ${getRoot(self)?.SDK?.project?.id}, user ${lsfUserId}${selectedAnnotationID ? `, annotation ${selectedAnnotationID}` : ""}`,
           );
         }
 

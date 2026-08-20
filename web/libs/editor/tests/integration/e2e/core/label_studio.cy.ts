@@ -15,7 +15,7 @@ describe("Label Studio UI init", () => {
         },
       },
     });
-    cy.contains("没有更多标注").should("be.visible");
+    cy.contains("数据加载等待标注").should("be.visible");
   });
 
   it("Initialize Label Studio", () => {

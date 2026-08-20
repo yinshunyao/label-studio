@@ -41,9 +41,12 @@ const LabelingHeader = ({ SDK, onClick, isExplorerMode }) => {
 };
 
 const injector = inject(({ store }) => {
+  // 标注流无 loadingData，须看 LSF isLoading；数据列表以 loadingData 为主，同时兼容 LSF isLoading。
+  // 外层遮罩展示时由 Label.scss 隐藏 LSF 容器，避免与 App 内加载条叠成两条。
+  const lsfStore = store?.LSF?.lsf;
   return {
     store,
-    loading: store?.loadingData,
+    loading: !!(store?.loadingData || lsfStore?.isLoading),
   };
 });
 
@@ -124,7 +127,12 @@ export const Labeling = injector(
               .mod({ mode: isExplorerMode ? "explorer" : "labeling" })
               .toClassName()}
           >
-            {loading && <div className={cn("label-view").elem("waiting").mod({ animated: true }).toClassName()} />}
+            {loading && (
+              <div className={cn("label-view").elem("waiting-wrap").toClassName()}>
+                <div className={cn("label-view").elem("waiting").mod({ animated: true }).toClassName()} />
+                <div className={cn("label-view").elem("waiting-text").toClassName()}>数据加载等待标注</div>
+              </div>
+            )}
             <div
               ref={lsfRef}
               id="label-studio-dm"

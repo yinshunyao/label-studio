@@ -1038,8 +1038,9 @@ PRODUCT_FAVICON_STATIC = f"images/brand/{PRODUCT_BRAND}/favicon.png"
 PRODUCT_MARK_URL = f"/brand-assets/{PRODUCT_BRAND}/mark.png"
 PRODUCT_LOGO_URL = f"/brand-assets/{PRODUCT_BRAND}/logo.png"
 PRODUCT_FAVICON_URL = f"/brand-assets/{PRODUCT_BRAND}/favicon.png"
-# 登录页伙伴标（bmedi）：仅屹数品牌下发，其它品牌为空
+# 登录页伙伴标（bmedi）与屹数图形标：仅屹数品牌下发，其它品牌为空
 PRODUCT_PARTNER_LOGO_URL = f"/brand-assets/{PRODUCT_BRAND}/partner.png" if PRODUCT_BRAND == "yi" else ""
+PRODUCT_PICTURE_URL = f"/brand-assets/{PRODUCT_BRAND}/picture.png" if PRODUCT_BRAND == "yi" else ""
 
 # Enable legacy tokens (useful for running with a pre-existing token via `LABEL_STUDIO_USER_TOKEN`)
 LABEL_STUDIO_ENABLE_LEGACY_API_TOKEN = get_bool_env('LABEL_STUDIO_ENABLE_LEGACY_API_TOKEN', False)

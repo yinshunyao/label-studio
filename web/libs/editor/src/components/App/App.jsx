@@ -2,7 +2,7 @@
  * Libraries
  */
 import React, { Component } from "react";
-import { Result, Spin } from "antd";
+import { Result } from "antd";
 import { getEnv, getRoot } from "mobx-state-tree";
 import { observer, Provider } from "mobx-react";
 
@@ -213,7 +213,26 @@ class App extends Component {
   }
 
   renderLoader() {
-    return <Result icon={<Spin size="large" />} />;
+    const loadingTitle = getEnv(this.props.store).messages.DATA_LOADING || "数据加载等待标注";
+
+    return (
+      <div
+        className={cn("editor").toClassName()}
+        data-testid="data-loading-wait-label"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexDirection: "column",
+          paddingBottom: "30vh",
+        }}
+      >
+        <div className={cn("data-loading").toClassName()}>
+          <div className={cn("data-loading").elem("bar").mod({ animated: true }).toClassName()} />
+          <div className={cn("data-loading").elem("text").toClassName()}>{loadingTitle}</div>
+        </div>
+      </div>
+    );
   }
 
   _renderUI(root, as) {
@@ -317,7 +336,13 @@ class App extends Component {
 
     if (store.labeledSuccess) return this.renderSuccess();
 
-    if (!root) return this.renderNoAnnotation();
+    // 标注树尚未就绪时：只要还在领题/已有当前 task，一律显示加载，禁止「没有更多标注」。
+    // 「标注所有任务」路径上 expandJson / 初始化可能早于 isLoading，或 isLoading 被并发 load 提前关掉。
+    if (!root) {
+      const hasAssignedTask = !!store.task?.id;
+      if (store.noTask && !hasAssignedTask) return this.renderNoAnnotation();
+      return this.renderLoader();
+    }
 
     const viewingAll = as.viewingAll;
 

@@ -8,7 +8,7 @@
 
 {% block head %}
 <link rel="stylesheet" href="{{ settings.HOSTNAME }}{% static 'css/fonts.hellix.css' %}"/>
-<link rel="stylesheet" href="{{ settings.HOSTNAME }}{% static 'css/login.css' %}?v=archilabel-login-20260619-3"/>
+<link rel="stylesheet" href="{{ settings.HOSTNAME }}{% static 'css/login.css' %}?v=yishu-login-20260820"/>
 <style nonce="{{request.csp_nonce}}">
   html,
   body {
@@ -61,27 +61,53 @@
     text-align: center;
   }
 
-  body .login-brand-row {
+  body .login-brand-stack {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 16px;
-    margin: 0 auto 16px;
+    margin: 0 auto 8px;
     max-width: 100%;
   }
 
-  body .login-partner-logo,
-  body .login-product-logo {
+  body .login-partner-logo {
     display: block;
-    height: 44px;
-    width: auto;
-    max-width: 46%;
+    width: min(268px, 82%);
+    height: auto;
+    max-height: 86px;
     object-fit: contain;
-    margin: 0;
+    margin: 0 auto 18px;
   }
 
-  body .login-partner-logo {
-    border-radius: 6px;
+  body .login-product-lockup {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin: 0 auto 12px;
+    max-width: 100%;
+  }
+
+  body .login-product-lockup .login-product-picture {
+    display: block;
+    height: 46px;
+    width: auto;
+    flex: 0 0 auto;
+    object-fit: contain;
+  }
+
+  body .login-product-lockup h1,
+  body .login-card__header .login-product-lockup h1 {
+    margin: 0;
+    color: #1d4ed8;
+    font-size: clamp(28px, 4.4vw, 34px);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: 0;
+    background: none;
+    -webkit-background-clip: unset;
+    background-clip: unset;
+    -webkit-text-fill-color: #1d4ed8;
+    text-shadow: none;
   }
 
   body .login-card {

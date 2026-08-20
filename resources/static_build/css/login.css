@@ -109,6 +109,54 @@ body {
   font-weight: 700;
 }
 
+.login-brand-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0 auto 8px;
+  max-width: 100%;
+}
+
+.login-partner-logo {
+  display: block;
+  width: min(268px, 82%);
+  height: auto;
+  max-height: 86px;
+  object-fit: contain;
+  margin: 0 auto 18px;
+}
+
+.login-product-lockup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0 auto 12px;
+  max-width: 100%;
+}
+
+.login-product-lockup .login-product-picture {
+  display: block;
+  height: 46px;
+  width: auto;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.login-product-lockup h1 {
+  margin: 0;
+  color: #1d4ed8;
+  font-size: clamp(28px, 4.4vw, 34px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  background: none;
+  -webkit-background-clip: unset;
+  background-clip: unset;
+  -webkit-text-fill-color: #1d4ed8;
+  text-shadow: none;
+}
+
 .login-form {
   display: grid;
   gap: 20px;

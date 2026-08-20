@@ -77,6 +77,9 @@ export class LSFWrapper {
   /** @type {LabelStudio} */
   lsf = null;
 
+  /** @type {number} 并发 loadTask 世代号，防止旧请求 finally 关掉新请求的加载态 */
+  _loadingSeq = 0;
+
   /** @type {LSFHistory} */
   // history = null;
 
@@ -330,8 +333,10 @@ export class LSFWrapper {
 
     const nextAction = async () => {
       const tasks = this.datamanager.store.taskStore;
+      const loadingToken = ++this._loadingSeq;
 
-      const result = await this.withinLoadingState(async () => {
+      this.setLoading(true);
+      try {
         let nextTask;
         let qcProgress;
         let annotationProgress;
@@ -405,28 +410,41 @@ export class LSFWrapper {
           }
         }
 
-        return { nextTask, qcProgress, annotationProgress };
-      });
-
-      const { nextTask: newTask, qcProgress, annotationProgress } = result || {};
-      const isQC = this.isQualityCheckMode === true;
-      const lsfStore = typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
-      // 质检模式有任务时：更新「已质检数+1 / 总任务数」；无任务时已在回调内设为「已质检数 / 总任务数」，此处不再覆盖
-      if (isQC && newTask && lsfStore && typeof lsfStore.setQueueProgress === "function") {
-        const progress = qcProgress ?? (newTask?.quality_progress != null && newTask?.total_tasks != null
-          ? { quality_progress: newTask.quality_progress, total_tasks: newTask.total_tasks }
-          : null);
-        if (progress?.quality_progress != null && progress?.total_tasks != null) {
-          lsfStore.setQueueProgress(Number(progress.quality_progress) + 1, Number(progress.total_tasks));
+        const newTask = nextTask;
+        const isQC = this.isQualityCheckMode === true;
+        const lsfStore = typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
+        // 质检模式有任务时：更新「已质检数+1 / 总任务数」；无任务时已在回调内设为「已质检数 / 总任务数」，此处不再覆盖
+        if (isQC && newTask && lsfStore && typeof lsfStore.setQueueProgress === "function") {
+          const progress = qcProgress ?? (newTask?.quality_progress != null && newTask?.total_tasks != null
+            ? { quality_progress: newTask.quality_progress, total_tasks: newTask.total_tasks }
+            : null);
+          if (progress?.quality_progress != null && progress?.total_tasks != null) {
+            lsfStore.setQueueProgress(Number(progress.quality_progress) + 1, Number(progress.total_tasks));
+          }
+        }
+        // 标注模式有任务时：用接口返回的 annotation_progress、total_tasks 更新「已标注数+1 / 任务总数」
+        if (!isQC && newTask && annotationProgress && lsfStore && typeof lsfStore.setQueueProgress === "function") {
+          const pos = annotationProgress.annotation_progress != null ? Number(annotationProgress.annotation_progress) + 1 : 1;
+          const total = annotationProgress.total_tasks != null ? Number(annotationProgress.total_tasks) : 0;
+          if (total > 0) lsfStore.setQueueProgress(pos, total);
+        }
+        // 须等 JSON/preview 展开完成后再结束加载态，避免误显示「没有更多标注」
+        if (newTask) await this.selectTask(newTask, annotationID, fromHistory, qcProgress, annotationProgress);
+      } catch (err) {
+        console.error("[LSF] loadTask failed", err);
+        // 失败时必须结束加载态，否则会永久停在「数据加载等待标注」
+        if (loadingToken === this._loadingSeq) {
+          this.setLoading(false);
+        }
+        throw err;
+      } finally {
+        // 并发 loadTask 时，旧请求不得关掉新请求的加载态
+        if (loadingToken === this._loadingSeq) {
+          if (this.lsf?.noTask || this._isAnnotationRootReady()) {
+            this.setLoading(false);
+          }
         }
       }
-      // 标注模式有任务时：用接口返回的 annotation_progress、total_tasks 更新「已标注数+1 / 任务总数」
-      if (!isQC && newTask && annotationProgress && lsfStore && typeof lsfStore.setQueueProgress === "function") {
-        const pos = annotationProgress.annotation_progress != null ? Number(annotationProgress.annotation_progress) + 1 : 1;
-        const total = annotationProgress.total_tasks != null ? Number(annotationProgress.total_tasks) : 0;
-        if (total > 0) lsfStore.setQueueProgress(pos, total);
-      }
-      if (newTask) this.selectTask(newTask, annotationID, fromHistory, qcProgress, annotationProgress);
     };
 
     if (isFF(FF_DEV_2887) && this.lsf?.commentStore?.hasUnsaved) {
@@ -554,6 +572,8 @@ export class LSFWrapper {
       if (total > 0) lsfStoreForTask.setQueueProgress(pos, total);
     }
     this.setAnnotation(annotationID, fromHistory || isRejectedQueue, selectPrediction);
+    // expandJson 已结束且 setAnnotation 已选中标注树；此处结束加载。
+    // 若仍无 root，App 层会因 hasAssignedTask 继续显示加载占位，而不是「没有更多标注」。
     this.setLoading(false);
   }
 
@@ -725,23 +745,29 @@ export class LSFWrapper {
     this.lsf = ls;
     this.attachEditorSdkRef();
 
+    // 标注流首次进入时尚无 task：保持加载态，直到 loadTask 建好标注树，避免闪「没有更多标注」
     if (!this.lsf.task) this.setLoading(true);
 
-    const _taskHistory = await this.datamanager.store.taskStore.loadTaskHistory({
-      projectId: this.datamanager.store.project.id,
-    });
+    try {
+      const _taskHistory = await this.datamanager.store.taskStore.loadTaskHistory({
+        projectId: this.datamanager.store.project.id,
+      });
 
-    this.lsf.setTaskHistory(_taskHistory);
+      this.lsf.setTaskHistory(_taskHistory);
 
-    await this.loadUserLabels();
+      await this.loadUserLabels();
 
-    if (this.canPreloadTask && isFF(FF_DEV_1752)) {
-      await this.preloadTask();
-    } else if (this.labelStream) {
-      await this.loadTask();
+      if (this.canPreloadTask && isFF(FF_DEV_1752)) {
+        await this.preloadTask();
+      } else if (this.labelStream) {
+        await this.loadTask();
+      }
+    } finally {
+      // 标注流由 loadTask 在 root 就绪或 noTask 后结束加载；此处勿强行关掉，否则大 JSON 下载中会露出空态
+      if (!this.labelStream || this._isAnnotationRootReady() || this.lsf?.noTask) {
+        this.setLoading(false);
+      }
     }
-
-    this.setLoading(false);
   };
 
   /** @private */
@@ -904,6 +930,8 @@ export class LSFWrapper {
     if (status >= 400) {
       return;
     }
+
+    this.setLoading(true);
 
     const isRejectedQueue = isDefined(task.default_selected_annotation);
 
@@ -1282,6 +1310,8 @@ export class LSFWrapper {
       return result;
     });
 
+    this.setLoading(true);
+
     if (result && result.id !== undefined) {
       const annotationId = result.id.toString();
 
@@ -1301,8 +1331,8 @@ export class LSFWrapper {
       }
     }
 
-    this.setLoading(false);
     if (result?.$meta?.status >= 400) {
+      this.setLoading(false);
       // don't reload the task on error to avoid losing the user's changes
       return result;
     }
@@ -1395,7 +1425,18 @@ export class LSFWrapper {
   }
 
   /** @private */
+  _isAnnotationRootReady() {
+    try {
+      const store = typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
+      return !!(store?.annotationStore?.selected?.root);
+    } catch {
+      return false;
+    }
+  }
+
+  /** @private */
   setLoading(isLoading, shouldReset = false) {
+    if (!this.lsf) return;
     if (isFF(FF_LSDV_4620_3_ML) && shouldReset) this.lsf.clearApp();
     this.lsf.setFlags({ isLoading });
     if (isFF(FF_LSDV_4620_3_ML) && shouldReset) this.lsf.renderApp();

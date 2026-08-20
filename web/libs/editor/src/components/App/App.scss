@@ -167,3 +167,25 @@ body {
 :global(.ant-result-success .ant-result-icon>.anticon) {
   color: var(--color-positive-icon);
 }
+
+.data-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+
+  &__bar {
+    width: 150px;
+    height: 10px;
+    border-radius: 4px;
+    box-shadow: 0 5px 20px var(--black_20);
+
+    @include waiting(var(--color-primary-surface));
+  }
+
+  &__text {
+    font-size: 16px;
+    line-height: 24px;
+    color: var(--color-neutral-content);
+  }
+}

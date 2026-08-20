@@ -327,7 +327,7 @@
   <section class="login-card" aria-labelledby="login-title">
     <div class="login-card__header">
       {% if settings.PRODUCT_BRAND == "yi" %}
-      <div class="login-brand-row">
+      <div class="login-brand-stack">
         {% if settings.PRODUCT_PARTNER_LOGO_URL %}
         <img
           class="login-partner-logo"
@@ -335,14 +335,20 @@
           alt="bmedi"
         />
         {% endif %}
-        <img
-          class="login-product-logo"
-          src="{{ settings.PRODUCT_LOGO_URL }}"
-          alt="屹数智能"
-        />
+        <div class="login-product-lockup">
+          {% if settings.PRODUCT_PICTURE_URL %}
+          <img
+            class="login-product-picture"
+            src="{{ settings.PRODUCT_PICTURE_URL }}"
+            alt=""
+          />
+          {% endif %}
+          <h1 id="login-title">{{ settings.PRODUCT_NAME }}</h1>
+        </div>
       </div>
-      {% endif %}
+      {% else %}
       <h1 id="login-title">{{ settings.PRODUCT_NAME }}</h1>
+      {% endif %}
       <p>智能数据标注管理平台</p>
     </div>
 
