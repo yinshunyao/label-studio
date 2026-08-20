@@ -61,13 +61,27 @@
     text-align: center;
   }
 
+  body .login-brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin: 0 auto 16px;
+    max-width: 100%;
+  }
+
+  body .login-partner-logo,
   body .login-product-logo {
     display: block;
-    height: 52px;
+    height: 44px;
     width: auto;
-    max-width: 260px;
+    max-width: 46%;
     object-fit: contain;
-    margin: 0 auto 16px;
+    margin: 0;
+  }
+
+  body .login-partner-logo {
+    border-radius: 6px;
   }
 
   body .login-card {
