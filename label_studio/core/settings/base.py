@@ -401,31 +401,25 @@ TEMPLATES = [
 REDIS_ENABLED = get_bool_env('REDIS_ENABLED', False)
 
 # RQ
+RQ_REDIS_HOST = get_env('RQ_REDIS_HOST', 'localhost')
+RQ_REDIS_PORT = int(get_env('RQ_REDIS_PORT', 6379))
+RQ_REDIS_DB = int(get_env('RQ_REDIS_DB', 0))
+RQ_REDIS_PASSWORD = get_env('RQ_REDIS_PASSWORD', '') or ''
+
+_RQ_CONNECTION = {
+    'HOST': RQ_REDIS_HOST,
+    'PORT': RQ_REDIS_PORT,
+    'DB': RQ_REDIS_DB,
+}
+if RQ_REDIS_PASSWORD:
+    _RQ_CONNECTION['PASSWORD'] = RQ_REDIS_PASSWORD
+
 RQ_QUEUES = {
-    'critical': {
-        'HOST': 'localhost',
-        'PORT': 6379,
-        'DB': 0,
+    queue_name: {
+        **_RQ_CONNECTION,
         'DEFAULT_TIMEOUT': 180,
-    },
-    'high': {
-        'HOST': 'localhost',
-        'PORT': 6379,
-        'DB': 0,
-        'DEFAULT_TIMEOUT': 180,
-    },
-    'default': {
-        'HOST': 'localhost',
-        'PORT': 6379,
-        'DB': 0,
-        'DEFAULT_TIMEOUT': 180,
-    },
-    'low': {
-        'HOST': 'localhost',
-        'PORT': 6379,
-        'DB': 0,
-        'DEFAULT_TIMEOUT': 180,
-    },
+    }
+    for queue_name in ('critical', 'high', 'default', 'low')
 }
 
 # How long to keep failed RQ jobs (in seconds); default is 30 days
