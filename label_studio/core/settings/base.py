@@ -157,6 +157,24 @@ if DATA_ROOT_DIR:
 # Fernet URL-safe base64 key for data source credential encryption (see data_sources.models.get_encryption_key)
 DATA_SOURCE_ENCRYPTION_KEY = get_env('DATA_SOURCE_ENCRYPTION_KEY', None)
 
+# Global BlackHole BIM conversion service. Credentials stay server-side and are
+# intentionally empty unless supplied by the deployment environment.
+BLACKHOLE_BASE_URL = (get_env('BLACKHOLE_BASE_URL', '') or '').rstrip('/')
+BLACKHOLE_AUTH_MODE = (get_env('BLACKHOLE_AUTH_MODE', 'account') or 'account').strip().lower()
+BLACKHOLE_USERNAME = get_env('BLACKHOLE_USERNAME', '') or ''
+BLACKHOLE_PASSWORD = get_env('BLACKHOLE_PASSWORD', '') or ''
+BLACKHOLE_CLIENT_ID = get_env('BLACKHOLE_CLIENT_ID', '') or ''
+BLACKHOLE_SECRET_KEY = get_env('BLACKHOLE_SECRET_KEY', '') or ''
+BLACKHOLE_USER_ID = get_env('BLACKHOLE_USER_ID', '') or ''
+BLACKHOLE_PROJECT_ID = get_env('BLACKHOLE_PROJECT_ID', '') or ''
+BLACKHOLE_MODEL_FOLDER_ID = get_env('BLACKHOLE_MODEL_FOLDER_ID', '') or ''
+BLACKHOLE_CHUNK_SIZE = int(get_env('BLACKHOLE_CHUNK_SIZE', 20 * 1024 * 1024))
+BLACKHOLE_REQUEST_TIMEOUT_SECONDS = int(get_env('BLACKHOLE_REQUEST_TIMEOUT_SECONDS', 120))
+BLACKHOLE_SOURCE_TIMEOUT_SECONDS = int(get_env('BLACKHOLE_SOURCE_TIMEOUT_SECONDS', 60))
+BLACKHOLE_TOKEN_TTL_SECONDS = int(get_env('BLACKHOLE_TOKEN_TTL_SECONDS', 3600))
+BLACKHOLE_CONVERT_POLL_SECONDS = int(get_env('BLACKHOLE_CONVERT_POLL_SECONDS', 5))
+BLACKHOLE_CONVERT_TIMEOUT_SECONDS = int(get_env('BLACKHOLE_CONVERT_TIMEOUT_SECONDS', 3600))
+
 # This indicates whether the code is running in a Continuous Integration environment.
 CI = get_bool_env('CI', False)
 
@@ -379,8 +397,8 @@ TEMPLATES = [
     }
 ]
 
-# OSS version does not support Redis
-REDIS_ENABLED = False
+# Redis remains opt-in, but BIM conversion can require it for background work.
+REDIS_ENABLED = get_bool_env('REDIS_ENABLED', False)
 
 # RQ
 RQ_QUEUES = {

@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import mimetypes
+import shutil
 import uuid
 import time
 import re
@@ -25,7 +26,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated
-from .models import DataSource, DataSourceFile, BusinessScenario, BusinessScenarioEditLock
+from .models import BimPreviewAsset, DataSource, DataSourceFile, BusinessScenario, BusinessScenarioEditLock
 from .serializers import (
     DataSourceSerializer,
     DataSourceListSerializer,
@@ -63,11 +64,133 @@ from .image_variants import (
     resolve_image_path_for_mode,
 )
 from core.redis import start_job_async_or_sync
+from .bim_preview.blackhole import BlackHoleError, get_blackhole_client
+from .bim_preview.jobs import enqueue_bim_preview_asset
+from .bim_preview.service import asset_payload, prepare_asset
 
 logger = logging.getLogger(__name__)
 SCENARIO_EDIT_LOCK_TTL_SECONDS = 120
 SCENARIO_EDIT_LOCK_ROW_KEY = 'business_scenarios'
 POINT_CLOUD_SUFFIXES = {'xyz', 'pts', 'ply', 'pcd', 'las', 'laz'}
+
+
+def _get_accessible_bim_asset(asset_id, user):
+    asset = BimPreviewAsset.objects.select_related('data_source').filter(id=asset_id).first()
+    if not asset or not asset.data_source or not asset.data_source.has_permission(user):
+        return None
+    return asset
+
+
+class BimPreviewPrepareAPI(APIView):
+    permission_required = ViewClassPermission(POST=all_permissions.projects_view)
+
+    def post(self, request):
+        data_source_id = request.data.get('data_source_id')
+        source_path = str(request.data.get('source_path') or '').strip()
+        if not data_source_id or not source_path:
+            return Response(
+                {'error': 'data_source_id 和 source_path 为必填项'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        data_source = DataSource.objects.filter(id=data_source_id).first()
+        if not data_source or not data_source.has_permission(request.user):
+            return Response({'error': '数据源不存在'}, status=status.HTTP_404_NOT_FOUND)
+        if data_source.data_structure != DataSource.DataStructure.BIM_MODEL:
+            return Response({'error': '该数据源不是 BIM 类型'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            asset, action = prepare_asset(data_source, source_path)
+            if action in {'upload', 'reconvert'}:
+                if not enqueue_bim_preview_asset(asset.id, asset.source_fingerprint, action):
+                    message = 'BIM 预览后台任务需要启用 Redis/RQ'
+                    BimPreviewAsset.objects.filter(id=asset.id).update(
+                        status=BimPreviewAsset.Status.FAILED,
+                        progress=0,
+                        error_message=message,
+                        updated_at=timezone.now(),
+                    )
+                    asset.refresh_from_db()
+                    return Response(asset_payload(asset), status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            response_status = status.HTTP_200_OK if action == 'reuse' else status.HTTP_202_ACCEPTED
+            return Response(asset_payload(asset), status=response_status)
+        except (ValueError, FileNotFoundError, ValidationError) as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception('Failed to prepare BIM preview')
+            return Response({'error': 'BIM 预览准备失败'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class BimPreviewStatusAPI(APIView):
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def get(self, request, asset_id):
+        asset = _get_accessible_bim_asset(asset_id, request.user)
+        if not asset:
+            return Response({'error': '预览资产不存在'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(asset_payload(asset))
+
+
+class BimPreviewInfoAPI(APIView):
+    permission_required = ViewClassPermission(GET=all_permissions.projects_view)
+
+    def get(self, request, asset_id):
+        asset = _get_accessible_bim_asset(asset_id, request.user)
+        if not asset:
+            return Response({'error': '预览资产不存在'}, status=status.HTTP_404_NOT_FOUND)
+        if asset.status != BimPreviewAsset.Status.READY or not asset.blackhole_dataset_id:
+            return Response({'error': 'BIM 模型尚未转换完成'}, status=status.HTTP_409_CONFLICT)
+        try:
+            dataset = get_blackhole_client().get_preview_info(asset.blackhole_dataset_id)
+        except BlackHoleError:
+            logger.exception('Failed to get BlackHole preview info for asset %s', asset.id)
+            return Response({'error': '获取 BIM 模型预览参数失败'}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(
+            {
+                'asset_id': asset.id,
+                'file_name': Path(asset.source_path).name or 'BIM 模型',
+                # Keep the complete object from viewDataSetModel. In particular,
+                # resourcesAddress must not be trimmed or rewritten.
+                'data_set': dataset,
+            }
+        )
+
+
+class TemporaryDataSourceCleanupAPI(APIView):
+    # Cleanup is part of the create flow; ownership and temporary-state checks
+    # below keep it narrower than the normal data-source delete permission.
+    permission_required = ViewClassPermission(DELETE=all_permissions.projects_create)
+
+    def delete(self, request, source_id):
+        upload_directory = None
+        with transaction.atomic():
+            data_source = DataSource.objects.select_for_update().filter(id=source_id).first()
+            if not data_source or not data_source.has_permission(request.user):
+                return Response({'error': '数据源不存在'}, status=status.HTTP_404_NOT_FOUND)
+            if data_source.created_by_id != request.user.id and not getattr(request.user, 'is_superuser', False):
+                return Response({'error': '数据源不存在'}, status=status.HTTP_404_NOT_FOUND)
+            if not data_source.is_temporary:
+                return Response({'error': '只能清理预览创建的临时数据源'}, status=status.HTTP_409_CONFLICT)
+            if data_source.datasets.exists():
+                return Response({'error': '临时数据源已被数据集使用，不能清理'}, status=status.HTTP_409_CONFLICT)
+
+            if data_source.storage_type == DataSource.StorageType.CLIENT:
+                upload_root = (Path(settings.DATA_ROOT_DIR) / 'data-sources').resolve()
+                candidate = (upload_root / str(data_source.id)).resolve()
+                if candidate.parent == upload_root:
+                    upload_directory = candidate
+
+            BimPreviewAsset.objects.filter(data_source=data_source).update(
+                status=BimPreviewAsset.Status.CLEANUP_PENDING,
+                updated_at=timezone.now(),
+            )
+            data_source.delete()
+
+        if upload_directory and upload_directory.is_dir():
+            try:
+                shutil.rmtree(upload_directory)
+            except OSError:
+                logger.warning('Failed to remove temporary data source directory %s', upload_directory, exc_info=True)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 def _check_admin_permission(user):
@@ -388,6 +511,10 @@ class DataSourceViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         """Filter queryset based on user permissions and search"""
         queryset = DataSource.objects.all()
+
+        # Preview-only records are internal wizard state and must not appear in the catalog.
+        if self.action == 'list':
+            queryset = queryset.filter(is_temporary=False)
         
         # Search by name or code
         search = self.request.query_params.get('search', '')
@@ -456,6 +583,16 @@ class DataSourceViewSet(viewsets.ModelViewSet):
 
         queryset = filter_created_by_queryset_for_project_admin(queryset, self.request.user)
         return queryset.order_by('-created_at')
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        # Preserve upstream identifiers after the source row is removed so a
+        # cleanup worker can delete the corresponding BlackHole assets later.
+        BimPreviewAsset.objects.filter(data_source=instance).update(
+            status=BimPreviewAsset.Status.CLEANUP_PENDING,
+            updated_at=timezone.now(),
+        )
+        instance.delete()
 
     def perform_create(self, serializer):
         with transaction.atomic():
@@ -1103,8 +1240,14 @@ class DataSourceViewSet(viewsets.ModelViewSet):
         ids = request.data.get('ids', [])
         if not ids:
             return Response({'error': '请提供数据源ID列表'}, status=status.HTTP_400_BAD_REQUEST)
-        
-        deleted_count = DataSource.objects.filter(id__in=ids).delete()[0]
+
+        with transaction.atomic():
+            sources = DataSource.objects.filter(id__in=ids)
+            BimPreviewAsset.objects.filter(data_source__in=sources).update(
+                status=BimPreviewAsset.Status.CLEANUP_PENDING,
+                updated_at=timezone.now(),
+            )
+            deleted_count = sources.delete()[0]
         return Response({
             'success': True,
             'deleted_count': deleted_count,

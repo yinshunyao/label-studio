@@ -414,7 +414,7 @@ def _load_bim_model_sample(data_source):
     )
 
     preview_hints = {
-        'viewer_adapter': 'bim-viewer-iframe',
+        'viewer_adapter': 'blackhole-bim-preview',
         'mode': 'readonly',
         'supported_formats': [ext.lstrip('.') for ext in sorted(BIM_MODEL_FILE_EXTENSIONS)],
     }

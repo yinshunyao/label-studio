@@ -43,6 +43,10 @@ label_studio/core/export
 
 label_studio/core/static_build
 label_studio/core/static
+!label_studio/core/static/
+label_studio/core/static/*
+!label_studio/core/static/blackhole-sdk/
+!label_studio/core/static/blackhole-sdk/**
 label_studio/core/version_.py
 label_studio/core/core
 

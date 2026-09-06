@@ -107,17 +107,6 @@ export const buildDataSourceFilePreviewApiUrl = ({ path, storageType = "local", 
   return `${base}/api/data-sources/files/preview?${params.toString()}`;
 };
 
-export const buildBimViewerUrl = (modelSourceUrl) => {
-  const resolvedSource = modelSourceUrl || "";
-  if (!resolvedSource) return "";
-
-  const hostname = window.APP_SETTINGS?.hostname || window.location.origin;
-  const viewerUrl = new URL("/static/bim-viewer/view.html", hostname);
-  viewerUrl.searchParams.set("url", resolvedSource);
-  viewerUrl.searchParams.set("viewer_version", "20260701_toolbar_fix");
-  return viewerUrl.toString();
-};
-
 export const buildDataSourcePreviewPageUrl = ({ path, storageType = "local", dataSourceId = "" } = {}) => {
   if (!path) return "";
 

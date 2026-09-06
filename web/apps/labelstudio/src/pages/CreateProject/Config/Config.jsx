@@ -43,7 +43,7 @@ const generateSampleTaskFromConfig = (config, sampleImage = "") => {
       image: sampleImage || "/static/samples/sample.jpg",
       audio: "https://upload.wikimedia.org/wikipedia/commons/9/9d/Bach_-_Cello_Suite_no._1_in_G_major,_BWV_1007_-_I._Pr%C3%A9lude.ogg",
       video: "",
-      bim: "/static/bim-viewer/assets/models/haus.ifc",
+      bim: "",
       text: "这是一段示例文本，用于演示标注界面。",
       hypertext: "<p>这是一段示例 HTML 文本</p>",
     };

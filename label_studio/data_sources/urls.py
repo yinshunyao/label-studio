@@ -22,6 +22,26 @@ urlpatterns = [
     ),
     path('api/data-sources/sources/<pk>/upload/', api.DataSourceFileUploadAPI.as_view(), name='data-source-upload'),
     path('api/data-sources/files/preview/', api.DataSourceFilePreviewAPI.as_view(), name='data-source-file-preview'),
+    path(
+        'api/data-sources/bim-preview/prepare/',
+        api.BimPreviewPrepareAPI.as_view(),
+        name='bim-preview-prepare',
+    ),
+    path(
+        'api/data-sources/bim-preview/assets/<int:asset_id>/',
+        api.BimPreviewStatusAPI.as_view(),
+        name='bim-preview-status',
+    ),
+    path(
+        'api/data-sources/bim-preview/assets/<int:asset_id>/info/',
+        api.BimPreviewInfoAPI.as_view(),
+        name='bim-preview-info',
+    ),
+    path(
+        'api/data-sources/sources/<int:source_id>/temporary/',
+        api.TemporaryDataSourceCleanupAPI.as_view(),
+        name='temporary-data-source-cleanup',
+    ),
     path('api/data-sources/files/point-cloud-meta/', api.DataSourcePointCloudMetaAPI.as_view(), name='data-source-point-cloud-meta'),
 ]
 

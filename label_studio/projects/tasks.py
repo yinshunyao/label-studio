@@ -1314,6 +1314,12 @@ def build_task_data_from_file(project: Project, file_info: Dict[str, Any], data_
         'data_file': file_url
     }
 
+    if data_structure == 'bim_model':
+        # The viewer needs the platform asset identity, not only a resolved media URL.
+        # Keep the original storage URI so the backend can fingerprint the source file.
+        task_data['bim_data_source_id'] = getattr(data_source, 'id', None)
+        task_data['bim_source_path'] = file_url
+
     # 补齐媒体/时间序列字段，确保模板 value="$audio|$image|$video|$csv|$timeseriesUrl" 命中任务数据
     for key in _infer_task_data_keys(file_info, data_source):
         task_data[key] = file_url

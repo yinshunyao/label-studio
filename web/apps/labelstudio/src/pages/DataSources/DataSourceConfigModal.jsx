@@ -4,7 +4,7 @@ import { cn } from "../../utils/bem";
 import { Input, TextArea } from "../../components/Form";
 import { ApiContext } from "../../providers/ApiProvider";
 import { IconUpload, IconFileUpload } from "@humansignal/icons";
-import { buildDataSourcePreviewPageUrl } from "./filePreviewUtils";
+import { buildDataSourcePreviewPageUrl, inferSuffixFromSourceUrl, isBimModelSuffix } from "./filePreviewUtils";
 import "./DataSourceConfigModal.scss";
 
 const rootClass = cn("data-source-config-modal");
@@ -177,7 +177,6 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const [allPreviewFiles, setAllPreviewFiles] = useState([]); // 所有文件数据
   const [displayedFiles, setDisplayedFiles] = useState([]); // 当前显示的文件（分页）
   const [loadingPreview, setLoadingPreview] = useState(false);
-  const [previewNeedsDraft, setPreviewNeedsDraft] = useState(false); // SFTP/FTP/MinIO 新建时需先保存草稿才能预览
   const [governancePreviewError, setGovernancePreviewError] = useState("");
   const [apiExampleBody, setApiExampleBody] = useState(null);
   const [loadingApiExample, setLoadingApiExample] = useState(false);
@@ -205,6 +204,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   const dropzoneRef = useRef(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [tempDataSourceId, setTempDataSourceId] = useState(null); // 临时数据源ID（用于新建模式）
+  const tempDataSourcePromiseRef = useRef(null);
   const dataStructureManualRef = useRef(false);
   const fileFilterManualRef = useRef(false);
 
@@ -983,10 +983,88 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
     return fallback;
   };
 
+  const ensureTemporaryDataSource = async () => {
+    if (isEditMode) return dataSource?.id;
+    if (tempDataSourcePromiseRef.current) return tempDataSourcePromiseRef.current;
+    if (!formData.name || !formData.code || !formData.data_structure) {
+      throw new Error("请先完成数据源基本信息");
+    }
+
+    tempDataSourcePromiseRef.current = (async () => {
+      const connectionConfig = {
+        ...(formData.connection_config || {}),
+        ...(formData.storage_type === "client" ? { uploaded_files: uploadedFiles } : {}),
+        publish_now: false,
+      };
+      if (tempDataSourceId) {
+        await api.callApi("dataSourceUpdate", {
+          params: { id: tempDataSourceId },
+          body: {
+            name: formData.name,
+            description: formData.description || "",
+            category: inferCategoryByDataStructure(formData.data_structure),
+            group: formData.group || "general",
+            business_scenario_ids: formData.business_scenario_ids || [],
+            storage_type: formData.storage_type,
+            data_structure: formData.data_structure,
+            connection_config: connectionConfig,
+            is_temporary: true,
+          },
+        });
+        return tempDataSourceId;
+      }
+
+      const uniqueSuffix = `${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
+      const result = await api.callApi("dataSourceCreate", {
+        body: {
+          name: `${formData.name.slice(0, 240)}（预览中）`,
+          code: `${formData.code.slice(0, 70)}__preview_${uniqueSuffix}`,
+          description: formData.description || "",
+          category: inferCategoryByDataStructure(formData.data_structure),
+          group: formData.group || "general",
+          business_scenario_ids: formData.business_scenario_ids || [],
+          storage_type: formData.storage_type,
+          data_structure: formData.data_structure,
+          connection_config: connectionConfig,
+          is_temporary: true,
+        },
+      });
+      const sourceId = result?.id || result?.response?.id;
+      if (!sourceId) throw new Error("创建预览所需的临时数据源失败");
+      setTempDataSourceId(sourceId);
+      return sourceId;
+    })();
+
+    try {
+      return await tempDataSourcePromiseRef.current;
+    } finally {
+      tempDataSourcePromiseRef.current = null;
+    }
+  };
+
+  const handleClose = async () => {
+    let sourceId = !isEditMode ? tempDataSourceId : null;
+    if (!sourceId && tempDataSourcePromiseRef.current) {
+      try {
+        sourceId = await tempDataSourcePromiseRef.current;
+      } catch {
+        sourceId = null;
+      }
+    }
+    setTempDataSourceId(null);
+    if (sourceId) {
+      try {
+        await api.callApi("dataSourceTemporaryCleanup", { params: { id: sourceId } });
+      } catch (error) {
+        console.warn("清理临时数据源失败，将由后端保留为待清理记录:", error);
+      }
+    }
+    onClose();
+  };
+
   // 加载文件预览。optionalPath: 仅 local 存储时有效；undefined=用当前路径，null=数据源根，string=指定路径；传入时会更新 previewCurrentPath
   const loadPreview = async (optionalPath) => {
     setLoadingPreview(true);
-    setPreviewNeedsDraft(false);
     try {
       const config = formData.connection_config || {};
 
@@ -1100,14 +1178,12 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
             },
           });
         } else {
-          const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+          const dataSourceId = isEditMode ? dataSource?.id : (tempDataSourceId || await ensureTemporaryDataSource());
           if (!dataSourceId) {
-            // 新建数据源尚未保存草稿，MinIO/SFTP/FTP 必须有数据源 ID 才能发起预览请求
             setAllPreviewFiles([]);
             setDisplayedFiles([]);
             setPreviewFiles([]);
             setHasMore(false);
-            setPreviewNeedsDraft(true);
             setLoadingPreview(false);
             return;
           }
@@ -1304,50 +1380,14 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       
       // 如果是新建模式，先创建数据源（草稿）获取ID
       if (!isEditMode) {
-        // 检查是否已有临时数据源ID
-        if (!tempDataSourceId) {
-          // 验证基本信息是否已填写
-          if (!formData.name || !formData.code || !formData.data_structure) {
-            setUploadErrors(["请先完成步骤1的基本信息填写"]);
-            setUploading(false);
-            return;
-          }
-          
-          // 创建临时数据源（草稿状态）
-          const tempDataSourceData = {
-            name: formData.name,
-            code: formData.code,
-            description: formData.description || "",
-            category: inferCategoryByDataStructure(formData.data_structure),
-            group: formData.group || "general",
-            business_scenario_ids: formData.business_scenario_ids || [],
-            storage_type: "client",
-            data_structure: formData.data_structure || "media",
-            connection_config: {
-              server_path: "", // 上传后会设置
-              uploaded_files: [],
-            },
-          };
-          
-          try {
-            const result = await api.callApi("dataSourceCreate", {
-              body: tempDataSourceData,
-            });
-            dataSourceId = result?.id || result?.response?.id;
-            if (!dataSourceId && result?.response) {
-              dataSourceId = result.response.id;
-            }
-            setTempDataSourceId(dataSourceId);
-            console.log("创建临时数据源成功，ID:", dataSourceId);
-          } catch (error) {
-            console.error("创建临时数据源失败:", error);
-            const errorMsg = error?.response?.error || error?.message || "未知错误";
-            setUploadErrors([`创建临时数据源失败: ${errorMsg}`]);
-            setUploading(false);
-            return;
-          }
-        } else {
-          dataSourceId = tempDataSourceId;
+        try {
+          dataSourceId = await ensureTemporaryDataSource();
+        } catch (error) {
+          console.error("创建临时数据源失败:", error);
+          const errorMsg = error?.response?.error || error?.message || "未知错误";
+          setUploadErrors([`创建临时数据源失败: ${errorMsg}`]);
+          setUploading(false);
+          return;
         }
       } else {
         // 编辑模式，使用现有数据源ID
@@ -1459,7 +1499,8 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
   };
 
   // 预览文件（新窗口打开）
-  const handlePreviewFile = (file) => {
+  const handlePreviewFile = async (file) => {
+    let reservedPreviewWindow = null;
     const openPreviewPage = (path, storageType = "local", dataSourceId = "") => {
       if (!path) {
         toast?.show({
@@ -1473,8 +1514,31 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         storageType,
         dataSourceId,
       });
-      window.open(previewPageUrl, "_blank");
+      if (reservedPreviewWindow && !reservedPreviewWindow.closed) {
+        reservedPreviewWindow.location.assign(previewPageUrl);
+      } else {
+        window.open(previewPageUrl, "_blank");
+      }
     };
+
+    const rawPreviewPath = file.relative_path || file.path || file.url || file.name || "";
+    const isBimPreview =
+      formData.data_structure === "bim_model" && isBimModelSuffix(inferSuffixFromSourceUrl(rawPreviewPath));
+    let activeDataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+    if (isBimPreview && !activeDataSourceId) {
+      // Reserve the tab synchronously so the async temporary-source request is not blocked as a popup.
+      reservedPreviewWindow = window.open("about:blank", "_blank");
+      try {
+        activeDataSourceId = await ensureTemporaryDataSource();
+      } catch (error) {
+        reservedPreviewWindow?.close();
+        toast?.show({
+          message: extractErrorMessage(error, "创建 BIM 预览上下文失败"),
+          type: ToastType.error,
+        });
+        return;
+      }
+    }
 
     if (formData.storage_type === "local") {
       // 优先使用 relative_path，如果没有则尝试构建路径
@@ -1483,7 +1547,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         file.path ||
         (file.name ? `${formData.connection_config?.server_path || ""}/${file.name}`.replace(/^\/+/, "") : "");
 
-      openPreviewPage(filePath, "local");
+      openPreviewPage(filePath, "local", activeDataSourceId);
     } else if (formData.storage_type === "client") {
       // 客户端上传：须采用标准本地文件格式 local-storage://data-sources/{id}/xxx
       const rawPath = file.relative_path || file.path || file.name;
@@ -1495,10 +1559,10 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         return;
       }
       const pathForApi = rawPath.startsWith("local-storage://") ? rawPath : `local-storage://${rawPath}`;
-      const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+      const dataSourceId = activeDataSourceId;
       openPreviewPage(pathForApi, "client", dataSourceId);
     } else if (formData.storage_type === "minio") {
-      const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+      const dataSourceId = activeDataSourceId;
       if (!dataSourceId) {
         toast?.show({
           message: "请先保存数据源草稿后再预览 MinIO 文件",
@@ -1539,7 +1603,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
       const pathForApi = `minio-storage://${dataSourceId}/${normalizedObjectPath}`;
       openPreviewPage(pathForApi, "minio", dataSourceId);
     } else if (formData.storage_type === "sftp" || formData.storage_type === "ftp") {
-      const dataSourceId = isEditMode ? dataSource?.id : tempDataSourceId;
+      const dataSourceId = activeDataSourceId;
       if (!dataSourceId) {
         toast?.show({
           message: `请先保存数据源草稿后再预览 ${formData.storage_type.toUpperCase()} 文件`,
@@ -1588,7 +1652,11 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         });
         return;
       }
-      window.open(url, "_blank");
+      if (isBimPreview) {
+        openPreviewPage(url, "governance_platform", activeDataSourceId);
+      } else {
+        window.open(url, "_blank");
+      }
     } else {
       toast?.show({
         message: "文件预览功能仅支持本地存储、MinIO、SFTP、FTP、客户端上传和数据治理平台",
@@ -1608,28 +1676,29 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
 
     setSaving(true);
     try {
-      // 如果是客户端上传类型且是新建模式，需要更新临时数据源
-      if (formData.storage_type === "client" && !isEditMode && tempDataSourceId) {
+      // 预览阶段已建立临时记录时，将其转为正式草稿，避免重复创建。
+      if (!isEditMode && tempDataSourceId) {
+        const draftConnectionConfig = {
+          ...(formData.connection_config || {}),
+          ...(isNetworkStorage(formData.storage_type)
+            ? { preview_path: previewCurrentPath || "" }
+            : {}),
+          ...(formData.storage_type === "client"
+            ? {
+                uploaded_files: uploadedFiles,
+                server_path: formData.connection_config?.server_path || `data-sources/${tempDataSourceId}`,
+              }
+            : {}),
+          publish_now: false,
+        };
         const saveData = {
           ...formData,
+          is_temporary: false,
           category: inferCategoryByDataStructure(formData.data_structure),
-          connection_config: {
-            ...formData.connection_config,
-            uploaded_files: uploadedFiles,
-            server_path: formData.connection_config?.server_path || `data-sources/${tempDataSourceId}`,
-            publish_now: false,
-          },
+          connection_config: draftConnectionConfig,
         };
-        await api.callApi("dataSourceUpdate", {
-          params: { id: tempDataSourceId },
-          body: saveData,
-        });
-        // 已存在记录，传 id 让父级走更新逻辑，避免 dataSourceCreate 报「数据源编号已存在」
-        await onSave({
-          ...formData,
-          id: tempDataSourceId,
-          category: inferCategoryByDataStructure(formData.data_structure),
-        });
+        // 已存在记录，传 id 让父级只更新一次，避免重复请求和编号冲突。
+        await onSave({ ...saveData, id: tempDataSourceId });
       } else {
         const draftConnectionConfig = {
           ...(formData.connection_config || {}),
@@ -1640,10 +1709,12 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         };
         await onSave({
           ...formData,
+          is_temporary: false,
           category: inferCategoryByDataStructure(formData.data_structure),
           connection_config: draftConnectionConfig,
         });
       }
+      setTempDataSourceId(null);
     } catch (error) {
       console.error("Failed to save draft:", error);
       toast?.show({
@@ -1723,27 +1794,26 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
         connectionConfig.server_path = `data-sources/${tempDataSourceId}`;
       }
 
-      if (formData.storage_type === "client" && !isEditMode && tempDataSourceId) {
+      if (!isEditMode && tempDataSourceId) {
         const saveData = {
           ...formData,
+          is_temporary: false,
           category: inferCategoryByDataStructure(formData.data_structure),
           data_structure: formData.data_structure || "media",
           connection_config: connectionConfig,
         };
-        await api.callApi("dataSourceUpdate", {
-          params: { id: tempDataSourceId },
-          body: saveData,
-        });
         await onSave({ ...saveData, id: tempDataSourceId });
       } else {
         const saveData = {
           ...formData,
+          is_temporary: false,
           category: inferCategoryByDataStructure(formData.data_structure),
           data_structure: formData.data_structure || "media",
           connection_config: connectionConfig,
         };
         await onSave(saveData);
       }
+      setTempDataSourceId(null);
       toast?.show({
         message: "已提交，后台正在处理文件，可返回数据源列表查看状态",
         type: ToastType.success,
@@ -2869,9 +2939,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
               <Typography variant="body2">
                 {formData.storage_type === "client"
                   ? "暂无文件，请在步骤3中上传文件"
-                  : previewNeedsDraft
-                    ? `${formData.storage_type === "sftp" ? "SFTP" : formData.storage_type === "ftp" ? "FTP" : "MinIO"} 预览需要先保存草稿以建立数据源，请点击"保存草稿"后再查看`
-                    : "暂无文件或连接失败，请检查连接配置"}
+                  : "暂无文件或连接失败，请检查连接配置"}
               </Typography>
             </div>
           )}
@@ -3138,7 +3206,7 @@ export const DataSourceConfigModal = ({ dataSource, onClose, onSave, open = true
           <div className={rootClass.elem("sidebar").toClassName()}>
             {/* 返回数据源列表按钮 */}
             <div className={rootClass.elem("sidebar-header").toClassName()}>
-              <Button onClick={onClose} look="outlined" size="small" className={rootClass.elem("back-btn")}>
+              <Button onClick={handleClose} look="outlined" size="small" className={rootClass.elem("back-btn")}>
                 返回数据源列表
               </Button>
             </div>

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { BimPreview } from "@humansignal/app-common";
 import { Typography } from "@humansignal/ui";
 import { cn } from "../../utils/bem";
 import {
-  buildBimViewerUrl,
   buildDataSourceFilePreviewApiUrl,
   inferStorageContext,
   inferSuffixFromSourceUrl,
@@ -113,7 +113,6 @@ export const FilePreview = () => {
         dataSourceId: storageContext.dataSourceId,
       })
     : "";
-  const bimViewerUrl = isBimModelFile ? buildBimViewerUrl(previewUrl) : "";
 
   useEffect(() => {
     // 设置页面标题
@@ -335,16 +334,13 @@ export const FilePreview = () => {
 
   return (
     <div className={rootClass}>
-      <div className={rootClass.elem("header")}>
-        <Typography variant="h4">预览</Typography>
-      </div>
       <div className={rootClass.elem("content")}>
-        {loading && (
+        {loading && !isBimModelFile && (
           <div className={rootClass.elem("loading")}>
             <Typography variant="body1">加载中...</Typography>
           </div>
         )}
-        {error && (
+        {error && !isBimModelFile && (
           <div className={rootClass.elem("error")}>
             <Typography variant="body1">{error}</Typography>
           </div>
@@ -408,20 +404,18 @@ export const FilePreview = () => {
             )}
           </div>
         ) : isBimModelFile ? (
-          <iframe
-            src={bimViewerUrl}
-            title="BIM 模型预览"
-            onLoad={handlePreviewLoad}
-            className={rootClass.elem("bim-viewer")}
-            style={{
-              display: loading || error ? "none" : "block",
-              width: "100%",
-              height: "760px",
-              border: "1px solid #e5e7eb",
-              borderRadius: 8,
-              background: "#0f172a",
-            }}
-          />
+          storageContext.dataSourceId ? (
+            <BimPreview
+              dataSourceId={storageContext.dataSourceId}
+              sourcePath={storageContext.path}
+              height={760}
+              className={rootClass.elem("bim-viewer")}
+            />
+          ) : (
+            <div className={rootClass.elem("error")}>
+              <Typography variant="body1">BIM 预览缺少数据源标识，请从数据源或标注任务中重新打开</Typography>
+            </div>
+          )
         ) : isVideoFile ? (
           <video
             src={previewUrl}

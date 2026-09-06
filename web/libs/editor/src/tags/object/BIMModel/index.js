@@ -1,4 +1,4 @@
-import React from "react";
+import { BimPreview, resolveBimPreviewSource } from "@humansignal/app-common";
 import { inject, observer } from "mobx-react";
 import { types } from "mobx-state-tree";
 
@@ -7,21 +7,7 @@ import Registry from "../../../core/Registry";
 import { AnnotationMixin } from "../../../mixins/AnnotationMixin";
 import ProcessAttrsMixin from "../../../mixins/ProcessAttrs";
 import { parseValue } from "../../../utils/data";
-import { resolveLocalStorageURL } from "../../../utils/utilities";
 import Base from "../Base";
-
-const resolveViewerUrl = (sourceUrl) => {
-  const resolvedSource = resolveLocalStorageURL(sourceUrl || "");
-  if (!resolvedSource) return "";
-
-  const hostname = window.APP_SETTINGS?.hostname || window.location.origin;
-  const viewerUrl = new URL("/static/bim-viewer/view.html", hostname);
-
-  viewerUrl.searchParams.set("url", resolvedSource);
-  viewerUrl.searchParams.set("viewer_version", "20260701_toolbar_fix");
-
-  return viewerUrl.toString();
-};
 
 const Model = types
   .model({
@@ -30,11 +16,6 @@ const Model = types
     _value: types.optional(types.string, ""),
     height: types.optional(types.string, "760px"),
   })
-  .views((self) => ({
-    get viewerUrl() {
-      return resolveViewerUrl(self._value);
-    },
-  }))
   .actions((self) => ({
     updateValue(store) {
       const value = parseValue(self.value, store.task.dataObj);
@@ -45,22 +26,17 @@ const Model = types
 const BIMModelModel = types.compose("BIMModelModel", Base, ProcessAttrsMixin, AnnotationMixin, Model);
 
 const HtxBIMModel = inject("store")(
-  observer(({ item }) => {
-    const viewerUrl = item.viewerUrl;
+  observer(({ item, store }) => {
+    const taskData = store?.task?.dataObj || {};
+    const previewSource = resolveBimPreviewSource(taskData.bim_source_path || item._value, taskData.bim_data_source_id);
 
     return (
       <ObjectTag item={item}>
-        {viewerUrl ? (
-          <iframe
-            src={viewerUrl}
-            title={item.name || "bim-model-viewer"}
-            style={{
-              width: "100%",
-              height: item.height || "760px",
-              border: "1px solid #e5e7eb",
-              borderRadius: 8,
-              background: "#0f172a",
-            }}
+        {previewSource ? (
+          <BimPreview
+            dataSourceId={previewSource.dataSourceId}
+            sourcePath={previewSource.sourcePath}
+            height={item.height || "760px"}
           />
         ) : (
           <div
@@ -75,7 +51,7 @@ const HtxBIMModel = inject("store")(
               color: "#64748b",
             }}
           >
-            BIM 模型地址未提供
+            BIM 模型缺少数据源或文件路径
           </div>
         )}
       </ObjectTag>

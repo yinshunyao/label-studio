@@ -238,6 +238,11 @@ class DataSource(models.Model):
         help_text='连接测试状态'
     )
     is_enabled = models.BooleanField(_('是否启用'), default=False, help_text='数据源是否启用，只有连接测试通过后才能启用')
+    is_temporary = models.BooleanField(
+        _('是否临时数据源'),
+        default=False,
+        help_text='仅用于创建流程中的文件预览，正式保存后置为否',
+    )
     enable_status = models.CharField(
         _('启用状态'),
         max_length=20,
@@ -449,6 +454,53 @@ class DataSourceFile(models.Model):
     
     def __str__(self):
         return f'{self.data_source.name} - {self.relative_path}'
+
+
+class BimPreviewAsset(models.Model):
+    """BlackHole conversion state for one file inside one data source."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', _('等待处理')
+        UPLOADING = 'uploading', _('上传中')
+        CONVERTING = 'converting', _('转换中')
+        READY = 'ready', _('可预览')
+        FAILED = 'failed', _('处理失败')
+        CLEANUP_PENDING = 'cleanup_pending', _('等待清理')
+
+    data_source = models.ForeignKey(
+        DataSource,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='bim_preview_assets',
+        help_text='来源数据源',
+    )
+    source_path = models.CharField(_('源文件路径'), max_length=1000)
+    source_fingerprint = models.CharField(_('源文件版本指纹'), max_length=64, blank=True, default='')
+    source_size = models.BigIntegerField(_('源文件大小'), null=True, blank=True)
+    status = models.CharField(_('处理状态'), max_length=20, choices=Status.choices, default=Status.PENDING)
+    progress = models.PositiveSmallIntegerField(_('当前阶段进度'), default=0)
+    blackhole_file_id = models.CharField(_('黑洞文件ID'), max_length=255, blank=True, default='')
+    blackhole_dataset_id = models.CharField(_('黑洞数据集ID'), max_length=255, blank=True, default='')
+    error_message = models.TextField(_('错误信息'), blank=True, default='')
+    created_at = models.DateTimeField(_('创建时间'), auto_now_add=True)
+    updated_at = models.DateTimeField(_('更新时间'), auto_now=True)
+
+    class Meta:
+        db_table = 'bim_preview_assets'
+        verbose_name = _('BIM预览资产')
+        verbose_name_plural = _('BIM预览资产')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['data_source', 'source_path'],
+                name='uniq_bim_preview_source_file',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['data_source', 'status'], name='bim_asset_source_status_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.data_source_id or "deleted"}:{self.source_path}'
 
 
 class BusinessScenario(models.Model):
