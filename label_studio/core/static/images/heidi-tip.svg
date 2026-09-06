@@ -1,0 +1,20 @@
+<svg width="116" height="84" viewBox="0 0 116 84" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- 圆形边框：深红描边、内部透明 -->
+  <circle cx="58" cy="42" r="38" fill="none" stroke="#8B2500" stroke-width="2.5"/>
+  <!-- 建筑图标：山花 + 檐壁 + 六柱 + 基座，深红填充 -->
+  <g fill="#8B2500">
+    <!-- 山花（三角楣） -->
+    <path d="M48 30 L68 30 L58 22 Z"/>
+    <!-- 檐壁 -->
+    <rect x="46" y="30" width="24" height="2.5" rx="0.5"/>
+    <!-- 六柱 -->
+    <rect x="47.5" y="32.5" width="2.2" height="16"/>
+    <rect x="51.8" y="32.5" width="2.2" height="16"/>
+    <rect x="56.1" y="32.5" width="2.2" height="16"/>
+    <rect x="60.4" y="32.5" width="2.2" height="16"/>
+    <rect x="64.7" y="32.5" width="2.2" height="16"/>
+    <rect x="69" y="32.5" width="2.2" height="16"/>
+    <!-- 基座 -->
+    <rect x="44" y="48.5" width="28" height="4" rx="0.5"/>
+  </g>
+</svg>

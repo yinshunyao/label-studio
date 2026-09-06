@@ -25,6 +25,8 @@ venv/
 .autoenv
 .env
 .envrc
+.codex/
+AGENTS.md
 # web/static
 
 deploy/license.txt
