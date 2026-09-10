@@ -1,0 +1,41 @@
+{% load static %}
+{% load filters %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=0.9, shrink-to-fit=no">
+  <meta name="theme-color" content="#272727">
+  <title>标注系统</title>
+  <link href="/react-app/favicon.png" rel="icon" type="image/png"/>
+  <link href="/react-app/favicon.png" rel="shortcut icon" type="image/png"/>
+  <link href="{{ settings.FRONTEND_HOSTNAME }}/react-app/main.css?v={{ versions.backend.commit }}" rel="stylesheet">
+  <script>
+    function handleThemeColor() {
+      let themeColor = window.localStorage.getItem("preferred-color-scheme");
+      if (themeColor === "Auto") {
+        themeColor = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "Dark" : "Light";
+      } else if (!themeColor) {
+        themeColor = "Light";
+      }
+      document.documentElement.setAttribute("data-color-scheme", themeColor.toLowerCase());
+    }
+    handleThemeColor();
+  </script>
+</head>
+<body>
+<div class="app-wrapper"></div>
+<template id="main-content">
+  <main class="main"></main>
+</template>
+<template id="context-menu-left"></template>
+<template id="context-menu-right"></template>
+<div id="dynamic-content"></div>
+<script id="app-settings">
+  window.APP_SETTINGS = {{ app_settings|json_dumps_ensure_ascii|safe }};
+</script>
+<script src="{{ settings.FRONTEND_HOSTNAME }}/react-app/runtime.js?v={{ versions.backend.commit }}"></script>
+<script src="{{ settings.FRONTEND_HOSTNAME }}/react-app/vendor.js?v={{ versions.backend.commit }}"></script>
+<script src="{{ settings.FRONTEND_HOSTNAME }}/react-app/main.js?v={{ versions.backend.commit }}"></script>
+</body>
+</html>
