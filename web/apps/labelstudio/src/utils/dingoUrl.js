@@ -46,6 +46,87 @@ export function getDingoLogoutHref(fallback = "/logout") {
   return getDingoLogoutBridgeUrl() || fallback;
 }
 
+/** 相对路径或与当前页同源：生产 Nginx `/metric-api`，不探测。 */
+export function isDingoApiSameOrigin() {
+  const base = getDingoApiUrl();
+  if (!base) return true;
+  if (base.startsWith("/")) return true;
+  try {
+    return new URL(base, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 本机多端口探测 Dingo 是否在听。连接被拒绝 / 超时视为不可达。
+ * `no-cors`：只要对端有进程就会成功（opaque），不依赖 CORS。
+ */
+export async function probeDingoApiReachable(timeoutMs = 400) {
+  const base = getDingoApiUrl();
+  if (!base) return false;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    await fetch(base, {
+      method: "GET",
+      mode: "no-cors",
+      cache: "no-store",
+      credentials: "omit",
+      signal: ctrl.signal,
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 退出登录：生产同源直接进桥；本机 Dingo 未起则回退当前 origin 的 `/logout`。
+ * 回退必须用相对路径，避免 absoluteURL 把 HOSTNAME 拼到 8010/8080 错端口。
+ *
+ * HMR（8010）没有 Django 的 GET /logout：该路径会被 webpack 回退成 SPA 空白页。
+ * 无桥或桥不可达时改为 POST /api/auth/logout 再进登录页。
+ */
+export async function performSpaLogout() {
+  try {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: "{}",
+    });
+  } catch {
+    // 后端不可达仍离开已登录界面
+  }
+  if (typeof window !== "undefined") {
+    if (window.APP_SETTINGS) window.APP_SETTINGS.user = null;
+    window.location.replace("/user/login/");
+  }
+}
+
+export async function navigateLogout(event, _fallback = "/logout") {
+  event?.preventDefault?.();
+  event?.stopPropagation?.();
+  const bridge = getDingoLogoutBridgeUrl();
+  if (!bridge) {
+    await performSpaLogout();
+    return;
+  }
+  if (isDingoApiSameOrigin()) {
+    window.location.replace(bridge);
+    return;
+  }
+  const reachable = await probeDingoApiReachable();
+  if (reachable) {
+    window.location.replace(bridge);
+    return;
+  }
+  await performSpaLogout();
+}
+
 /**
  * 打开数衡工作台：携带 LS legacy token，由 Dingo 前端自动换票登录
  * @param {string} lsToken

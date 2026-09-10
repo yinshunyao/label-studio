@@ -246,11 +246,16 @@ function treeToModel(html: string, store: { task: { dataObj: Record<string, any>
 function renderItem(ref: IAnyStateTreeNode, annotation: IAnnotation, includeKey = true) {
   let el = ref;
 
-  if (isFF(FF_DEV_3391)) {
-    if (!annotation) return null;
+  if (el == null) return null;
 
-    // The part `|| el` is a hack to allow it to work with Image regions. For some reason, it uses this function for rendering
-    el = annotation.ids.get(cleanUpId(ref.id ?? ref.name)) || el;
+  if (isFF(FF_DEV_3391)) {
+    const rawId = el.id ?? el.name;
+
+    // Missing annotation must not drop the node: store.root is not parented under Annotation,
+    // so item.annotation is null. Still render the live tag (BIM iframe, etc.).
+    if (annotation && rawId) {
+      el = annotation.ids.get(cleanUpId(rawId)) || el;
+    }
   }
 
   if (!el) {
@@ -283,8 +288,11 @@ function renderItem(ref: IAnyStateTreeNode, annotation: IAnnotation, includeKey 
  */
 function renderChildren(item: IAnyStateTreeNode, annotation: IAnnotation) {
   if (item && item.children && item.children.length) {
+    const ann = annotation ?? item.annotation ?? item.annotationStore?.selected;
+
     return item.children.map((el: IAnyStateTreeNode) => {
-      return renderItem(el, annotation);
+      if (el == null) return null;
+      return renderItem(el, ann);
     });
   }
   return null;
@@ -331,20 +339,30 @@ type TraverseResult = void | typeof TRAVERSE_SKIP | typeof TRAVERSE_STOP;
 
 function traverseTree(root: IAnyStateTreeNode, cb: (node: IAnyStateTreeNode) => TraverseResult) {
   const visitNode = (node: IAnyStateTreeNode): TraverseResult => {
+    if (node == null) return;
+
     const res = cb(node);
 
     if (res === TRAVERSE_SKIP) return;
     if (res === TRAVERSE_STOP) return TRAVERSE_STOP;
 
-    if (node.children) {
-      for (const chld of node.children) {
-        const visit = visitNode(chld);
+    const children = node.children;
 
-        if (visit === TRAVERSE_STOP) return TRAVERSE_STOP;
-      }
+    if (!children) return;
+
+    // Snapshot before walking: updateValue may push children during the same visit.
+    const list = typeof children[Symbol.iterator] === "function" ? Array.from(children) : [];
+
+    for (const chld of list) {
+      if (chld == null) continue;
+
+      const visit = visitNode(chld);
+
+      if (visit === TRAVERSE_STOP) return TRAVERSE_STOP;
     }
   };
 
+  if (root == null) return;
   visitNode(root);
 }
 
@@ -355,11 +373,15 @@ function extractNames(root: IAnyStateTreeNode) {
   const names = new Map<string, IAnyStateTreeNode>();
   const toNames = new Map<string, IAnyStateTreeNode[]>();
 
+  if (root == null) return { names, toNames };
+
   // hacky way to get all the available object tag names
-  const objectTypes = Registry.objectTypes().map((type) => type.name.replace("Model", "").toLowerCase());
+  const objectTypes = Registry.objectTypes()
+    .filter(Boolean)
+    .map((type) => type.name.replace("Model", "").toLowerCase());
 
   traverseTree(root, (node) => {
-    if (node.name) {
+    if (node?.name) {
       names.set(cleanUpId(node.name), node);
       if (objectTypes.includes(node.type)) objects.push(cleanUpId(node.name));
     }
@@ -368,19 +390,22 @@ function extractNames(root: IAnyStateTreeNode) {
   // initialize toName bindings [DOCS] name & toName are used to
   // connect different components to each other
   traverseTree(root, (node) => {
+    if (!node) return;
+
     const isControlTag = node.name && !objectTypes.includes(node.type);
     // auto-infer missed toName if there is only one object tag in the config
     if (isControlTag && !node.toname && objects.length === 1) {
       node.toname = objects[0];
     }
 
-    if (node && node.toname) {
+    if (node.toname && node.name) {
+      const mapped = names.get(cleanUpId(node.name));
       const val = toNames.get(node.toname);
 
       if (val) {
-        val.push(names.get(cleanUpId(node.name)));
+        if (mapped) val.push(mapped);
       } else {
-        toNames.set(node.toname, [names.get(cleanUpId(node.name))]);
+        toNames.set(node.toname, mapped ? [mapped] : []);
       }
     }
   });

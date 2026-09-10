@@ -124,7 +124,7 @@
     box-shadow 160ms ease,
     transform 160ms ease;
   box-shadow: 0 1px 2px rgb(20 44 80 / 5%), 0 16px 34px rgb(28 75 150 / 8%);
-  min-height: 220px;
+  overflow: visible;
   width: 100%;
   box-sizing: border-box;
   visibility: visible !important;

@@ -2,25 +2,18 @@
 """
 import logging
 
-from django.contrib.auth.decorators import login_required
-from django.shortcuts import render
+from core.views import spa_view
 
 logger = logging.getLogger(__name__)
 
 
-@login_required
 def project_list(request):
-    return render(request, 'projects/list.html')
+    return spa_view(request)
 
 
-@login_required
 def project_settings(request, pk, sub_path):
-    return render(request, 'projects/settings.html')
+    return spa_view(request, pk=pk, sub_path=sub_path)
 
 
-@login_required
 def project_quality_report(request, pk):
-    """质检报告页面视图"""
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
+    return spa_view(request, pk=pk)

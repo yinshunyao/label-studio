@@ -25,15 +25,64 @@ const FRONTEND_HOSTNAME = FRONTEND_HMR ? process.env.FRONTEND_HOSTNAME || "http:
 const DJANGO_HOSTNAME = process.env.DJANGO_HOSTNAME || "http://127.0.0.1:8080";
 const HMR_PORT = FRONTEND_HMR ? +new URL(FRONTEND_HOSTNAME).port : 8010;
 
+const resolveProductName = () => (process.env.PRODUCT_NAME || "ArchiLabel").trim() || "ArchiLabel";
+
 const LOCAL_ENV = {
   NODE_ENV: mode,
   CSS_PREFIX: css_prefix,
   RELEASE_NAME: RELEASE,
+  PRODUCT_NAME: resolveProductName(),
 };
 
 const BUILD = {
   NO_MINIMIZE: isDevelopment || !!process.env.BUILD_NO_MINIMIZATION,
 };
+
+const REACT_APP_PUBLIC_PATH = "/react-app/";
+
+const prefixHtmlAssetUrl = (file) => {
+  if (!file || typeof file !== "string") return file;
+  if (/^(https?:)?\/\//i.test(file)) return file;
+  if (file.startsWith(REACT_APP_PUBLIC_PATH) || file.startsWith("/playground-assets/")) return file;
+  return `${REACT_APP_PUBLIC_PATH}${file.replace(/^\//, "")}`;
+};
+
+const applyHtmlPublicPath = (webpackConfig) => {
+  webpackConfig.plugins?.forEach((plugin) => {
+    if (plugin?.constructor?.name !== "HtmlWebpackPlugin") return;
+    plugin.options = { ...plugin.options, publicPath: REACT_APP_PUBLIC_PATH };
+    plugin.userOptions = { ...plugin.userOptions, publicPath: REACT_APP_PUBLIC_PATH };
+  });
+};
+
+class PrefixReactAppHtmlAssets {
+  apply(compiler) {
+    compiler.hooks.compilation.tap("PrefixReactAppHtmlAssets", (compilation) => {
+      compilation.hooks.processAssets.tap(
+        {
+          name: "PrefixReactAppHtmlAssets",
+          stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_SUMMARIZE,
+        },
+        () => {
+          for (const name of Object.keys(compilation.assets)) {
+            if (!name.endsWith(".html")) continue;
+            const asset = compilation.getAsset(name);
+            if (!asset) continue;
+            let html = asset.source.source();
+            if (Buffer.isBuffer(html)) html = html.toString("utf8");
+            const next = html.replace(
+              /(src|href)=(["'])(?!https?:|\/\/|\/react-app\/|\/playground-assets\/|\/static\/|#|data:)([^"']+\.(?:js|css))\2/gi,
+              (_m, attr, quote, file) => `${attr}=${quote}${prefixHtmlAssetUrl(file)}${quote}`,
+            );
+            if (next !== html) {
+              compilation.updateAsset(name, new compiler.webpack.sources.RawSource(next));
+            }
+          }
+        },
+      );
+    });
+  }
+}
 
 const plugins = [
   new MiniCssExtractPlugin(),
@@ -41,6 +90,7 @@ const plugins = [
     "process.env.CSS_PREFIX": JSON.stringify(css_prefix),
   }),
   new EnvironmentPlugin(LOCAL_ENV),
+  ...(process.env.MODE?.startsWith("standalone") ? [] : [new PrefixReactAppHtmlAssets()]),
 ];
 
 const optimizer = () => {
@@ -108,6 +158,8 @@ module.exports = composePlugins(
               : "/react-app/",
         scriptType: "text/javascript",
       };
+
+      applyHtmlPublicPath(config);
 
       config.optimization = {
         runtimeChunk: "single",
@@ -272,7 +324,7 @@ module.exports = composePlugins(
       "@humansignal/editor": path.resolve(__dirname, "libs/editor"),
     };
 
-    return merge(config, {
+    const merged = merge(config, {
       devtool,
       mode,
       plugins,
@@ -293,12 +345,58 @@ module.exports = composePlugins(
             hot: true,
             // Allow cross-origin requests from Django
             headers: { "Access-Control-Allow-Origin": "*" },
-            static: {
-              directory: path.resolve(__dirname, "../label_studio/core/static/"),
-              publicPath: "/static/",
+            static: [
+              {
+                // HMR only: /static/* → label-studio/resources/static/* (fonts, css, bim-viewer).
+                // Do not mount the whole resources tree at "/": that can intercept SPA/API paths.
+                // Production nginx alias is unchanged (客户环境/生产/ls.conf → resources/static/).
+                directory: path.resolve(__dirname, "../resources/static"),
+                publicPath: "/static/",
+                watch: false,
+                serveIndex: false,
+              },
+            ],
+            historyApiFallback: {
+              index: `${REACT_APP_PUBLIC_PATH}index.html`,
+              disableDotRule: true,
+            },
+            setupMiddlewares: (middlewares) => {
+              const spaIndex = `${REACT_APP_PUBLIC_PATH}index.html`;
+              const skipSpa = (pathname) => {
+                if (!pathname) return true;
+                return (
+                  pathname.startsWith("/react-app") ||
+                  pathname.startsWith("/api") ||
+                  pathname.startsWith("/static") ||
+                  pathname.startsWith("/data") ||
+                  pathname.startsWith("/logout") ||
+                  pathname.startsWith("/admin") ||
+                  pathname.startsWith("/__lsa") ||
+                  pathname.startsWith("/sockjs-node") ||
+                  pathname.startsWith("/.well-known") ||
+                  pathname.includes("hot-update") ||
+                  /\.(js|css|map|json|png|jpe?g|svg|ico|woff2?|ttf|otf|eot|txt)$/i.test(pathname)
+                );
+              };
+
+              middlewares.unshift({
+                name: "spa-fallback",
+                middleware: (req, res, next) => {
+                  if (req.method !== "GET" && req.method !== "HEAD") return next();
+                  const pathname = (req.path || req.url || "").split("?")[0];
+                  if (pathname === "/.well-known/appspecific/com.chrome.devtools.json") {
+                    res.json({});
+                    return;
+                  }
+                  if (skipSpa(pathname)) return next();
+                  req.url = spaIndex;
+                  next();
+                },
+              });
+              return middlewares;
             },
             devMiddleware: {
-              publicPath: `${FRONTEND_HOSTNAME}/react-app/`,
+              publicPath: REACT_APP_PUBLIC_PATH,
             },
             allowedHosts: "all", // Allow access from Django's server
             proxy: [
@@ -310,7 +408,7 @@ module.exports = composePlugins(
                 secure: false,
               },
               {
-                context: ["/"],
+                context: ["/data", "/logout", "/admin", "/__lsa"],
                 target: `${DJANGO_HOSTNAME}`,
                 changeOrigin: true,
                 secure: false,
@@ -318,5 +416,14 @@ module.exports = composePlugins(
             ],
           },
     });
+    applyHtmlPublicPath(merged);
+    const productName = resolveProductName();
+    merged.plugins.push(
+      new DefinePlugin({
+        __LS_PRODUCT_NAME__: JSON.stringify(productName),
+        "process.env.PRODUCT_NAME": JSON.stringify(productName),
+      }),
+    );
+    return merged;
   },
 );

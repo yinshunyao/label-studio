@@ -1,43 +1,57 @@
 /**
  * 产品展示名与品牌图标。
- * 仅读取后端下发的 window.APP_SETTINGS；前端不设编译期/启动环境变量。
+ * 由前端启动/构建环境变量 PRODUCT_NAME 决定（webpack 注入 `__LS_PRODUCT_NAME__`）；不读后端 bootstrap。
  */
-import archiLogo from "../assets/images/archilabel-logo.png";
-import archiMark from "../assets/images/chengshang-mark.png";
-import yiLogo from "../assets/images/yishu-logo.png";
-import yiMark from "../assets/images/yishu-mark.png";
+/* global __LS_PRODUCT_NAME__ */
+import archiFavicon from "../assets/brand/archi/favicon.png";
+import archiLogo from "../assets/brand/archi/logo.png";
+import archiMark from "../assets/brand/archi/mark.png";
+import yiFavicon from "../assets/brand/yi/favicon.png";
+import yiLogo from "../assets/brand/yi/logo.png";
+import yiMark from "../assets/brand/yi/mark.png";
+import yiPartner from "../assets/brand/yi/partner.png";
+import yiPicture from "../assets/brand/yi/picture.png";
 import { showCorporateBranding } from "./showCorporateBranding";
 
-function readSetting(key) {
-  if (typeof window === "undefined" || !window.APP_SETTINGS) return undefined;
-  return window.APP_SETTINGS[key];
+function readProductName() {
+  const injected = typeof __LS_PRODUCT_NAME__ !== "undefined" ? String(__LS_PRODUCT_NAME__) : "";
+  const fromEnv = typeof process !== "undefined" && process.env ? String(process.env.PRODUCT_NAME || "") : "";
+  const name = (injected || fromEnv).trim();
+  return name || "ArchiLabel";
 }
 
 export function getProductName() {
-  const name = readSetting("product_name");
-  return name && String(name).trim() ? String(name).trim() : "ArchiLabel";
+  return readProductName();
+}
+
+export function inferProductBrand(name) {
+  const text = (name || "").trim();
+  if (text.toLowerCase().startsWith("yi") || text.startsWith("屹")) return "yi";
+  return "archi";
 }
 
 export function getProductBrand() {
-  return String(readSetting("product_brand") || "").toLowerCase() === "yi" ? "yi" : "archi";
+  return inferProductBrand(getProductName());
 }
 
 export function getProductMarkUrl() {
-  const url = readSetting("product_mark_url");
-  if (url) return String(url);
   return getProductBrand() === "yi" ? yiMark : archiMark;
 }
 
 export function getProductLogoUrl() {
-  const url = readSetting("product_logo_url");
-  if (url) return String(url);
   return getProductBrand() === "yi" ? yiLogo : archiLogo;
 }
 
+export function getProductPartnerLogoUrl() {
+  return getProductBrand() === "yi" ? yiPartner : "";
+}
+
+export function getProductPictureUrl() {
+  return getProductBrand() === "yi" ? yiPicture : "";
+}
+
 export function getProductFaviconUrl() {
-  const url = readSetting("product_favicon_url");
-  if (url) return String(url);
-  return getProductMarkUrl();
+  return getProductBrand() === "yi" ? yiFavicon : archiFavicon;
 }
 
 /** 屹数产品标始终展示；Archi 仍跟随企业品牌开关（城熵标）。 */

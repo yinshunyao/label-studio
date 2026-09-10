@@ -30,7 +30,7 @@ export const AnnotationMixin = types.model("AnnotationMixin", {}).views((self) =
       }
 
       // return connected annotation, not the globally selected one
-      return Types.getParentOfTypeString(self, "Annotation");
+      return Types.getParentOfTypeString(self, "Annotation") ?? root.annotationStore?.selected ?? null;
     }
 
     const as = self.annotationStore;

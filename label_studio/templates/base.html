@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta name="author" content="{{ settings.PRODUCT_NAME }}"/>
+  <meta name="author" content="标注系统"/>
   <meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=0.9, shrink-to-fit=no">
 
@@ -76,9 +76,9 @@
   </script>
 
   {% block page_labeling %}
-    <title>{{ settings.PRODUCT_NAME }}</title>
-    <link href="{{ settings.PRODUCT_FAVICON_URL }}" rel="icon" type="image/png"/>
-    <link href="{{ settings.PRODUCT_FAVICON_URL }}" rel="shortcut icon" type="image/png"/>
+    <title>标注系统</title>
+    <link href="/react-app/favicon.png" rel="icon" type="image/png"/>
+    <link href="/react-app/favicon.png" rel="shortcut icon" type="image/png"/>
   {% endblock %}
 
   {% block head %}
@@ -214,12 +214,7 @@
     },
 
     {% block app_more_settings %}
-      page_title: "{{ settings.PRODUCT_NAME|escapejs }}",
-      product_name: "{{ settings.PRODUCT_NAME|escapejs }}",
-      product_brand: "{{ settings.PRODUCT_BRAND|escapejs }}",
-      product_mark_url: "{{ settings.PRODUCT_MARK_URL|escapejs }}",
-      product_logo_url: "{{ settings.PRODUCT_LOGO_URL|escapejs }}",
-      product_favicon_url: "{{ settings.PRODUCT_FAVICON_URL|escapejs }}",
+      page_title: "",
       dingo_api_url: {% if settings.DINGO_API_URL %}"{{ settings.DINGO_API_URL|escapejs }}"{% else %}null{% endif %},
       dingo_front_url: {% if settings.DINGO_FRONT_URL %}"{{ settings.DINGO_FRONT_URL|escapejs }}"{% else %}null{% endif %},
       flags: {

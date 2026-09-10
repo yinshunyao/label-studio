@@ -1,4 +1,4 @@
-import { destroy, getEnv, getParent, getRoot, types } from "mobx-state-tree";
+import { destroy, getEnv, getParent, getRoot, getSnapshot, isStateTreeNode, types } from "mobx-state-tree";
 
 import { errorBuilder } from "../../core/DataValidator/ConfigValidator";
 import { DataValidator, ValidationError, VALIDATORS } from "../../core/DataValidator";
@@ -301,16 +301,18 @@ const AnnotationStoreModel = types
       }
 
       if (isFF(FF_DEV_3391)) {
-        // initialize toName bindings [DOCS] name & toName are used to
-        // connect different components to each other
-        const { names, toNames } = Tree.extractNames(self.root);
+        if (self.root) {
+          // initialize toName bindings [DOCS] name & toName are used to
+          // connect different components to each other
+          const { names, toNames } = Tree.extractNames(self.root);
 
-        names.forEach((tag) => self.names.put(tag));
-        toNames.forEach((tags, name) => self.toNames.set(name, tags));
+          names.forEach((tag) => self.names.put(tag));
+          toNames.forEach((tags, name) => self.toNames.set(name, tags));
 
-        Tree.traverseTree(self.root, (node) => {
-          if (self.store.task && node.updateValue) node.updateValue(self.store);
-        });
+          Tree.traverseTree(self.root, (node) => {
+            if (self.store.task && node.updateValue) node.updateValue(self.store);
+          });
+        }
 
         self.initialized = true;
 
@@ -367,6 +369,16 @@ const AnnotationStoreModel = types
         pk = self.annotations?.[self.annotations.length - 1]?.storedValue?.pk;
       }
 
+      let clonedRoot = options.root;
+
+      if (clonedRoot == null && self.root) {
+        try {
+          clonedRoot = isStateTreeNode(self.root) ? getSnapshot(self.root) : self.root;
+        } catch {
+          clonedRoot = self.root;
+        }
+      }
+
       //
       const node = {
         userGenerate: false,
@@ -378,7 +390,7 @@ const AnnotationStoreModel = types
         id: guidGenerator(5),
         // pk and id may be missing, so undefined | string
         pk: pk && String(pk),
-        root: options.root ?? self.root,
+        root: clonedRoot,
       };
 
       if (user && !("createdBy" in node)) node.createdBy = user.displayName;

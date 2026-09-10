@@ -5169,9 +5169,11 @@ class TaskResetAPI(generics.GenericAPIView):
             from tasks.models import Task
             deleted_count, _ = Task.objects.filter(project=project).delete()
             logger.info(f"Deleted {deleted_count} tasks for project {project.id} during reset")
+
+            project.annotator_reject_counts = {}
             
             # 保存项目（包括 project_status 字段）
-            project.save(update_fields=['is_draft', 'project_status'])
+            project.save(update_fields=['is_draft', 'project_status', 'annotator_reject_counts'])
             
             # 最终验证：再次从数据库查询状态，确保状态记录已创建
             final_state_record = ProjectState.objects.filter(
@@ -6465,6 +6467,9 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
                     quality_status['checked_at'] = timezone.now().isoformat()
                     task.quality_status = quality_status
                     task.save()
+                    if action == 'reject_all':
+                        from projects.production_stats import record_tasks_reject_for_stats
+                        record_tasks_reject_for_stats(project.id, [task.id])
         else:
             # 质检员：与单条质检 API 一致（含审核阶段补充质检）
             from projects.quality_check_policy import quality_inspector_can_operate_task
@@ -6556,6 +6561,9 @@ class BatchQualityCheckAPI(generics.GenericAPIView):
                 quality_status['checked_at'] = timezone.now().isoformat()
                 task.quality_status = quality_status
                 task.save()
+                if action == 'reject_all':
+                    from projects.production_stats import record_tasks_reject_for_stats
+                    record_tasks_reject_for_stats(project.id, [task.id])
                 
                 # 写入操作记录
                 from tasks.models import TaskOperationLog
@@ -6804,6 +6812,10 @@ class TaskQualityCheckAPI(generics.GenericAPIView):
                         )
             
             task.save()
+
+            if action == 'reject':
+                from projects.production_stats import record_tasks_reject_for_stats
+                record_tasks_reject_for_stats(project.id, [task.id])
             
             # 2.0 写入操作记录
             from tasks.models import TaskOperationLog

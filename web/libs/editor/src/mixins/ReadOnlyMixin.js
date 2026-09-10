@@ -18,7 +18,7 @@ export const ReadOnlyRegionMixin = types
       return (
         self.locked ||
         self.readonly ||
-        self.annotation.isReadOnly() ||
+        self.annotation?.isReadOnly() ||
         (self.parent && (self.parent.isReadOnly?.() || self.parent.result?.isReadOnly?.()))
       );
     },

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { generatePath, matchPath, useHistory, useLocation } from "react-router";
-import { Pages } from "../pages";
+import { getPages } from "../pages";
 import { setBreadcrumbs, useBreadcrumbControls } from "../services/breadrumbs";
 import { pageSetToRoutes } from "../utils/routeHelpers";
 import { useAppStore } from "./AppStoreProvider";
@@ -126,7 +126,7 @@ const getBreadcrumbTitle = (path, originalTitle, store) => {
 
         // 检查 originalTitle 是否与当前路由页标题不同（可能为子功能页，如「任务配置」）
         if (originalTitle && originalTitle !== child.title && originalTitle.trim() !== "") {
-          const commonActionTitles = ["任务配置", "配置任务", "创建任务", "标注", "质检", "审核"];
+          const commonActionTitles = ["任务配置", "配置任务", "创建任务", "标注", "质检", "审核", "任务统计"];
           const isActionTitle = commonActionTitles.some((action) => originalTitle.includes(action));
 
           if (isActionTitle || originalTitle !== group.title) {
@@ -150,15 +150,13 @@ const findMacthingComponents = (path, routesMap, parentPath = "") => {
   const match =
     path === "/"
       ? routesMap.at(0)
-      : routesMap.find((route) => {
-          // if (route.path === "/") return false;
-
-          const isRoot = route.path === "/";
-          const matchingPath = `${parentPath}${route.path}`;
-          const match = matchPath(path, { path: matchingPath, exact: isRoot });
-
-          return match;
-        });
+      : routesMap
+          .filter((route) => {
+            const isRoot = route.path === "/";
+            const matchingPath = `${parentPath}${route.path}`;
+            return matchPath(path, { path: matchingPath, exact: isRoot });
+          })
+          .sort((a, b) => `${parentPath}${b.path}`.length - `${parentPath}${a.path}`.length)[0];
 
   if (match) {
     const routePath = `${parentPath}${match.path}`;
@@ -196,7 +194,7 @@ export const RoutesProvider = ({ children }) => {
   const [currentContextProps, setCurrentContextProps] = useState(null);
 
   const routesMap = useMemo(() => {
-    // 调试信息（生产环境也输出）
+    const Pages = getPages();
     console.log("[RoutesProvider] Initializing routes...");
     console.log("[RoutesProvider] Pages:", Pages);
     console.log("[RoutesProvider] Pages length:", Pages?.length);

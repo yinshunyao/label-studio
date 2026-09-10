@@ -1,5 +1,8 @@
+const apiHostname =
+  typeof window !== "undefined" && window.APP_SETTINGS?.hostname ? String(window.APP_SETTINGS.hostname).replace(/\/$/, "") : "";
+
 export const API_CONFIG = {
-  gateway: `${window.APP_SETTINGS.hostname}/api`,
+  gateway: apiHostname ? `${apiHostname}/api` : "/api",
   endpoints: {
     // Users
     users: "/users",
@@ -11,6 +14,9 @@ export const API_CONFIG = {
     deleteUserAvatar: "DELETE:/users/:pk/avatar",
     me: "/current-user/whoami",
     meToken: "/current-user/token",
+    bootstrap: "/bootstrap",
+    login: "POST:/auth/login",
+    logout: "POST:/auth/logout",
     meDingoBridgeToken: "/current-user/dingo-bridge-token",
     changeCurrentUserPassword: "POST:/current-user/change-password/",
     hotkeys: "GET:/current-user/hotkeys/",
@@ -67,6 +73,7 @@ export const API_CONFIG = {
     "tasks-center-clone": "POST:/tasks-center/:pk/clone",
     "tasks-center-delete": "DELETE:/tasks-center/:pk/delete",
     "tasks-center-submit": "POST:/tasks-center/:pk/submit",
+    "tasks-center-stats": "GET:/tasks-center/:pk/stats",
 
     // Roles and Permissions
     roles: "/roles",

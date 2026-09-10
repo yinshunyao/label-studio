@@ -7,7 +7,10 @@ let authRedirectLocked = false;
 
 export const redirectToLoginOnce = (message = AUTH_REDIRECT_MESSAGE) => {
   if (authRedirectLocked) return;
+  if (typeof location !== "undefined" && location.pathname.startsWith("/user/login")) return;
   authRedirectLocked = true;
   sessionStorage.setItem(REDIRECT_MESSAGE_KEY, message);
-  location.href = absoluteURL("/");
+  const next = `${location.pathname}${location.search || ""}`;
+  const loginUrl = `/user/login/${next && next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`;
+  location.href = absoluteURL(loginUrl);
 };

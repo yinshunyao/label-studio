@@ -190,6 +190,7 @@ export { ReactComponent as IconOutlinerExpand } from "./outliner-expand.svg";
 export { ReactComponent as IconPause } from "./pause.svg";
 export { ReactComponent as IconPencil } from "./pencil.svg";
 export { ReactComponent as IconPeople } from "./people.svg";
+export { ReactComponent as IconPieChart } from "./pie-chart.svg";
 export { ReactComponent as IconPersonInCircle } from "./person-circle.svg";
 export { ReactComponent as IconPin } from "./pin.svg";
 export { ReactComponent as IconUprightPin } from "./upright-pin.svg";

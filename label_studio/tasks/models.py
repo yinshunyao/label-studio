@@ -1081,6 +1081,22 @@ class Annotation(AnnotationMixin, FsmHistoryStateModel):
         null=True,
         help_text='Annotation was created in bulk mode',
     )
+    SPECIAL_TAG_CHOICES = [
+        ('难以判断', '难以判断'),
+        ('定义不清', '定义不清'),
+        ('数据问题', '数据问题'),
+        ('关键样本', '关键样本'),
+        ('其他情况', '其他情况'),
+    ]
+    special_tag = models.CharField(
+        _('special tag'),
+        max_length=32,
+        choices=SPECIAL_TAG_CHOICES,
+        blank=True,
+        null=True,
+        default=None,
+        help_text='人工标记的特殊样本类型，空表示未标记',
+    )
 
     class Meta:
         db_table = 'task_completion'

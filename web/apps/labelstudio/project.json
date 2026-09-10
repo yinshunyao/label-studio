@@ -13,7 +13,7 @@
         "compiler": "babel",
         "outputPath": "dist/apps/labelstudio",
         "index": "apps/labelstudio/src/index.html",
-        "baseHref": "/",
+        "baseHref": "/react-app/",
         "main": "apps/labelstudio/src/main.tsx",
         "tsConfig": "apps/labelstudio/tsconfig.app.json",
         "assets": [],

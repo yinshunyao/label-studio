@@ -12,6 +12,11 @@ jest.mock("@humansignal/ui", () => {
         </button>
       );
     }),
+    ButtonGroup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    Dropdown: {
+      Trigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    },
+    useDropdown: () => ({ close: jest.fn() }),
     Tooltip: ({ children }: { children: React.ReactNode }) => {
       return <div data-testid="tooltip">{children}</div>;
     },

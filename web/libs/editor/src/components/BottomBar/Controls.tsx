@@ -25,6 +25,7 @@ import {
   SkipButton,
   UnskipButton,
 } from "./buttons";
+import { SpecialTagButton } from "./SpecialTagButton";
 
 import "./Controls.scss";
 
@@ -844,9 +845,14 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
       ],
     );
 
-    // 查看模式(view=1)：不展示任何操作按钮，仅由父级 BottomBar 展示子任务状态；标注已通过 useEffect 设为只读
+    // 查看模式(view=1)：不展示提交等操作按钮；若已标记特殊样本则只读回显
     if (isViewMode) {
-      return <div className={cn("controls").toClassName()} />;
+      const hasSpecialTag = Boolean(annotation?.specialTag);
+      return (
+        <div className={cn("controls").toClassName()}>
+          {hasSpecialTag ? <SpecialTagButton annotation={annotation} disabled /> : null}
+        </div>
+      );
     }
 
     // 如果是质检模式，显示质检按钮
@@ -978,6 +984,7 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
 
       return (
         <div className={cn("controls").toClassName()}>
+          <SpecialTagButton annotation={annotation} disabled />
           {buttons}
           {showRejectModal && (
             <div
@@ -1105,6 +1112,10 @@ export const Controls = controlsInjector<{ annotation: MSTAnnotation }>(
     if (buttonsReplacement) {
       return <div className={cn("controls").toClassName()}>{buttons}</div>;
     }
+
+    buttons.push(
+      <SpecialTagButton key="special-tag" annotation={annotation} disabled={disabled || isReview} />,
+    );
 
     if (isReview) {
       const customRejectButtons = toArray(customButtons.get("reject"));

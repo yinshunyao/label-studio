@@ -18,7 +18,7 @@ const PerItemMixin = types
   })
   .views((self) => ({
     get _perItemResult() {
-      return self.annotation.results.find((r) => {
+      return self.annotation?.results?.find((r) => {
         return r.from_name === self && r.area.item_index === self.toNameTag.currentItemIndex;
       });
     },

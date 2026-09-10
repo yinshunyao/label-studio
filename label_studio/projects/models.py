@@ -383,6 +383,13 @@ class Project(ProjectMixin, FsmHistoryStateModel):
         default=dict,
         help_text='任务配置草稿'
     )
+    annotator_reject_counts = JSONField(
+        _('annotator reject counts'),
+        null=True,
+        blank=True,
+        default=dict,
+        help_text='标注员被退回次数 {user_id: count}，每次驳回对该条子任务有效提交人员各 +1',
+    )
 
     # 项目状态，支持标注中、整改中、质检中、复检中、审核中、复核中、已完成
     project_status = models.CharField(

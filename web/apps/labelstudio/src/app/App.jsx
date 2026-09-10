@@ -30,6 +30,8 @@ import "@humansignal/ui/src/tailwind.css";
 import "./App.scss";
 import { AuthProvider } from "@humansignal/core/providers/AuthProvider";
 import { applyProductFavicon, getProductName } from "../utils/productIdentity";
+import { ensureAppSettings } from "../utils/appSettings";
+import { AuthGate } from "./AuthGate";
 
 // 确保 APP_SETTINGS 存在
 console.log("[App.jsx] Setting up APP_SETTINGS...");
@@ -38,8 +40,9 @@ if (typeof window !== "undefined") {
   if (!window.APP_SETTINGS) {
     console.log("[App.jsx] Creating new APP_SETTINGS");
     window.APP_SETTINGS = {
-      hostname: location.origin,
+      hostname: "",
       feature_flags: {},
+      user: null,
     };
   } else {
     console.log("[App.jsx] APP_SETTINGS already exists:", window.APP_SETTINGS);
@@ -87,64 +90,58 @@ const browserHistory = createBrowserHistory({
 
 window.LSH = browserHistory;
 
-initSentry(browserHistory);
-
 const App = ({ content }) => {
   return (
     <ErrorBoundary>
       <Router history={browserHistory}>
-        <MultiProvider
-          providers={[
-            <QueryClientProvider client={queryClient} key="query" />,
-            <JotaiProvider key="jotai" store={JotaiStore} />,
-            <AuthProvider key="auth" />,
-            <AppStoreProvider key="app-store" />,
-            <ToastProvider key="toast" />,
-            <ApiProvider key="api" />,
-            <ConfigProvider key="config" />,
-            <RoutesProvider key="rotes" />,
-            <ProjectProvider key="project" />,
-            ff.isActive(ff.FF_PRODUCT_TOUR) && <TourProvider useAPI={useAPI} />,
-          ].filter(Boolean)}
-        >
-          <AsyncPage>
-            <DraftGuard />
-            <RootPage content={content} />
-            <ToastViewport />
-          </AsyncPage>
-        </MultiProvider>
+        <AuthGate>
+          <MultiProvider
+            providers={[
+              <QueryClientProvider client={queryClient} key="query" />,
+              <JotaiProvider key="jotai" store={JotaiStore} />,
+              <AuthProvider key="auth" />,
+              <AppStoreProvider key="app-store" />,
+              <ToastProvider key="toast" />,
+              <ApiProvider key="api" />,
+              <ConfigProvider key="config" />,
+              <RoutesProvider key="rotes" />,
+              <ProjectProvider key="project" />,
+              ff.isActive(ff.FF_PRODUCT_TOUR) && <TourProvider useAPI={useAPI} />,
+            ].filter(Boolean)}
+          >
+            <AsyncPage>
+              <DraftGuard />
+              <RootPage content={content} />
+              <ToastViewport />
+            </AsyncPage>
+          </MultiProvider>
+        </AuthGate>
       </Router>
     </ErrorBoundary>
   );
 };
 
-const rootElement = document.querySelector(".app-wrapper");
-const content = document.querySelector("#main-content");
+const mountApp = () => {
+  const rootElement = document.querySelector(".app-wrapper");
+  const content = document.querySelector("#main-content");
 
-// 调试信息（生产环境也输出，方便排查问题）
-console.log("[App] Initializing application...");
-console.log("[App] rootElement:", rootElement);
-console.log("[App] content:", content);
-console.log("[App] content.innerHTML:", content?.innerHTML);
-console.log("[App] APP_SETTINGS:", window.APP_SETTINGS);
-console.log("[App] document.readyState:", document.readyState);
+  console.log("[App] Initializing application...");
+  console.log("[App] APP_SETTINGS:", window.APP_SETTINGS);
 
-if (!rootElement) {
-  console.error("[App] .app-wrapper element not found!");
-  // 创建一个备用容器
-  const fallback = document.createElement("div");
-  fallback.className = "app-wrapper";
-  document.body.appendChild(fallback);
-  const root = createRoot(fallback);
-  root.render(<App content={content?.innerHTML || ""} />);
-} else if (!content) {
-  console.error("[App] #main-content element not found!");
-  const root = createRoot(rootElement);
-  root.render(<App content="" />);
-} else {
-  const root = createRoot(rootElement);
-  root.render(<App content={content.innerHTML} />);
-}
+  initSentry(browserHistory);
+
+  if (!rootElement) {
+    console.error("[App] .app-wrapper element not found!");
+    const fallback = document.createElement("div");
+    fallback.className = "app-wrapper";
+    document.body.appendChild(fallback);
+    createRoot(fallback).render(<App content={content?.innerHTML || ""} />);
+    return;
+  }
+  createRoot(rootElement).render(<App content={content?.innerHTML || ""} />);
+};
+
+ensureAppSettings().finally(mountApp);
 
 if (module?.hot) {
   module.hot.accept(); // Enable HMR for React components

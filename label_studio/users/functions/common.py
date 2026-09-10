@@ -96,3 +96,16 @@ def proceed_registration(request, user_form, organization_form, next_page):
 def login(request, *args, **kwargs):
     request.session['last_login'] = time()
     return auth.login(request, *args, **kwargs)
+
+
+def establish_web_session(request, user, persist_session=True):
+    """Create the browser Session used by the HTML login and JSON login APIs."""
+    login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+    if persist_session is not True:
+        request.session['keep_me_logged_in'] = False
+        request.session.set_expiry(0)
+    org = Organization.find_by_user(user)
+    if org is not None:
+        user.active_organization_id = org.pk
+        user.save(update_fields=['active_organization'])
+    return user

@@ -147,16 +147,16 @@ const TaxonomyLabelingResult = types
         if (self.peritem) {
           return self._perItemResult;
         }
-        return self.annotation.results.find((r) => r.from_name === self);
+        return self.annotation?.results?.find((r) => r.from_name === self);
       }
 
       // per-region Taxonomy and Taxonomy as a labeling tool share the same way to find a result,
       // they just display items for current region, attached directly or in result.
-      const area = self.annotation.highlightedNode;
+      const area = self.annotation?.highlightedNode;
 
       if (!area) return null;
 
-      return self.annotation.results.find((r) => r.from_name === self && r.area === area);
+      return self.annotation?.results?.find((r) => r.from_name === self && r.area === area);
     },
     get canRemoveItems() {
       if (!self.isLabeling) return true;

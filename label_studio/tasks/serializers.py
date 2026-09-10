@@ -205,6 +205,14 @@ class AnnotationSerializer(FlexFieldsModelSerializer):
     def get_fromPreAnnotation(self, annotation) -> bool:
         return _is_pre_annotation_user(getattr(annotation, 'completed_by', None))
 
+    def validate_special_tag(self, value):
+        if value in (None, ''):
+            return None
+        allowed = {item[0] for item in Annotation.SPECIAL_TAG_CHOICES}
+        if value not in allowed:
+            raise ValidationError('无效的特殊标签')
+        return value
+
     class Meta:
         model = Annotation
         exclude = ['prediction', 'result_count']

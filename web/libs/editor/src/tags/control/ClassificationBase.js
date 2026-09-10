@@ -47,7 +47,7 @@ const ClassificationBase = types
         if (self.peritem) {
           return self._perItemResult;
         }
-        return self.annotation.results.find((r) => r.from_name === self);
+        return self.annotation?.results?.find((r) => r.from_name === self);
       },
 
       /**

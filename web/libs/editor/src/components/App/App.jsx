@@ -310,7 +310,11 @@ class App extends Component {
   render() {
     const { store } = this.props;
     const as = store.annotationStore;
-    const root = as.selected && as.selected.root;
+    const selectedRoot = as.selected?.root;
+    const storeRoot = as.root;
+    const rootHasTags = (node) =>
+      !!(node && (node.type !== "view" || (node.children && node.children.length > 0)));
+    const root = rootHasTags(selectedRoot) ? selectedRoot : storeRoot || selectedRoot;
     const { settings } = store;
 
     console.log("[LSF App render]", { noTask: store.noTask, isLoading: store.isLoading, hasRoot: !!root });

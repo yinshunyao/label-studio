@@ -1417,6 +1417,10 @@ export class LSFWrapper {
       started_at: startedAt.toISOString(),
     };
 
+    if (!isNewDraft) {
+      result.special_tag = annotation.specialTag || annotation.special_tag || null;
+    }
+
     if (includeId && userGenerate) {
       result.id = Number.parseInt(annotation.pk);
     }
@@ -1428,7 +1432,8 @@ export class LSFWrapper {
   _isAnnotationRootReady() {
     try {
       const store = typeof window !== "undefined" ? (window.Htx ?? this.lsf?.store ?? this.lsf) : (this.lsf?.store ?? this.lsf);
-      return !!(store?.annotationStore?.selected?.root);
+      const as = store?.annotationStore;
+      return !!(as?.selected?.root || as?.root);
     } catch {
       return false;
     }

@@ -20,12 +20,39 @@ from django.shortcuts import redirect, render, reverse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from drf_spectacular.utils import extend_schema
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 logger = logging.getLogger(__name__)
 
 
 _PARAGRAPH_SAMPLE = None
+
+
+def spa_view(request, **_kwargs):
+    """Thin SPA shell. Auth is enforced by APIs and the React AuthGate, not this HTML."""
+    from core.spa_settings import public_app_settings
+    from core.version import get_short_version
+
+    return render(
+        request,
+        'spa.html',
+        {
+            'version': get_short_version(),
+            'app_settings': public_app_settings(request),
+        },
+    )
+
+
+class BootstrapAPI(APIView):
+    authentication_classes = []
+    permission_classes = (AllowAny,)
+
+    def get(self, request, *args, **kwargs):
+        from core.spa_settings import public_app_settings
+
+        return Response(public_app_settings(request))
 
 
 def main(request):

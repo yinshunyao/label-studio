@@ -18,6 +18,9 @@ export interface APIAnnotation {
   /** How much time it took to annotate the task */
   lead_time?: number | null;
 
+  /** 人工特殊样本标签（显示名称）；空表示未标记 */
+  special_tag?: string | null;
+
   task?: number | null;
 }
 
@@ -89,6 +92,8 @@ export interface LSFAnnotationData {
   leadTime?: number;
 
   skipped?: boolean;
+
+  specialTag?: string;
 }
 
 export interface LSFAnnotation extends LSFAnnotationData {

@@ -8,6 +8,7 @@ from django.urls import path, re_path
 from django.views.static import serve
 from rest_framework import routers
 from users import api, views
+from users import auth_api
 from users.product_tours import api as product_tours_api
 
 router = routers.DefaultRouter()
@@ -22,6 +23,8 @@ urlpatterns = [
     path('user/account/', views.user_account, name='user-account'),
     path('user/account/<sub_path>', views.user_account, name='user-account-anything'),
     re_path(r'^logout/?$', views.logout, name='logout'),
+    path('api/auth/login', auth_api.AuthLoginAPI.as_view(), name='api-auth-login'),
+    path('api/auth/logout', auth_api.AuthLogoutAPI.as_view(), name='api-auth-logout'),
     # Token
     path('api/current-user/reset-token/', api.UserResetTokenAPI.as_view(), name='current-user-reset-token'),
     path('api/current-user/token', api.UserGetTokenAPI.as_view(), name='current-user-token'),

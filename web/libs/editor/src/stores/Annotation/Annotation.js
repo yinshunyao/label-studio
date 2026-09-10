@@ -1,5 +1,17 @@
 import throttle from "lodash/throttle";
-import { destroy, detach, flow, getEnv, getParent, getRoot, isAlive, onSnapshot, types } from "mobx-state-tree";
+import {
+  destroy,
+  detach,
+  flow,
+  getEnv,
+  getParent,
+  getRoot,
+  getSnapshot,
+  isAlive,
+  isStateTreeNode,
+  onSnapshot,
+  types,
+} from "mobx-state-tree";
 import { ff } from "@humansignal/core";
 import { errorBuilder } from "../../core/DataValidator/ConfigValidator";
 import { guidGenerator } from "../../core/Helpers";
@@ -165,6 +177,7 @@ const _Annotation = types
     is_deleted: types.optional(types.boolean, false),
     fromPreAnnotation: types.optional(types.boolean, false),
     skipped: false,
+    specialTag: types.optional(types.string, ""),
 
     // This field stores all data that affects undo/redo history
     // It should contain real objects to be able to work with them through snapshots
@@ -206,8 +219,10 @@ const _Annotation = types
     let root;
 
     const updateIds = (item) => {
-      const children = item.children?.map(updateIds);
-      const imageEntities = item.imageEntities?.map(updateIds);
+      if (item == null || typeof item !== "object") return item;
+
+      const children = item.children?.map?.(updateIds)?.filter((child) => child != null);
+      const imageEntities = item.imageEntities?.map?.(updateIds)?.filter((child) => child != null);
       let updatedItem = item;
 
       if (children) updatedItem = { ...updatedItem, children };
@@ -220,8 +235,14 @@ const _Annotation = types
       return updatedItem;
     };
 
-    if (isFF(FF_DEV_3391)) {
-      root = updateIds(sn.root.toJSON());
+    if (isFF(FF_DEV_3391) && sn.root) {
+      try {
+        const snapshot = isStateTreeNode(sn.root) ? getSnapshot(sn.root) : sn.root;
+
+        root = updateIds(snapshot);
+      } catch (e) {
+        console.warn("[LSF] failed to clone annotation root", e);
+      }
     }
 
     const getCreatedBy = (snapshot) => {
@@ -239,7 +260,7 @@ const _Annotation = types
 
     return {
       ...sn,
-      ...(isFF(FF_DEV_3391) ? { root } : {}),
+      ...(isFF(FF_DEV_3391) && root != null ? { root } : {}),
       user,
       editable: sn.editable ?? sn.type === "annotation",
       createdBy: getCreatedBy(sn),
@@ -248,6 +269,7 @@ const _Annotation = types
       is_deleted: sn.is_deleted ?? false,
       fromPreAnnotation: sn.fromPreAnnotation ?? false,
       skipped: sn.skipped || sn.was_cancelled,
+      specialTag: sn.specialTag || sn.special_tag || "",
       acceptedState: sn.accepted_state ?? sn.acceptedState ?? null,
     };
   })
@@ -441,6 +463,10 @@ const _Annotation = types
 
     setCommentCount(val) {
       self.comment_count = val;
+    },
+
+    setSpecialTag(value) {
+      self.specialTag = value || "";
     },
 
     setGroundTruth(value, ivokeEvent = true) {
@@ -917,20 +943,35 @@ const _Annotation = types
 
     afterCreate() {
       if (isFF(FF_DEV_3391)) {
-        const { names, toNames } = Tree.extractNames(self.root);
+        const indexTree = (root, updateValues) => {
+          if (!root) return;
 
-        names.forEach((tag, name) => self.names.set(name, tag));
-        toNames.forEach((tags, name) => self.toNames.set(name, tags));
+          const { names, toNames } = Tree.extractNames(root);
 
-        Tree.traverseTree(self.root, (node) => {
-          const id = node.id ?? node.name;
+          names.forEach((tag, name) => self.names.set(name, tag));
+          toNames.forEach((tags, name) => self.toNames.set(name, tags));
 
-          if (id) {
-            self.ids.set(Tree.cleanUpId(id), node);
-          }
+          Tree.traverseTree(root, (node) => {
+            if (!node) return;
 
-          if (self.store.task && node.updateValue) node.updateValue(self.store);
-        });
+            const id = node.id ?? node.name;
+
+            if (id) {
+              self.ids.set(Tree.cleanUpId(id), node);
+            }
+
+            if (updateValues && self.store.task && node.updateValue) node.updateValue(self.store);
+          });
+        };
+
+        indexTree(self.root, true);
+
+        // Empty clone (e.g. View with no named children) leaves names empty while App
+        // still renders annotationStore.root. Index the shared tree so Choices clicks
+        // resolve from_name / to_name. Do not updateValue again — initRoot already did.
+        if (self.names.size === 0 && self.list?.root && self.list.root !== self.root) {
+          indexTree(self.list.root, false);
+        }
       }
 
       if (self.userGenerate && !self.sentUserGenerate) {
@@ -1008,11 +1049,47 @@ const _Annotation = types
       if (!object && control.type === "textarea") {
         object = self.objects[0];
       }
-      const objectTag = self.names.get(object.name ?? object);
 
-      const fromNameTag = self.names.get(control.name);
+      const lookupTag = (tagOrName) => {
+        if (tagOrName == null || tagOrName === "") return undefined;
+
+        const key = typeof tagOrName === "object" ? (tagOrName.name ?? tagOrName.id) : tagOrName;
+
+        if (key == null || key === "") return undefined;
+
+        const cleaned = Tree.cleanUpId(String(key));
+        const fromAnnotation = self.names.get(cleaned) ?? self.ids.get(cleaned);
+
+        if (fromAnnotation) return fromAnnotation;
+
+        const storeNames = self.list?.names;
+
+        if (!storeNames) return undefined;
+
+        const fromStore = storeNames.get?.(cleaned);
+
+        if (fromStore) return fromStore;
+
+        for (const tag of storeNames.values?.() ?? []) {
+          if (!tag) continue;
+          if (tag.name === cleaned || Tree.cleanUpId(String(tag.id ?? "")) === cleaned) return tag;
+        }
+
+        return undefined;
+      };
+
+      const objectTag = lookupTag(object) ?? (object && typeof object === "object" ? object : undefined);
+      const fromNameTag = lookupTag(control) ?? control;
       const objectRef = objectTag?.id ?? objectTag;
       const fromNameRef = fromNameTag?.id ?? fromNameTag;
+
+      if (fromNameRef == null || objectRef == null) {
+        console.warn("[LSF] createResult skipped: missing from_name/to_name", {
+          controlName: control?.name,
+          object: object?.name ?? object,
+        });
+        return;
+      }
       const normalizedResultValue = { ...(resultValue ?? {}) };
       if (control.resultType === "rating" && normalizedResultValue.rating === null) {
         delete normalizedResultValue.rating;

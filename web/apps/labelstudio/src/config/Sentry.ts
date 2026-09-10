@@ -4,10 +4,10 @@ import type { RouterHistory } from "@sentry/react/build/types/reactrouter";
 import { Route } from "react-router-dom";
 import { isDefined } from "../utils/helpers";
 
-const SENTRY_DSN = APP_SETTINGS.sentry_dsn;
-const SENTRY_ENV = APP_SETTINGS.sentry_environment ?? process.env.NODE_ENV;
-const SENTRY_RATE = APP_SETTINGS.sentry_rate ? Number.parseFloat(APP_SETTINGS.sentry_rate) : 0.25;
-const SENTRY_ENABLED = APP_SETTINGS.debug === false && isDefined(SENTRY_DSN);
+const SENTRY_DSN = () => APP_SETTINGS?.sentry_dsn;
+const SENTRY_ENV = () => APP_SETTINGS?.sentry_environment ?? process.env.NODE_ENV;
+const SENTRY_RATE = () => (APP_SETTINGS?.sentry_rate ? Number.parseFloat(APP_SETTINGS.sentry_rate) : 0.25);
+const sentryEnabled = () => APP_SETTINGS?.debug === false && isDefined(SENTRY_DSN());
 
 // Production app any endpoints matching the explicit fetch will be considered for tracing
 // This is to ensure we catch the API Proxy requests which will make fetch requests with a full URL without the inclusion of presign in the URL
@@ -21,7 +21,7 @@ const tracePropagationTargets = [
 ];
 
 export const initSentry = (history: RouterHistory) => {
-  if (SENTRY_ENABLED) {
+  if (sentryEnabled()) {
     setTags();
 
     Sentry.init({
@@ -31,18 +31,15 @@ export const initSentry = (history: RouterHistory) => {
         Sentry.browserTracingIntegration(),
         ReactSentry.reactRouterV5BrowserTracingIntegration({ history }),
       ],
-      environment: SENTRY_ENV,
-      // Set tracesSampleRate to 1.0 to capture 100%
-      // of transactions for performance monitoring.
-      // We recommend adjusting this value in production
-      tracesSampleRate: SENTRY_RATE,
+      environment: SENTRY_ENV(),
+      tracesSampleRate: SENTRY_RATE(),
       release: getVersion(),
     });
   }
 };
 
 export const captureMessage: typeof Sentry.captureMessage = (message, type) => {
-  if (!SENTRY_ENABLED) {
+  if (!sentryEnabled()) {
     if (typeof type === "string" && type in console) {
       (console as any)[type](message);
     } else {
@@ -54,7 +51,7 @@ export const captureMessage: typeof Sentry.captureMessage = (message, type) => {
 };
 
 export const captureException: typeof Sentry.captureException = (exception, captureContext) => {
-  if (!SENTRY_ENABLED) {
+  if (!sentryEnabled()) {
     console.error(exception, captureContext);
     return "";
   }
@@ -69,7 +66,7 @@ export const captureException: typeof Sentry.captureException = (exception, capt
 const setTags = () => {
   const tags: Record<string, any> = {};
 
-  if (APP_SETTINGS.user.email) {
+  if (APP_SETTINGS?.user?.email) {
     Sentry.setUser({
       email: APP_SETTINGS.user.email,
       username: APP_SETTINGS.user.username,

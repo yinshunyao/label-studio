@@ -46,6 +46,7 @@ export const annotationToLSF = (annotation: APIAnnotation) => {
     createdDate,
     leadTime: annotation.lead_time ?? 0,
     skipped: annotation.was_cancelled ?? false,
+    specialTag: annotation.special_tag || "",
   };
 };
 

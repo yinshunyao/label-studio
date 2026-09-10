@@ -162,7 +162,7 @@ const HtxView = observer(({ item }) => {
 
   return (
     <div id={item.idattr} className={item.classname} style={style}>
-      {Tree.renderChildren(item, item.annotation)}
+      {Tree.renderChildren(item, item.annotation ?? item.annotationStore?.selected)}
     </div>
   );
 });

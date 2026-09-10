@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Button, useToast, ToastType, Tooltip, IconFileCopy } from "@humansignal/ui";
-import { IconSettings } from "@humansignal/icons";
+import { IconPieChart, IconSettings } from "@humansignal/icons";
 import { confirm } from "@humansignal/ui/lib/modal";
 import { cn } from "../../utils/bem";
 import { ApiContext } from "../../providers/ApiProvider";
 import { translateAnnotationTemplateDisplayToZh, translateTemplateTitleToZh } from "./templateLocalization";
+import { TaskStatsPopover, useStatsHover } from "./TaskStatsPopover";
 
 /**
  * 任务卡片组件
@@ -18,6 +19,8 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [cloning, setCloning] = useState(false);
+  const statsBtnRef = useRef(null);
+  const { open: statsOpen, onKeepOpen: onStatsKeepOpen, onRequestClose: onStatsClose } = useStatsHover();
 
   // 获取任务状态
   const taskState = task.project_status || task.state || "草稿";
@@ -143,6 +146,47 @@ export const TaskCard = ({ task, userRole, onConfigTask, onTaskStart, onTaskDele
             <IconSettings />
           </Button>
         </Tooltip>
+        <span
+          ref={statsBtnRef}
+          onMouseEnter={onStatsKeepOpen}
+          onMouseLeave={onStatsClose}
+          style={{
+            position: "absolute",
+            top: "12px",
+            right: isAdmin ? "76px" : "44px",
+          }}
+        >
+          <Button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            size="small"
+            variant="neutral"
+            look="string"
+            className={cn("task-card").elem("config-btn").toClassName()}
+            style={{
+              padding: "4px",
+              minWidth: "auto",
+              width: "24px",
+              height: "24px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+            aria-label="统计"
+            title="统计"
+          >
+            <IconPieChart />
+          </Button>
+        </span>
+        <TaskStatsPopover
+          taskId={task.id}
+          anchorRef={statsBtnRef}
+          open={statsOpen}
+          onKeepOpen={onStatsKeepOpen}
+          onRequestClose={onStatsClose}
+        />
       </>
     );
   };

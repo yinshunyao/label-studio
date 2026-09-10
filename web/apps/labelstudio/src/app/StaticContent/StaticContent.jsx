@@ -8,8 +8,8 @@ const parseContent = (id, source, children, parse) => {
   let setInnerHTML = false;
 
   if (!children || children.length === 0 || children instanceof Function) {
-    const template = source.querySelector(`template#${id}`);
-    const templateHTML = template.innerHTML ?? "";
+    const template = source?.querySelector?.(`template#${id}`);
+    const templateHTML = template?.innerHTML ?? "";
 
     if (parse) {
       const parsed = parseHTML(templateHTML);

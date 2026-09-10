@@ -15,7 +15,7 @@ import {
 import { DropdownTrigger } from "@humansignal/ui";
 import { Menu } from "../Menu/Menu";
 import { pages } from "@humansignal/app-common";
-import { getDingoLogoutHref } from "../../utils/dingoUrl";
+import { getDingoLogoutHref, navigateLogout } from "../../utils/dingoUrl";
 import { getUserMenuPermissions } from "../../utils/rolePermissions";
 import { getProductMarkUrl, getProductName, showProductMark } from "../../utils/productIdentity";
 import "./Titlebar.scss";
@@ -268,6 +268,7 @@ export const Titlebar = ({ currentFlow, onFlowChange }) => {
                 icon={<IconDoor />}
                 label="退出登录"
                 href={getDingoLogoutHref("/logout")}
+                onClick={(e) => navigateLogout(e, "/logout")}
                 data-external
               />
             </Menu>

@@ -20,9 +20,8 @@ from core.utils.static_serve import serve
 from django.conf import settings
 from django.conf.urls import include
 from django.contrib import admin
-from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseRedirect
-from django.shortcuts import render
+from django.shortcuts import redirect
 from django.urls import path, re_path
 from django.views.generic.base import RedirectView
 from drf_spectacular.views import (
@@ -33,163 +32,40 @@ from drf_spectacular.views import (
     SpectacularYAMLAPIView,
 )
 
-def tasks_center_view(request):
-    """任务中心页面视图"""
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
-def check_admin_permission(user):
-    """检查用户是否有管理员或超级管理员权限"""
-    if not user or not user.is_authenticated:
-        return False
-    
-    # 超级管理员有所有权限
-    if hasattr(user, 'role') and user.role and user.role.code == 'super_admin':
-        return True
-    
-    # 管理员有角色管理和用户管理权限
-    if hasattr(user, 'role') and user.role and user.role.code == 'admin':
-        return True
-    
-    return False
-
-
-def roles_view(request):
-    """角色管理页面视图"""
-    from django.shortcuts import redirect
-    from django.contrib import messages
-    
-    # 检查权限
-    if not check_admin_permission(request.user):
-        messages.error(request, '您没有权限访问角色管理页面')
-        return redirect('main')
-    
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
-def user_management_view(request):
-    """用户管理页面视图"""
-    from django.shortcuts import redirect
-    from django.contrib import messages
-    
-    # 检查权限
-    if not check_admin_permission(request.user):
-        messages.error(request, '您没有权限访问用户管理页面')
-        return redirect('main')
-    
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
-def data_sources_view(request):
-    """数据源管理页面视图"""
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
-def business_scenarios_view(request):
-    """业务场景管理页面视图"""
-    from django.shortcuts import redirect
-    from django.contrib import messages
-
-    if not check_admin_permission(request.user):
-        messages.error(request, '您没有权限访问业务场景管理页面')
-        return redirect('main')
-
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
-def annotation_templates_view(request):
-    """标注模板管理页面视图"""
-    from django.shortcuts import redirect
-    from django.contrib import messages
-
-    if not check_admin_permission(request.user):
-        messages.error(request, '您没有权限访问标注模板管理页面')
-        return redirect('main')
-
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
 def prompt_templates_view(request):
     """提示词模板管理已合并至标注模板管理，保留旧路径重定向。"""
-    from django.shortcuts import redirect
     return redirect("/annotation-templates")
-
-
-def data_standards_view(request):
-    """数据标准管理页面视图"""
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
-def datasets_view(request):
-    """数据集管理页面视图"""
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
-def quality_benchmark_view(request):
-    """质量基准库页面视图"""
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
-def model_services_view(request):
-    """模型服务管理页面视图"""
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
-
-
-def data_usage_requests_view(request):
-    """数据使用申请管理页面视图（本期占位）"""
-    from core.version import get_short_version
-    response = {'version': get_short_version()}
-    return render(request, 'base.html', response)
 
 
 urlpatterns = [
     re_path(r'^$', views.main, name='main'),
-    re_path(r'^tasks-center/$', login_required(tasks_center_view), name='tasks-center'),
-    re_path(r'^roles/$', login_required(roles_view), name='roles'),
-    re_path(r'^user-management/$', login_required(user_management_view), name='user-management'),
-    re_path(r'^data-sources/$', login_required(data_sources_view), name='data-sources'),
-    re_path(r'^data-sources/preview/$', login_required(data_sources_view), name='data-sources-preview'),
-    re_path(r'^business-scenarios/$', login_required(business_scenarios_view), name='business-scenarios'),
-    re_path(r'^annotation-templates/?$', login_required(annotation_templates_view), name='annotation-templates'),
-    re_path(r'^prompt-templates/?$', login_required(prompt_templates_view), name='prompt-templates'),
-    re_path(r'^data-standards/?$', login_required(data_standards_view), name='data-standards'),
-    re_path(r'^datasets/?$', login_required(datasets_view), name='datasets'),
-    re_path(r'^hq-dataset/?$', login_required(datasets_view), name='hq-dataset'),
-    re_path(r'^data-usage-requests/?$', login_required(data_usage_requests_view), name='data-usage-requests'),
-    re_path(r'^quality-benchmark/?$', login_required(quality_benchmark_view), name='quality-benchmark'),
-    re_path(r'^model-services/?$', login_required(model_services_view), name='model-services'),
-    re_path(r'^model-templates/?$', login_required(model_services_view), name='model-templates'),
+    path('api/bootstrap', views.BootstrapAPI.as_view(), name='api-bootstrap'),
+    re_path(r'^tasks-center/$', views.spa_view, name='tasks-center'),
+    re_path(
+        r'^tasks-center/(?P<pk>\d+)/stats/?$',
+        views.spa_view,
+        name='tasks-center-stats-page',
+    ),
+    re_path(r'^roles/$', views.spa_view, name='roles'),
+    re_path(r'^user-management/$', views.spa_view, name='user-management'),
+    re_path(r'^data-sources/$', views.spa_view, name='data-sources'),
+    re_path(r'^data-sources/preview/$', views.spa_view, name='data-sources-preview'),
+    re_path(r'^business-scenarios/$', views.spa_view, name='business-scenarios'),
+    re_path(r'^annotation-templates/?$', views.spa_view, name='annotation-templates'),
+    re_path(r'^prompt-templates/?$', prompt_templates_view, name='prompt-templates'),
+    re_path(r'^data-standards/?$', views.spa_view, name='data-standards'),
+    re_path(r'^datasets/?$', views.spa_view, name='datasets'),
+    re_path(r'^hq-dataset/?$', views.spa_view, name='hq-dataset'),
+    re_path(r'^data-usage-requests/?$', views.spa_view, name='data-usage-requests'),
+    re_path(r'^quality-benchmark/?$', views.spa_view, name='quality-benchmark'),
+    re_path(r'^model-services/?$', views.spa_view, name='model-services'),
+    re_path(r'^model-templates/?$', views.spa_view, name='model-templates'),
     re_path(r'^sw\.js$', views.static_file_with_host_resolver('js/sw.js', content_type='text/javascript')),
     re_path(
         r'^sw-fallback\.js$',
         views.static_file_with_host_resolver('js/sw-fallback.js', content_type='text/javascript'),
     ),
-    re_path(
-        r'^brand-assets/(?P<path>.*)$',
-        serve,
-        kwargs={'document_root': settings.PRODUCT_BRAND_ASSETS_DIR, 'show_indexes': False},
-    ),
-    re_path(r'^favicon\.ico$', RedirectView.as_view(url=settings.PRODUCT_FAVICON_URL, permanent=False)),
+    re_path(r'^favicon\.ico$', RedirectView.as_view(url='/react-app/favicon.png', permanent=False)),
     re_path(
         r'^label-studio-frontend/(?P<path>.*)$',
         serve,

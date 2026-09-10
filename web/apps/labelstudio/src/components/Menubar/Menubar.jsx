@@ -22,7 +22,7 @@ import { useAuth } from "@humansignal/core/providers/AuthProvider";
 import { cn } from "../../utils/bem";
 import { isDefined } from "../../utils/helpers";
 import { getUserMenuPermissions } from "../../utils/rolePermissions";
-import { getDingoLogoutHref } from "../../utils/dingoUrl";
+import { getDingoLogoutHref, navigateLogout } from "../../utils/dingoUrl";
 import { Breadcrumbs } from "../Breadcrumbs/Breadcrumbs";
 import { Menu } from "../Menu/Menu";
 import { VersionNotifier, VersionProvider } from "../VersionNotifier/VersionNotifier";
@@ -546,7 +546,13 @@ export const Menubar = ({ enabled, defaultOpened, defaultPinned, children, onSid
                     账户设置
                   </Menu.Item>
                   <Menu.Divider />
-                  <Menu.Item href={getDingoLogoutHref("/logout")} icon={<IconDoor />} isDangerous data-external>
+                  <Menu.Item
+                    href={getDingoLogoutHref("/logout")}
+                    onClick={(e) => navigateLogout(e, "/logout")}
+                    icon={<IconDoor />}
+                    isDangerous
+                    data-external
+                  >
                     退出登录
                   </Menu.Item>
                 </Menu>

@@ -2,7 +2,7 @@
 """
 from django.urls import include, path, re_path
 
-from . import api, tasks_center_api, views
+from . import api, task_stats_api, tasks_center_api, views
 
 app_name = 'projects'
 
@@ -125,6 +125,7 @@ _api_urlpatterns_tasks_center = [
     path('<int:pk>/clone/', tasks_center_api.TaskCloneAPI.as_view(), name='task-clone'),
     path('<int:pk>/delete/', tasks_center_api.TaskDeleteAPI.as_view(), name='task-delete'),
     path('<int:pk>/submit/', tasks_center_api.TaskSubmitAPI.as_view(), name='task-submit'),
+    path('<int:pk>/stats/', task_stats_api.TaskProductionStatsAPI.as_view(), name='task-production-stats'),
     path('annotators/', tasks_center_api.AnnotatorsListAPI.as_view(), name='annotators-list'),
     path(
         'preannotation-llm-models/',

@@ -27,14 +27,14 @@ const PerRegionMixin = types
   .views((self) => ({
     get perRegionArea() {
       if (!self.perregion) return null;
-      return self.annotation.highlightedNode;
+      return self.annotation?.highlightedNode;
     },
     get _perRegionResult() {
       const area = self.perRegionArea;
 
       if (!area) return null;
 
-      return self.annotation.results.find((r) => r.from_name === self && r.area === area);
+      return self.annotation?.results?.find((r) => r.from_name === self && r.area === area);
     },
     perRegionVisible() {
       if (!self.perregion) return true;
