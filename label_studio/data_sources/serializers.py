@@ -45,6 +45,8 @@ class DataSourceSerializer(serializers.ModelSerializer):
     # File filter as a read-only field displayed in basic information
     # It's automatically generated from category and stored in connection_config
     file_filter = serializers.SerializerMethodField(read_only=True)
+    # JSON null must not reach SQLite as NULL; coerce in create/update.
+    is_temporary = serializers.BooleanField(required=False, allow_null=True)
     
     class Meta:
         model = DataSource
@@ -193,6 +195,8 @@ class DataSourceSerializer(serializers.ModelSerializer):
                 validated_data.get('category'),
                 validated_data.get('connection_config') or {},
             )
+
+        validated_data['is_temporary'] = bool(validated_data.get('is_temporary'))
         
         return super().create(validated_data)
     
@@ -252,6 +256,8 @@ class DataSourceSerializer(serializers.ModelSerializer):
                 validated_data.get('connection_config', instance.connection_config or {}),
                 fallback=instance.data_structure or DataSource.DataStructure.MEDIA,
             )
+        if 'is_temporary' in validated_data:
+            validated_data['is_temporary'] = bool(validated_data.get('is_temporary'))
         return super().update(instance, validated_data)
 
 

@@ -241,6 +241,7 @@ class DataSource(models.Model):
     is_temporary = models.BooleanField(
         _('是否临时数据源'),
         default=False,
+        db_default=False,
         help_text='仅用于创建流程中的文件预览，正式保存后置为否',
     )
     enable_status = models.CharField(
@@ -381,6 +382,11 @@ class DataSource(models.Model):
             self.is_enabled = True
         elif self.enable_status in (self.EnableStatus.DISABLED, self.EnableStatus.SCANNING, self.EnableStatus.ERROR):
             self.is_enabled = False
+
+        # SQLite treats an explicit NULL as a constraint violation even when
+        # the Python field default is False.
+        if self.is_temporary is None:
+            self.is_temporary = False
         
         super().save(*args, **kwargs)
     
